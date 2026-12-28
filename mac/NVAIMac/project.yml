@@ -111,8 +111,8 @@ targets:
         PRODUCT_NAME: NVAI-open
         PRODUCT_MODULE_NAME: NVAIMac
         PRODUCT_BUNDLE_IDENTIFIER: io.github.mantux775.nvai.mac
-        MARKETING_VERSION: "1.13.0"
-        CURRENT_PROJECT_VERSION: "48"
+        MARKETING_VERSION: "1.14.0"
+        CURRENT_PROJECT_VERSION: "49"
         SWIFT_VERSION: "5.0"
         SWIFT_STRICT_CONCURRENCY: minimal
         INFOPLIST_FILE: Resources/Info.plist

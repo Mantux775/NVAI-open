@@ -68,6 +68,10 @@ def probe(path: str) -> dict[str, Any]:
                                "audio": bool(c.streams.audio)}
         if zero := up.start(c):
             out["start"] = round(zero, 3)  # die Zeitachse beginnt später: Vorschau ab 0 nötig (studio.make_preview)
+        elif c.streams.video and (first := c.streams.video[0].start_time):
+            # MP4 ohne Schnittliste: Das erste Bild steht ein, zwei Bilder nach null, davor hielt der Export es an
+            if (first_s := float(first * c.streams.video[0].time_base)) > 0.001:
+                out["first"] = round(first_s, 5)
         if c.streams.video:
             v = c.streams.video[0]
             rate = v.average_rate or v.guessed_rate or Fraction(24)
@@ -509,6 +513,7 @@ def pad_audio(src: str, out: str, seconds: float, lead: float = 0.0) -> dict[str
         parts += [af.to_ndarray().reshape(-1) for af in resampler.resample(None)]
     channels = 1 if layout == "mono" else 2
     data = np.concatenate(parts).astype("<i2") if parts else np.zeros(0, "<i2")  # s16 ist verschränkt: L R L R …
+    quiet = quiet_start(data, rate * channels)
     if lead > 0:
         data = np.concatenate([np.zeros(int(round(lead * rate)) * channels, "<i2"), data])
     have = data.size // channels
@@ -520,7 +525,19 @@ def pad_audio(src: str, out: str, seconds: float, lead: float = 0.0) -> dict[str
         w.setframerate(rate)
         w.writeframes(data.tobytes())
     return {"seconds": round(want / rate, 4), "padded": round((want - have) / rate, 4), "rate": rate,
-            "channels": channels}
+            "channels": channels, "quiet": quiet}
+
+
+def quiet_start(data: np.ndarray, per_second: int) -> float:
+    """So viele Sekunden Stille stehen am Anfang (LongCats Anlauf, longcat.lead_frames): bis zum ersten Fenster von 20 ms, das
+    lauter ist als −45 dBFS und höchstens 35 dB unter dem lautesten liegt."""
+    size = max(1, per_second // 50)
+    n = data.size // size
+    if not n:
+        return 0.0
+    level = 20 * np.log10(np.sqrt(np.mean((data[:n * size].reshape(n, size) / 32768.0) ** 2, axis=1)) + 1e-9)
+    loud = np.flatnonzero(level > max(-45.0, float(level.max()) - 35.0))
+    return round(float(loud[0] if loud.size else n) / 50, 3)
 
 
 def fit_image(src: str, out: str, width: int, height: int, mode: str) -> dict[str, Any]:

@@ -226,6 +226,7 @@ enum Remote {
         RemoteStore.shared.put(server)
         RemoteSnapshot.shared.setConnected(server.id, true)
         AppLog.info("Remote GPU registered: \(server.card?.name ?? "?"), \(Int(server.card?.vramGB ?? 0)) GB")
+        RemoteCatalog.shared.first(server.id)
         return server
     }
 

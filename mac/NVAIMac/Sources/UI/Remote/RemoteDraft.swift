@@ -140,8 +140,8 @@ final class RemoteDraft: ObservableObject {
     @Published var doubled = false
     @Published var auto = false
     @Published var fast = false
-    /// Spark bei LTX-2.5 (seit 1.13.0): nur mit ComfyUI ab 0.50 auf dem Server, nicht vorgewählt
-    @Published var spark = false
+    /// Spark bei LTX-2.5 (seit 1.13.0): nur mit ComfyUI ab 0.50 auf dem Server, vorgewählt seit 1.14.0
+    @Published var spark = true
     @Published var multishot = false
     @Published var speed = 1.0
     @Published var compression: Double?
@@ -412,7 +412,7 @@ final class RemoteDraft: ObservableObject {
             if w == .extend, let extendID { b["extend_asset_id"] = .string(extendID) }
             if doubled, q == "dfr" { b["temporal_upscale"] = .bool(true) }
             if fast { b["fast_decode"] = .bool(true) }
-            if spark, Self.knowsSpark(f) { b["sparse_attention"] = .string("spark-attn") }
+            b["sparse_attention"] = spark && Self.knowsSpark(f) ? .string("spark-attn") : nil  // recommended ist false: ohne Angabe dicht
             if auto, r.auto, soundID == nil { b["auto_duration"] = .bool(true) }
             if speed < 1, r.motion { b["motion_speed"] = .double(speed) }
             if let compression, b["image_asset_id"] != nil { b["img_compression"] = .int(Int(compression.rounded())) }

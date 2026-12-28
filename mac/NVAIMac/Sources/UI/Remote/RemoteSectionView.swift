@@ -73,10 +73,27 @@ struct RemoteSectionView: View {
 
     private var tabs: some View {
         HStack {
-            Picker("", selection: Binding(get: { pane }, set: { center.pane = $0 })) {
-                ForEach(panes, id: \.id) { Text($0.title).tag($0.id) }
+            // Eigene Knöpfe statt der Segmente: Ein roter Punkt in der Ecke zeigt, wo Modelle und Platz des Servers stehen
+            HStack(spacing: 2) {
+                ForEach(panes, id: \.id) { p in
+                    Button { center.pane = p.id } label: {
+                        Text(p.title).padding(.horizontal, 12).padding(.vertical, 4)
+                            .background(RoundedRectangle(cornerRadius: 6).fill(pane == p.id ? Color.accentColor : Color.clear))
+                            .foregroundStyle(pane == p.id ? Color.white : Color.primary)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(pane == p.id ? .isSelected : [])
+                    .overlay(alignment: .topTrailing) {
+                        if p.id == "models", pane != p.id {
+                            Circle().fill(Color.red).frame(width: 8, height: 8).offset(x: 1, y: -2).allowsHitTesting(false).accessibilityHidden(true)
+                        }
+                    }
+                }
             }
-            .pickerStyle(.segmented).labelsHidden().fixedSize()
+            .padding(2)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.07)))
+            .fixedSize()
             Spacer(minLength: 8)
             Link(t("Anleitung ↗", "Guide ↗"), destination: RemoteText.guideURL).font(.callout)
         }

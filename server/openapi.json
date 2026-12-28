@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "NVAI-open",
-  "version": "1.13.0",
+  "version": "1.14.0",
   "x-api-version": 1
  },
  "paths": {
@@ -8416,6 +8416,48 @@
     }
    }
   },
+  "/api/studio/projects/{pid}/levels": {
+   "get": {
+    "summary": "Studio Levels",
+    "description": "Wie weit der Export Musik und Effekte an jeder Stelle absenkt (Ducking, „Effekte unter der Musik“): step in Sekunden,\nje Teil („music“, „other“) eine Kurve von 0 bis 1. Damit klingt die Vorschau wie der fertige Film. {} ohne Absenkung.",
+    "operationId": "studio_levels_api_studio_projects__pid__levels_get",
+    "parameters": [
+     {
+      "name": "pid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Pid"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Studio Levels Api Studio Projects  Pid  Levels Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/studio/projects/{pid}/undo": {
    "post": {
     "summary": "Studio Undo",
@@ -13270,7 +13312,8 @@
         "enum": [
          "spark-attn",
          "sol-attn",
-         "veda"
+         "veda",
+         "off"
         ]
        },
        {
@@ -13278,7 +13321,7 @@
        }
       ],
       "title": "Sparse Attention",
-      "description": "Nur Videomodelle mit features.sparse_attention: spark-attn (Vorwahl) und sol-attn = Sparse Attention ohne Training (ComfyUIs „Model Sparse Attention“), veda = gelernter Praediktor (Knotenpaket Veda-on-ComfyUI); beide sparen Rechenzeit bei langen Clips"
+      "description": "Nur Videomodelle mit features.sparse_attention: spark-attn (Vorwahl) und sol-attn = Sparse Attention ohne Training (ComfyUIs „Model Sparse Attention“), veda = gelernter Praediktor (Knotenpaket Veda-on-ComfyUI); beide sparen Rechenzeit bei langen Clips. off (seit 1.14.0) = ohne, None = laut Empfehlung"
      },
      "sparse_tau": {
       "anyOf": [

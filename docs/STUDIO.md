@@ -383,8 +383,8 @@ Then assign the character in the scenes:
   the line's length). Conform does not lay the line on the voice track a second time.
 
   For the most exact lips and teeth, "Use LongCat" below it switches the scene to
-  [LongCat-Video-Avatar](MODELS.md#longcat-video-avatar-16-someone-speaks-your-recording); it takes six to twelve times
-  as long, depending on the card. The scene needs no text then: the model lets the person speak the line.
+  [LongCat-Video-Avatar](MODELS.md#longcat-video-avatar-16-someone-speaks-your-recording); the button names the time on your card (6 s in about 10.5 min on an
+  RTX 5060 Ti). The scene needs no text then: the model lets the person speak the line.
 
 ![A video scene that speaks: the character in the picture and the voice line as its sound](images/studio-character-scene.jpg)
 
@@ -736,14 +736,14 @@ appears in the picture. Needs the audio environment and "Whisper large-v3" from 
 Reels)", generate, "Conform", then "Social …" with subtitles: versions per platform, post text, your approval.
 
 **Music lower under speech (ducking, since 1.7.0):** a project setting on the right (project panel, below the video
-scenes). On export the music, that is every sound clip on an audio track without a lane, drops by 10 dB under each
-line on the "Voice" track: a quarter of a second before the line, back over about half a second after it. The voice,
+scenes). In the export and in the preview the music, that is every sound clip on an audio track without a lane, drops
+by 10 dB under each line on the "Voice" track: a quarter of a second before the line, back over about half a second after it. The voice,
 sound effects and the sound of the videos stay as they are. Measured in an export with test tones: the music under a
 line exactly 10 dB lower, before it unchanged. On in new projects since 1.9.16; older ones keep their setting. Agents:
 `project.update` with `ducking: true` or `false`.
 
-**Keep effects under the music (since 1.9.2, for music videos):** the project setting below it. On export the sound
-of the videos and the sound effects stay at least 6 dB under the music wherever music plays (short-term level over
+**Keep effects under the music (since 1.9.2, for music videos):** the project setting below it. In the export and
+in the preview the sound of the videos and the sound effects stay at least 6 dB under the music wherever music plays (short-term level over
 0.4 s); only louder parts are lowered, with 0.15 s look-ahead so a bang does not punch through first, and a soft
 return. Without music nothing changes. Measured with test tones: bangs 14 dB above the music came out exactly 6 dB
 under it, also in their first 50 ms; the same bang without music unchanged. Agents: `project.update` with

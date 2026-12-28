@@ -87,14 +87,16 @@ Jede Videoszene mit LTX-2.5 hat gleich unter ihrem Weg **♪ Zum Song**:
 | Wahl | Für | Was LTX-2.5 als Ton bekommt |
 |---|---|---|
 | **Lippensynchron (Gesang)** | wer mit sichtbarem Mund singt | den Song an dieser Stelle, dazu 1,4 s davor |
-| **Nur Begleitung (Band, Action)** | Band, Tanz, Verfolgung, Explosionen, Details | denselben Ausschnitt ohne Gesang |
+| **Nur Begleitung (Band, Action)** | Band, Tanz, Verfolgung, Explosionen, Details | den Song ohne Gesang, dazu bis zu 2,7 s davor |
 | Aus | Intro mit eigenem Ton, Einstellungen ohne Musik | nichts, LTX macht seinen Ton selbst |
 
 Mit Gesang im Ton **singt jeder sichtbare Mund mit**: Den ganzen Song bekommen nur Einstellungen, in denen man die
 Sängerin oder den Sänger singen sieht. Schlagzeuger und Gitarristen treffen den Takt auch mit der Begleitung.
 
 Die 1,4 s vor der Szene sind der Vorlauf: LTX-2.5 steht nach dem Startbild oft 0,6 bis 1,2 s still. Jede Szene wird
-deshalb so viel länger gerechnet, und der Schnitt steigt erst danach ein.
+deshalb so viel länger gerechnet, und der Schnitt steigt erst danach ein. Wer mitspielt, bekommt 2,7 s: So lange dauert es
+ungefähr, bis die Hände im Takt sind. Bei der ersten Szene des Songs und bei Szenen, die sonst nicht mehr in den
+Grafikspeicher passen, bleibt es bei 1,4 s.
 
 ### 7. Erzeugen und prüfen
 
@@ -115,13 +117,15 @@ der Song auf A1, die Clips tragen nur das Bild.
 
 ### 9. An den Song angleichen
 
-LTX-2.5 baut den Song, den es bekommen hat, in seinem eigenen Ton nach (Treffer rund 0,99 gegen das Original).
+Clips, die für den Song entstanden sind, passen gleich nach dem Übernehmen. Dieser Schritt ist für alles, was sich danach
+ändert: Der Song wurde verschoben, ein Clip von Hand geschnitten, oder er stammt aus einer älteren Fassung. Der Ton eines
+Clips ist der Song, für den er entstanden ist (Treffer rund 0,99 gegen das Original).
 **Alle Clips an den Song angleichen** im Bereich, oder Rechtsklick auf einen Clip → **An den Song angleichen**, misst
-den eigenen Ton jedes Clips gegen den Song auf A1 und rückt den Einstieg des Clips, bis Lippen und Schläge sitzen.
+den eigenen Ton jedes Clips gegen den Song auf A1 und rückt den Einstieg des Clips, bis beide wieder gleich laufen.
 Start und Länge im Schnitt bleiben; Strg+Z nimmt es zurück. „Alle Clips“ lässt einen Clip stehen, dessen Einstieg du
 von Hand gesetzt hast (etwa eine Einstellung ohne Gesang, die bei der Handlung beginnt statt nach dem Vorlauf); per
-Rechtsklick auf diesen Clip wird er trotzdem angeglichen. Im Testclip lagen nach dem Übernehmen zwei Clips 0,29
-und 0,42 s daneben, kurze Stücke unter 1,5 s bis 0,9 s; sie werden über den ganzen Take gemessen.
+Rechtsklick auf diesen Clip wird er trotzdem angeglichen. Verglichen wird Ton mit Ton: Trommelt jemand im Bild neben dem
+Takt, erzeug die Szene mit einem anderen Startwert noch einmal.
 
 ### 10. Mischen und exportieren
 
@@ -141,7 +145,7 @@ Was darüber entscheidet, ob es stimmt:
 - **Das Gesicht groß und ruhig im Bild.** Die Augen hielten in Einstellungen, in denen sich das Gesicht im Bild wenig
   bewegte.
 - **Nur Gesangsszenen bekommen den Gesang.** Sonst singen Münder von Schlagzeugern, Verfolgern oder Passanten mit.
-- **Nach dem Übernehmen angleichen.** Ohne das lagen einzelne Clips einige hundert Millisekunden daneben.
+- **Neu angleichen, wenn der Song rückt.** Ein Klick, und alle Bilder folgen ihm.
 
 ## Prompts für Gesangs- und Bandszenen
 
@@ -159,6 +163,15 @@ Kamera, Ton.
 - **Fahrtrichtung:** sagen, wohin das Fahrzeug fährt und wohin die Kamera schaut. Sonst wählt LTX zufällig; ein
   falsch herum fahrendes Fahrzeug braucht ein neues Startbild, rückwärts abspielen half nicht.
 - **Schreien:** „shouts“ wird zur Grimasse; „sings with full force“ ist ruhiger.
+- **Jemand spielt ein Instrument:** „The movements are small and even and land on the beat of the music. The camera
+  holds steady.“ Mit fahrender Kamera und „everything is already in motion“ lösten sich Kochlöffel in den Händen auf.
+  Es hält, was groß, fest und undurchsichtig ist, am besten in beiden Händen: ein Topf unter flachen Händen, ein Besen,
+  eine Keksdose, ein Nudelholz. Auch bei stiller Kamera zerfällt: dünne Stöcke, die von Topf zu Topf springen, ein
+  Kochlöffel, der schnell auf eine Pfanne schlägt, zwei blanke Deckel, die zusammenschlagen, ein Glas (sein Deckel kam und ging).
+  Mit 2,7 s Vorlauf bleiben Hände häufiger im Takt, aber nicht in jedem Take: jeden mit Ton ansehen und bei Bedarf neu erzeugen.
+- **Den Blick nennen.** Eine Trommlerin, die auf ihren Topf schaute, schielte den ganzen Clip über; mit „She looks straight
+  into the camera with a small smile.“ blieben die Augen in 5 von 5 Clips gerade und klar. Vorsicht mit Redewendungen:
+  „holds her head up“ legte ihr beide Hände an den Kopf.
 
 ## Augen und Münder
 

@@ -73,6 +73,10 @@ _DFR = 240.0 / 159.0
 # Über 5 s in 1080p wächst DFR schneller als die Länge: 8 s 522 s statt linear 383 s (23.12.2026)
 _DFR_REF_MP_FRAMES = 1920 * 1088 / 1e6 * 121
 _ENDS = 1.3
+# LTX-2.5 mit Spark gegenüber dichter Attention (28.12.2026, RTX 5060 Ti, 1920 × 1088, 5 s, gleicher Seed): 217 statt 249 s, 192
+# statt 206 s. SPARK_RUN hängt am Rechenweg solcher Läufe (jobs._note_engine)
+_SPARK = (32.6, 0.95, 0.0032, 0.62)  # Gerade durch die Messpunkte: ab (Tausend Tokens), Anteil dort, je Tausend weniger, mindestens
+SPARK_RUN = "-spark"
 _TEMPORAL = 1.1
 _LAYOUT = 1.4            # eine Stufe in voller Auflösung, nicht gemessen
 # MiniMax H3 Ref2VA mit Vorlagenvideo (seit 1.8.5): dessen Bildzeichen kommen zur Sequenz dazu, die Zeit je Schritt
@@ -174,8 +178,43 @@ def comfy_way(entry: dict[str, Any], p: dict[str, Any]) -> str:
             and p.get("step_cache") is not False:
         from . import tela
         return "comfyui-3" if tela.comfy_current() else "comfyui"
-    guided = p.get("quality") == "dfr" or p.get("guide_asset_id")
-    return "comfyui-2" if entry.get("family") == "ltx25" and guided else "comfyui"
+    if entry.get("family") == longcat.FAMILY:  # Spark und Stücke nur so lang wie nötig (longcat.work)
+        return "comfyui" + SPARK_RUN if _spark(p, entry) else "comfyui-2"
+    way = "comfyui-2" if entry.get("family") == "ltx25" and _guided(p) else "comfyui"
+    return way + SPARK_RUN if _spark(p, entry) else way
+
+
+def remote_way(entry: dict[str, Any], p: dict[str, Any], card: dict[str, Any] | None = None) -> str | None:
+    """Rechenweg auf dem gemieteten Server: seine Karte, Läufe mit Spark für sich."""
+    way = remote.way(card)
+    return way + SPARK_RUN if way and _spark(p, entry) else way
+
+
+def _guided(p: dict[str, Any]) -> bool:
+    return p.get("quality") == "dfr" or bool(p.get("guide_asset_id"))
+
+
+def _spark_gain(p: dict[str, Any]) -> float:
+    """Was Spark bei LTX-2.5 an Zeit übrig lässt, nach den Tokens der zweiten Stufe: Dichte Attention wächst mit deren Quadrat,
+    deshalb spart es bei langen Clips mehr. Ein Entwurf endet vor der Stufe, in der es wirkt."""
+    if p.get("draft"):
+        return 1.0
+    ab, dort, je, unten = _SPARK
+    tokens = _mp(p) * 1000 / 1024 * ((float(p.get("frames") or 121) - 1) / 8 + 1) * (1.56 if _guided(p) else 1.0)
+    return 1.0 if tokens < 12.3 else min(1.0, max(unten, dort - je * (tokens - ab)))
+
+
+def _alike(entry: dict[str, Any], p: dict[str, Any], way: str | None) -> dict[str | None, float]:
+    """Rechenwege, deren Läufe für diesen Auftrag zählen, je mit dem Faktor darauf. LTX-2.5 mit und ohne Spark liegt nur
+    ein paar Prozent auseinander: So bleiben die eigenen Läufe brauchbar, statt dass die Schätzung nach dem Update auf die
+    Referenzkarte zurückfällt."""
+    out: dict[str | None, float] = {way: 1.0}
+    if entry.get("family") == "ltx25" and way and way != "tela":
+        if way.endswith(SPARK_RUN):
+            out[way.removesuffix(SPARK_RUN)] = _spark_gain(p)
+        else:
+            out[way + SPARK_RUN] = 1 / _spark_gain(p)
+    return out
 
 
 def _video_factor(p: dict[str, Any], entry: dict[str, Any] | None = None) -> tuple[float, bool]:
@@ -310,14 +349,30 @@ def _image_factor(p: dict[str, Any], entry: dict[str, Any] | None = None) -> flo
     return f
 
 
+def _spark(p: dict[str, Any], entry: dict[str, Any] | None) -> bool:
+    """Rechnet dieser Auftrag (LTX-2.5, LongCat) mit Spark? Ohne Angabe gilt die Vorwahl (jobs._apply_recommended), und nur, wo die
+    Karte und ComfyUI es können (registry.features_for). Mit Endbild oder Schleife rechnet LTX-2.5 dicht (Maske)."""
+    if not entry or entry.get("family") not in ("ltx25", longcat.FAMILY):
+        return False
+    if entry["family"] == "ltx25" and (p.get("end_image_asset_id") or p.get("loop")):
+        return False
+    feats = registry.features_for(entry)
+    wanted = p.get("sparse_attention")
+    if wanted is None and p.get("recommended") is not False:
+        wanted = (feats.get("recommended") or {}).get("sparse_attention")
+    return wanted == "spark-attn" and wanted in (feats.get("sparse_attention") or [])
+
+
 def _units(kind: str, p: dict[str, Any], entry: dict[str, Any] | None = None) -> float | None:
     """Wie viele Einheiten ein Auftrag umfasst: Bilder × MP, Clip-Sekunden × MP × Weg, Ton-Sekunden, Sätze."""
     if kind == "txt2img":
         return _image_work(p, entry)
     if kind == "txt2video":
         mp = _mp(p) or 0.9
-        secs = longcat.work_seconds(p.get("frames") or 121) if p.get("model_id") == longcat.MODEL else _clip_seconds(p)
-        return secs * mp * _video_factor(p, entry)[0]
+        if p.get("model_id") == longcat.MODEL:  # nicht linear: in Sekunden der Referenz
+            size = _TASK["video_5s_720"]
+            return longcat.work(p.get("frames") or 121, mp / size["mp"], _spark(p, entry or registry.get_entry(longcat.MODEL))) * size["secs"] * size["mp"]
+        return _clip_seconds(p) * mp * _video_factor(p, entry)[0]
     if kind == "txt2audio":
         return float(p.get("seconds") or 10.0)
     if kind == "tts":
@@ -361,13 +416,15 @@ def _history(kind: str, model_id: str, p: dict[str, Any]) -> tuple[float | None,
     # run_engine; ältere Läufe ohne die Angabe waren ComfyUI)
     from . import tela
     model = registry.get_entry(model_id) or {}
-    engine_now = remote.way() if model and registry.runs_remote(model) else "tela" if model and tela.handles(
+    engine_now = remote_way(model, p) if model and registry.runs_remote(model) else "tela" if model and tela.handles(
         model, "image" if kind == "txt2img" else "video", p) else comfy_way(model, p)
+    alike = _alike(model, p, engine_now)
     samples: list[float] = []
     for _k, params, started, finished in db.recent_done_jobs(kind, 300):
         if (params.get("model_id") or "") != model_id or not started or not finished:
             continue
-        if (params.get("run_engine") or "comfyui") != engine_now:
+        ran = params.get("run_engine") or "comfyui"
+        if ran not in alike:
             continue
         if _signature(kind, params, entry) != sig:
             continue
@@ -379,7 +436,7 @@ def _history(kind: str, model_id: str, p: dict[str, Any]) -> tuple[float | None,
             continue
         n = _units(kind, params, entry)
         if n:
-            samples.append((finished - started) / n)
+            samples.append((finished - started) * alike[ran] / n)
         if len(samples) >= 12:
             break
     return (statistics.median(samples), len(samples)) if len(samples) >= 2 else (None, len(samples))
@@ -444,8 +501,8 @@ def _reference(kind: str, entry: dict[str, Any], info: Any, p: dict[str, Any], p
     elif kind == "txt2video":
         scale = (_mp(p) or size.get("mp", 1.0)) / size.get("mp", 1.0)
         f, rough = _video_factor(p, entry)
-        secs = longcat.work_seconds(p.get("frames") or 121) if entry.get("family") == longcat.FAMILY else _clip_seconds(p)
-        seconds *= secs / size.get("secs", 5.0) * scale * f
+        seconds *= (longcat.work(p.get("frames") or 121, scale, _spark(p, entry)) if entry.get("family") == longcat.FAMILY
+                    else _clip_seconds(p) / size.get("secs", 5.0) * scale) * f
         rough = rough or (entry.get("family") in hardware.ROUGH_REF and not dev)
         if (entry.get("family") or "") in hardware.MINIMAX_FAMILIES:
             # MiniMax H3: Schritte (Turbo-LoRA) und Beschleuniger, wie der Auftrag auf dieser Karte liefe
@@ -457,6 +514,8 @@ def _reference(kind: str, entry: dict[str, Any], info: Any, p: dict[str, Any], p
                 source = "rough"  # ohne die Beschleuniger nur aus einer anderen Größe hochgerechnet
         else:
             seconds *= hardware.no_int8_factor(entry["id"], entry.get("family") or "", p.get("int8_attention"))
+            if entry.get("family") == "ltx25" and _spark(p, entry):
+                seconds *= _spark_gain(p)
             if _spills(p, entry, prof):
                 seconds, rough = seconds * _SPILL, True
         if rough:

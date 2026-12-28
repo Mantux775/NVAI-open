@@ -86,13 +86,13 @@ export function ProjectProps({ p, models, active, onCommand, onSelect, onShowMod
       <Blocking p={p} onSelect={onSelect} onOpenBlocking={onOpenBlocking} />
       <Section id="project.sound" title={t('Ton im Export', 'Sound in the export')}
         summary={sound.join(', ') || t('unverändert', 'unchanged')}>
-        <label className="st-check" title={t('Beim Export wird die Musik (Tonspuren ohne Bahn) unter jedem Satz der Spur „Stimme“ um 10 dB leiser, mit kurzem Vorlauf und weichem Übergang. Stimme, Geräusche und der Ton der Videos bleiben unverändert.',
-          'On export, the music (audio tracks without a lane) drops by 10 dB under every line on the “Voice” track, with a short lead and a soft transition. Voice, sound effects and the sound of the videos stay unchanged.')}>
+        <label className="st-check" title={t('Im Export und in der Vorschau wird die Musik (Tonspuren ohne Bahn) unter jedem Satz der Spur „Stimme“ um 10 dB leiser, mit kurzem Vorlauf und weichem Übergang. Stimme, Geräusche und der Ton der Videos bleiben unverändert.',
+          'In the export and in the preview, the music (audio tracks without a lane) drops by 10 dB under every line on the “Voice” track, with a short lead and a soft transition. Voice, sound effects and the sound of the videos stay unchanged.')}>
           <input type="checkbox" checked={!!s.ducking} onChange={(e) => onCommand('project.update', { ducking: e.target.checked })} />
           <span>{t('Musik unter Sprache leiser (Ducking, −10 dB)', 'Music lower under speech (ducking, −10 dB)')}</span>
         </label>
-        <label className="st-check" title={t('Beim Export bleiben der Ton der Videos und die Geräusche überall, wo Musik läuft, mindestens 6 dB unter der Musik; nur Lauteres wird abgesenkt, mit kurzem Vorlauf und weicher Rückkehr. Für Musikvideos.',
-          'On export, the sound of the videos and the sound effects stay at least 6 dB under the music wherever music plays; only louder parts are lowered, with a short lead and a soft return. For music videos.')}>
+        <label className="st-check" title={t('Im Export und in der Vorschau bleiben der Ton der Videos und die Geräusche überall, wo Musik läuft, mindestens 6 dB unter der Musik; nur Lauteres wird abgesenkt, mit kurzem Vorlauf und weicher Rückkehr. Für Musikvideos.',
+          'In the export and in the preview, the sound of the videos and the sound effects stay at least 6 dB under the music wherever music plays; only louder parts are lowered, with a short lead and a soft return. For music videos.')}>
           <input type="checkbox" checked={!!s.music_first} onChange={(e) => onCommand('project.update', { music_first: e.target.checked })} />
           <span>{t('Effekte unter der Musik halten (Musikvideo)', 'Keep effects under the music (music video)')}</span>
         </label>
@@ -198,8 +198,8 @@ function VideoQuality({ p, models, active, onCommand }: { p: StudioProject; mode
             'The default for all video scenes; a scene can differ under "Options".')}</span>
       </div>
       {ltx && (
-        <label className="st-field" title={t('LTX-2.5 steht nach dem Startbild oft 0,6–1,2 s still. Szenen mit Startbild werden so viel länger erzeugt, der Schnitt steigt erst danach ein. Nicht bei Endbild, Schleife, Layout-Video und nahtlosem Anschluss.',
-          'After the start image LTX-2.5 often stands still for 0.6–1.2 s. Scenes with a start image are generated this much longer and the edit starts after it. Not with an end image, loop, layout video or seamless chain.')}>
+        <label className="st-field" title={t('LTX-2.5 steht nach dem Startbild oft 0,6–1,2 s still. Szenen mit Startbild werden so viel länger erzeugt, der Schnitt steigt erst danach ein. Wer in einem Musikvideo zum Lied spielt, bekommt 2,7 s. Nicht bei Endbild, Schleife, Layout-Video und nahtlosem Anschluss.',
+          'After the start image LTX-2.5 often stands still for 0.6–1.2 s. Scenes with a start image are generated this much longer and the edit starts after it. Whoever plays along in a music video gets 2.7 s. Not with an end image, loop, layout video or seamless chain.')}>
           <span>{t('Vorlauf nach dem Startbild (nur LTX-2.5)', 'Lead-in after the start image (LTX-2.5 only)')}</span>
           <select value={String(s.lead_in_s ?? 1.4)} onChange={(e) => onCommand('project.update', { lead_in_s: Number(e.target.value) })}>
             {![0, 0.7, 1.4, 2].includes(s.lead_in_s ?? 1.4) && <option value={String(s.lead_in_s)}>{decimal(String(s.lead_in_s))} s</option>}

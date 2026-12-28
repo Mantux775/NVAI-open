@@ -1366,6 +1366,9 @@ def ltx_frames_for_seconds(seconds: float, fps: float, at_least: bool = False) -
 # Zeitlagen, Mel und Ablauf sind dieselben wie in Lightricks' Referenz, es liegt am Modell. Es hört deshalb eine spätere Kopie.
 # Der Wert hält jeden gemessenen Clip im unauffälligen Bereich: zu früh fällt ab rund 125 ms auf, zu spät schon ab 45 ms.
 LTX25_LIP_DELAY_MS = 130
+# Wer zum Song spielt statt zu singen (Studio: „nur Begleitung“): Mit dem Ausgleich für Lippen kam jeder Aufschlag 47 bis
+# 119 ms nach dem Schlag (Kochlöffel und Hände am Bild gemessen, 28.12.2026), mit 65 ms saß er auf 17 bis 57 ms genau
+LTX25_BEAT_DELAY_MS = 65
 
 
 def lip_delay_ms(p: dict[str, Any]) -> int:

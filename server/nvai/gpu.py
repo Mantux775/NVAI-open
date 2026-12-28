@@ -11,6 +11,7 @@ Seit 1.9.15 zaehlen Radeon und Intel Arc nur, wenn sie wirklich im Rechner steck
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -553,8 +554,8 @@ def usage() -> dict[int, int]:
     used = {}
     for line in out.splitlines():
         parts = [p.strip() for p in line.split(",")]
-        if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit():
-            used[int(parts[0])] = int(parts[1])
+        with contextlib.suppress(ValueError, IndexError):  # neuere Treiber schreiben manche Werte mit Nachkommastellen
+            used[int(parts[0])] = round(float(parts[1]))
     return used
 
 

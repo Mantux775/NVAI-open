@@ -81,6 +81,21 @@ enum StudioSound {
 
     static func silent(_ x: [[Float]]) -> Bool { x.allSatisfy { $0.allSatisfy { $0 == 0 } } }
 
+    /// Kurve einer Absenkung für die Vorschau: Verstärkung (0 bis 1) je Schritt
+    struct Curve: Sendable, Equatable {
+        var step: Double
+        var values: [Float]
+
+        init(_ gain: (steps: [Float], hop: Int), rate: Int) { (step, values) = (Double(gain.hop) / Double(rate), gain.steps) }
+
+        /// Linear zwischen den Schritten, wie `apply`
+        func at(_ seconds: Double) -> Float {
+            guard let last = values.last else { return 1 }
+            let x = max(0, seconds / step), i = Int(x)
+            return i + 1 < values.count ? values[i] + (values[i + 1] - values[i]) * Float(x - Double(i)) : last
+        }
+    }
+
     /// Die drei Gruppen zu einem Ton verbinden (mix_audio)
     static func join(voice: [[Float]], music: [[Float]], other: [[Float]], rate: Int, ducking: Bool, musicFirst: Bool) -> [[Float]] {
         var music = music, other = other

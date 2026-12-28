@@ -103,8 +103,8 @@ TASKS: dict[str, dict[str, Any]] = {
                          "clip gets the recording's length. Prompt: who speaks, posture, gaze, hands, fixed camera; never the "
                          "spoken words (they came out as subtitles). Leave steps and CFG open.",
              "measured": "One real recording at 704 x 1280, compared with the filmed mouth of the person who spoke it: "
-                         "correlation 0.94, LTX-2.5 0.81 to 0.86. 4.8 s in about 9 min on an RTX 4080 SUPER, 6 s at "
-                         "1280 x 704 in about 20 min on an RTX 5060 Ti 16 GB.",
+                         "correlation 0.94, LTX-2.5 0.81 to 0.86. RTX 5060 Ti 16 GB with Spark (preselected): 4 s "
+                         "at 1280 x 704 in about 6.5 min, 6 s in about 10.5 min.",
              "limits": "Blinks more often than a person does. No sound of its own: the recording is the sound. Downloads "
                        "26.5 GB."},
             {"family": "ltx25", "kind": "video", "tool": "generate_video",

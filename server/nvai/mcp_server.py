@@ -375,8 +375,8 @@ OVERVIEW = (
         "SPEAKING VIDEO (since 1.12.0): for a person who speaks a given recording, LongCat-Video-Avatar 1.6 "
         "(longcat-avatar-1.6-int8) follows the words most exactly: generate_video(model_id=..., image_asset_id=<one "
         "person, face from the front>, audio_asset_id=<clear speech without music, at most 20 s>, prompt=<who speaks, "
-        "posture, gaze, hands, fixed camera; never the spoken words>). About 9 min for 5 s on an RTX 4080 SUPER; LTX-2.5 with "
-        "the same audio_asset_id is much faster and less exact. recommend('speaks_recording') compares them for this card.\n\n"
+        "posture, gaze, hands, fixed camera; never the spoken words>). About 10.5 min for 6 s on an RTX 5060 Ti; LTX-2.5 with "
+        "the same audio_asset_id is faster and less exact. recommend('speaks_recording') compares them for this card.\n\n"
         "TALKING PHOTO: talking_photo(image_asset_id, text=..., voice=...) or with audio_asset_id makes a portrait "
         "speak (TalkingHead through audio.cpp/Vulkan, any card, Apache-2.0): lips, head and blinking, the face put "
         "back into the photo, 25 fps with the sound. One face from the front, mouth closed; at most 30 s; 7.8 s of "
@@ -434,11 +434,13 @@ OVERVIEW = (
         "the mouth visible get params.song_sync=true (LTX-2.5 receives that part of the song plus the 1.4 s lead-in "
         "as its sound, lips, breath and head follow it; plan the face large: close-up or medium, eyes 70 px apart or "
         "more at 1080 rows); band, dance and action scenes get params.song_sync='backing' (the same excerpt without "
-        "vocals: beats in time, and no other visible mouth sings along). Project setting music_first=true keeps "
-        "effects under the music. After edit.conform (song-synced clips land muted, the song on A1 plays) run "
-        "studio_command('edit.song_sync') once: it measures every clip's own sound against the song and shifts the "
-        "in-point until lips and beats line up (a clip that rebuilt the song scores about 0.99; an in-point set by "
-        "hand stays unless you pass clips=[id]). With a start image the Studio renders 1.4 s more (the lead-in "
+        "vocals, with a lead-in of 2.7 s so the hands are in time when the edit steps in; no other visible mouth sings "
+        "along). Project setting music_first=true keeps "
+        "effects under the music. After edit.conform the song-synced clips land muted under the song on A1 and fit. If the "
+        "song is moved later, run studio_command('edit.song_sync'): it measures every clip's own sound against the song and "
+        "shifts the in-point (a clip made for the song scores about 0.99; an in-point set by "
+        "hand stays unless you pass clips=[id]). It compares sound, not the picture: when somebody drums out of time, "
+        "generate that scene again with another seed. With a start image the Studio renders 1.4 s more (the lead-in "
         "the edit skips); the scene hints say when a scene is too long for the graphics memory (features.mp_frames: 16 GB "
         "hold 8 s at 1080p with DFR). On an AMD Radeon (health().hardware) make the project 1280x720 with video_quality 'standard' (the "
         "assistant does both; 5 s at 720p took about 6 minutes on an RX 9060 XT, a 1080p run crashed Windows) and keep "
@@ -468,7 +470,7 @@ OVERVIEW = (
         "them out and puts them on a background (generated from background_prompt with the active image model, or an "
         "own picture or video) with the light matched; CPU only, no AI touches the face. output='image' gives a start "
         "image (for LTX-2.5 with the original recording as audio_asset_id, lips follow it); output='video' keys the "
-        "whole clip and keeps its sound (the real performance, about 1 s per frame at 1080p, CPU). Describe the background with "
+        "whole clip and keeps its sound (the real performance, 0.3 to 1 s per frame at 1080p, CPU). Describe the background with "
         "the same light and eye level as the recording; check the result with view_asset (hair edges, feet). Green "
         "clothes in front of green get keyed out too. With MiniMax H3 and its Pika Flex and Ripple LoRAs installed, "
         "output='ripple' (since 1.9.4) carries the composite of the frame at time_s over 3-5 s of the clip: the "
@@ -2679,7 +2681,7 @@ async def generate_video(
             image assets that set a character, a face or a style, not the first frame; address them in the
             prompt as <Picture 1>, <Picture 2> ... in this order.
         sparse_attention: 'spark-attn', 'sol-attn' (or 'veda' where listed) for models with
-            features.sparse_attention; empty = the model's recommendation.
+            features.sparse_attention; empty = the model's recommendation, 'off' = none.
         int8_attention: INT8 attention for models with features.int8_attention; empty = the recommendation.
         step_cache: Predict steps instead of computing them (features.step_cache); empty = the recommendation.
         minimax_format: MiniMax H3 FL2VA only (since 1.9.14): bring a plain prompt into MiniMax's own format before

@@ -34,6 +34,13 @@ final class RemoteCatalog: @unchecked Sendable {
         return lock.withLock { rows[key]?[model] }
     }
 
+    /// Einmal holen, solange sie fehlt: nach dem Anmelden oder Einrichten, damit „Generieren“ gleich die echten Größen und Zusätze zeigt.
+    /// Nur auf einem laufenden, fertig eingerichteten Server: Das startet dort höchstens das Rechenprogramm, nie den Server selbst.
+    func first(_ id: String) {
+        guard all(id).isEmpty, (try? RemoteStore.shared.get(id))?.ready == true, RemoteSnapshot.shared.isConnected(id) else { return }
+        Task.detached { try? await RemoteHosts.shared.host(id).ensure() }
+    }
+
     /// Neu lesen, in beiden Sprachen
     func refresh(_ id: String) async {
         for lang in [Lang.de, .en] {

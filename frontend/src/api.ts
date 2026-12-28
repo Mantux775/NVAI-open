@@ -1260,7 +1260,7 @@ export interface VideoParams {
   reference_asset_ids?: string[]
   // Beschleuniger (features.sparse_attention, int8_attention). recommended=false: genau das, was hier steht; ohne
   // ergänzt der Server die Empfehlung des Modells.
-  sparse_attention?: SparseAttention | null
+  sparse_attention?: SparseAttention | 'off' | null
   int8_attention?: boolean | null
   step_cache?: boolean | null
   /** MiniMax H3 FL2VA (seit 1.9.14): false = Prompt nicht ins MiniMax-Format bringen; null = an */
@@ -2381,6 +2381,8 @@ export const api = {
   },
   /** Projekt prüfen, ohne etwas zu ändern (anwenden mit dem Befehl project.repair) */
   studioCheck: (id: string) => req<{ issues: StudioIssue[] }>(`/api/studio/projects/${id}/check`),
+  /** Absenkung von Musik und Effekten wie im Export, für die Vorschau; {} ohne */
+  studioLevels: (id: string) => req<StudioLevels>(`/api/studio/projects/${id}/levels`),
   revealAsset: (id: string) => req<{ ok: boolean; path: string }>(`/api/assets/${id}/reveal`, { method: 'POST' }),
 
   /** H.264-Vorschau für ein Video, das der Browser nicht abspielt (MKV, MOV …); fertig meldet assets.changed */
@@ -2718,6 +2720,9 @@ export interface StudioTakeCheck {
   /** Bild statt Video (seit 1.9.1): nur Gesichter gemessen, mid/rim 0 */
   image?: boolean
 }
+
+/** Wie weit der Export absenkt: alle `step` Sekunden ein Wert (0..1), „music“ unter der Stimme, „other“ unter der Musik */
+export interface StudioLevels { step?: number; music?: number[]; other?: number[] }
 
 export interface StudioTrack {
   id: string

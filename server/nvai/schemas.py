@@ -261,10 +261,10 @@ class GenerateVideoRequest(BaseModel):
         description="Nur Videomodelle mit features.references: Bild-Assets als Referenz (Figur, Gesicht, Stil), "
                     "nicht als erstes Bild; wie sie im Prompt heissen, sagt features.prompt_hint",
     )
-    sparse_attention: Literal["spark-attn", "sol-attn", "veda"] | None = Field(
+    sparse_attention: Literal["spark-attn", "sol-attn", "veda", "off"] | None = Field(
         None, description="Nur Videomodelle mit features.sparse_attention: spark-attn (Vorwahl) und sol-attn = Sparse Attention "
                           "ohne Training (ComfyUIs „Model Sparse Attention“), veda = gelernter Praediktor (Knotenpaket "
-                          "Veda-on-ComfyUI); beide sparen Rechenzeit bei langen Clips")
+                          "Veda-on-ComfyUI); beide sparen Rechenzeit bei langen Clips. off (seit 1.14.0) = ohne, None = laut Empfehlung")
     sparse_tau: float | None = Field(
         None, ge=0.0, le=4.0, description="Schwelle fuer sol-attn: hoeher = mehr ausgelassen (ComfyUIs Vorgabe 1,3)")
     int8_attention: bool | None = Field(

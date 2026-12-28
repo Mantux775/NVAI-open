@@ -140,8 +140,11 @@ export function SongSyncBox({ p, s, model, update, quiet = false }: {
       </div>
       {mode !== 'off' && song && from != null && (
         <p className="small">
-          {t(`LTX-2.5 bekommt ${mode === 'backing' ? t('die Begleitung von ', 'the backing of ') : ''}„${songName(p, song)}“ ab ${decimal(Math.max(0, from - lead).toFixed(1))} s als Ton (${decimal(lead.toFixed(1))} s Vorlauf vor der Szene). Im Schnitt liegt der Clip stumm über dem Song.`,
-            `LTX-2.5 gets ${mode === 'backing' ? t('die Begleitung von ', 'the backing of ') : ''}"${songName(p, song)}" from ${decimal(Math.max(0, from - lead).toFixed(1))} s as its sound (${decimal(lead.toFixed(1))} s lead-in before the scene). In the edit the clip lies muted over the song.`)}
+          {mode === 'backing'
+            ? t(`LTX-2.5 bekommt die Begleitung von „${songName(p, song)}“ als Ton, samt Vorlauf vor der Szene: So ist die Band schon im Takt, wenn der Schnitt einsteigt. Im Schnitt liegt der Clip stumm über dem Song.`,
+              `LTX-2.5 gets the backing of "${songName(p, song)}" as its sound, with a lead-in before the scene, so the band is already in time when the edit steps in. In the edit the clip lies muted over the song.`)
+            : t(`LTX-2.5 bekommt „${songName(p, song)}“ ab ${decimal(Math.max(0, from - lead).toFixed(1))} s als Ton (${decimal(lead.toFixed(1))} s Vorlauf vor der Szene). Im Schnitt liegt der Clip stumm über dem Song.`,
+              `LTX-2.5 gets "${songName(p, song)}" from ${decimal(Math.max(0, from - lead).toFixed(1))} s as its sound (${decimal(lead.toFixed(1))} s lead-in before the scene). In the edit the clip lies muted over the song.`)}
         </p>
       )}
       {mode === 'backing' && (song ?? anySong) && sep?.status !== 'done' && (
@@ -172,6 +175,21 @@ interface SongAnalysis { bpm: number; bpm_half: number; bpm_double: number; beat
 
 /** In den Projekteinstellungen, sobald ein Song im Schnitt liegt: Tempo messen, Gesang trennen, alle Clips an den Song
  * angleichen */
+export type SongSyncReply = { changed?: number; clips?: Record<string, { lag_ms: number | null; score?: number | null; changed: boolean; skip?: string | null }> }
+
+/** Was „An den Song angleichen“ gefunden hat. Unter 0,8 trägt ein Clip nicht den Song als Ton (min_score im Server) und bleibt, wo er ist. */
+export function songSyncNote(r: SongSyncReply | undefined): string {
+  const rows = Object.values(r?.clips ?? {}).filter((x) => x.lag_ms != null)
+  const all = rows.filter((x) => (x.score ?? 1) >= 0.8).length
+  const other = rows.length - all
+  const changed = r?.changed ?? 0
+  return [
+    changed ? t(`${all} Clips gemessen, ${changed} angeglichen (Strg+Z nimmt es zurück).`, `${all} clips measured, ${changed} aligned (Ctrl+Z undoes it).`)
+      : all ? t(`${all} Clips gemessen, alle sitzen schon.`, `${all} clips measured, all of them already fit.`) : '',
+    other ? t(`${other} mit eigenem Ton statt des Songs bleiben, wo sie sind.`, `${other} with a sound of their own instead of the song stay where they are.`) : '',
+  ].filter(Boolean).join(' ') || t('Kein Clip mit eigenem Ton über dem Song gefunden.', 'No clip with its own sound over the song found.')
+}
+
 export function SongPanel({ p, onCommand }: {
   p: StudioProject
   onCommand: (command: string, params: Record<string, unknown>) => Promise<unknown>
@@ -199,12 +217,9 @@ export function SongPanel({ p, onCommand }: {
     setBusy('sync')
     setNote(null)
     try {
-      const r = await onCommand('edit.song_sync', {}) as { changed?: number; clips?: Record<string, { lag_ms: number | null; changed: boolean; skip?: string | null }> } | undefined
-      const rows = Object.values(r?.clips ?? {})
-      const all = rows.filter((x) => x.lag_ms != null)
-      const own = rows.filter((x) => x.skip === 'own_in_point').length
-      setNote(t(`${all.length} Clips gemessen, ${r?.changed ?? 0} angeglichen (Strg+Z nimmt es zurück).`,
-        `${all.length} clips measured, ${r?.changed ?? 0} aligned (Ctrl+Z undoes it).`)
+      const r = await onCommand('edit.song_sync', {}) as SongSyncReply | undefined
+      const own = Object.values(r?.clips ?? {}).filter((x) => x.skip === 'own_in_point').length
+      setNote(songSyncNote(r)
         + (own ? ' ' + t(`${own} mit von Hand gesetztem Einstieg bleiben (Rechtsklick → „An den Song angleichen“ gleicht einzeln an).`,
           `${own} with a hand-set in-point stay as they are (right-click → "Align to the song" aligns one by one).`) : ''))
     } catch (e) {
@@ -239,8 +254,8 @@ export function SongPanel({ p, onCommand }: {
       )}
       {note && <p className="small">{note}</p>}
       <p className="muted small">
-        {t('Ablauf: Song auf A1, Szenen auf ganze Takte. Wer singt: „Lippensynchron“, Gesicht groß (Augenabstand ab 70 px). Band und Action: „Nur Begleitung“. Nach dem Übernehmen „Alle Clips an den Song angleichen“.',
-          'Workflow: song on A1, scenes on whole bars. Whoever sings: "Lip sync", face large (eyes 70 px apart or more). Band and action: "Backing only". After conforming, "Align all clips to the song".')}
+        {t('Ablauf: Song auf A1, Szenen auf ganze Takte. Wer singt: „Lippensynchron“, Gesicht groß (Augenabstand ab 70 px). Band und Action: „Nur Begleitung“. Rückst du den Song später, holt „Alle Clips an den Song angleichen“ die Bilder nach.',
+          'Workflow: song on A1, scenes on whole bars. Whoever sings: "Lip sync", face large (eyes 70 px apart or more). Band and action: "Backing only". If you move the song later, "Align all clips to the song" brings the pictures back in line.')}
       </p>
     </div>
   )

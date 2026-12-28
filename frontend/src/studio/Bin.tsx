@@ -273,7 +273,9 @@ export function Bin({ refreshKey, selectedId, usedIds, projectId, home, nameOf, 
     }
   }
 
-  const shown = assets.filter((a) => mediaKind(a) !== null)
+  // Ausschnitte des Songs, die nur das Modell hört (studio._song_excerpt, einer je Clip), stehen nicht zwischen dem Material:
+  // In einem Musikvideo waren es mehr als Clips. Die Suche findet sie weiter
+  const shown = assets.filter((a) => mediaKind(a) !== null && (!a.meta?.song_excerpt_of || !!search || usedIds.has(a.id)))
   const filters: [Filter, string][] = [
     ['all', t('Alle', 'All')],
     ['image', t('Bilder', 'Images')],

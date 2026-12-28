@@ -294,11 +294,11 @@ struct SceneSpeechView: View {
                        "The line is spoken first; the video follows it with the lips and takes its length. Conform does not add it to the edit a second time."))
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
-            if !needs, !value.isEmpty, let better = speaking {
+            if !needs, !value.isEmpty, let better = speaking, let x = StudioRemote.seat(scene), let server = try? RemoteStore.shared.get(x.server) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(t("Für genauere Lippen und Zähne: \(better.short), rund sechsmal so lange Rechenzeit.",
-                           "For more exact lips and teeth: \(better.short), about six times the computing time."))
-                        .font(.caption).fixedSize(horizontal: false, vertical: true)
+                    SpeakerHint(model: better, server: server, seconds: Studio.seconds(scene.duration)) { time in
+                        t("Für genauere Lippen und Zähne: \(better.short)\(time).", "For more exact lips and teeth: \(better.short)\(time).")
+                    }
                     Button(t("Nehmen", "Use it")) { update(["model_id": .string(better.id)]) }.controlSize(.small)
                 }
             }
@@ -494,9 +494,10 @@ struct SceneServerFine: View {
         }
         if RemoteDraft.knowsSpark(f) {
             Toggle(t("Schneller rechnen mit Spark", "Faster with Spark"),
-                   isOn: Binding(get: { s.params["sparse_attention"]?.stringValue == "spark-attn" }, set: { set(["sparse_attention": $0 ? .string("spark-attn") : .null]) }))
-                .help(t("Rechnet in der zweiten Stufe nur die wichtigsten Teile der Attention. Gemessen auf einer RTX 5060 Ti in 1080p, 5 s: 3:37 statt 4:09 min in bester Qualität, das Bild gleichwertig (eine Szene). Bei Endbild und Schleife ohne Wirkung.",
-                      "Computes only the most important parts of the attention in the second stage. Measured on an RTX 5060 Ti at 1080p, 5 s: 3:37 instead of 4:09 min in the best quality, with an equivalent picture (one scene). No effect with an end image or a loop."))
+                   isOn: Binding(get: { (s.params["sparse_attention"]?.stringValue ?? f["recommended"]?["sparse_attention"]?.stringValue) == "spark-attn" },
+                                 set: { set(["sparse_attention": $0 == (f["recommended"]?["sparse_attention"]?.stringValue == "spark-attn") ? .null : .string($0 ? "spark-attn" : "off")]) }))
+                .help(t("Rechnet in der zweiten Stufe nur die wichtigsten Teile der Attention. Gemessen auf einer gemieteten RTX 4080 SUPER in 1080p in bester Qualität: 10 s in 4:06 statt 5:31 min, 5 s in 2:22 statt 2:37 min, das Bild gleichwertig. Je länger der Clip, desto mehr spart es. Bei Endbild und Schleife ohne Wirkung.",
+                      "Computes only the most important parts of the attention in the second stage. Measured on a rented RTX 4080 SUPER at 1080p in the best quality: 10 s in 4:06 instead of 5:31 min, 5 s in 2:22 instead of 2:37 min, with an equivalent picture. The longer the clip, the more it saves. No effect with an end image or a loop."))
         }
         if let base = f["img_compression"]?.doubleValue, s.params.truthy("image_asset_id") {
             NumSlider(label: t("Startbild-Kompression", "Start image compression"), value: s.params["img_compression"]?.doubleValue ?? base,

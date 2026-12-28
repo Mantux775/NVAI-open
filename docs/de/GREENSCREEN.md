@@ -12,8 +12,9 @@ auf dem Prozessor, also mit jeder Grafikkarte, auch mit Radeons.
   Aufnahme als Ton („Ton vorgeben“), dann folgen die Lippen deinem Originalsatz. LTX-2.5 zeichnet das Gesicht in jedem
   Bild neu, die Ähnlichkeit hängt also an der Gesichtsgröße: eine Nahaufnahme planen.
 - **Das ganze Video freigestellt:** jedes Bild auf dem Hintergrund, der Ton bleibt, wie er aufgenommen ist. Das echte
-  Spiel, an der Person wird nichts erzeugt: die Wahl, wenn die Ähnlichkeit am meisten zählt. Rund 1 s je Bild in
-  1080p (Prozessor).
+  Spiel, an der Person wird nichts erzeugt: die Wahl, wenn die Ähnlichkeit am meisten zählt. Gerechnet wird
+  auf dem Prozessor: Ein Clip von 6 Sekunden in 1080p braucht auf einem Ryzen 7 mit acht Kernen rund 50 Sekunden, auf
+  kleineren länger.
 
 ## Mit MiniMax H3 übertragen (Ripple)
 

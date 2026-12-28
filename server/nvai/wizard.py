@@ -351,9 +351,9 @@ def _mp(p: dict[str, Any]) -> float:
     return float(p.get("width") or 0) * float(p.get("height") or 0) / 1e6
 
 
-def _clips(req: dict[str, Any]) -> list[tuple[float, bool]]:
-    """Länge jeder Videoszene in Sekunden und ob sie mit einem eigenen Startbild beginnt (Anschlüsse nicht). Ohne `clips` die
-    Summe (video_seconds) in Szenen zu rund 5 s."""
+def _clips(req: dict[str, Any]) -> list[tuple[float, bool, bool]]:
+    """Länge jeder Videoszene in Sekunden, ob sie mit einem eigenen Startbild beginnt (Anschlüsse nicht) und ob darin jemand
+    zum Song spielt (band: längerer Vorlauf, studio._lead_frames). Ohne `clips` die Summe (video_seconds) in Szenen zu rund 5 s."""
     raw = req.get("clips")
     if isinstance(raw, list) and raw:
         out = []
@@ -364,11 +364,11 @@ def _clips(req: dict[str, Any]) -> list[tuple[float, bool]]:
             except (TypeError, ValueError):
                 continue
             if 0 < secs <= 600:
-                out.append((round(secs, 3), d.get("start") is not False))
+                out.append((round(secs, 3), d.get("start") is not False, d.get("band") is True))
         return out
     total = float(req.get("video_seconds") or 0)
     n = max(1, round(total / 5))
-    return [(round(total / n, 3), True)] * n if total > 0 else []
+    return [(round(total / n, 3), True, False)] * n if total > 0 else []
 
 
 def _project_settings(req: dict[str, Any]) -> dict[str, Any]:
@@ -393,19 +393,19 @@ def _add_up(parts: list[dict[str, Any]]) -> tuple[float | None, str, int]:
     return sum(float(x["seconds"]) for x in parts), source, min(int(x.get("runs") or 0) for x in parts)
 
 
-def _way(way: str, video: dict[str, Any], clips: list[tuple[float, bool]], settings: dict[str, Any], looped: bool,
+def _way(way: str, video: dict[str, Any], clips: list[tuple[float, bool, bool]], settings: dict[str, Any], looped: bool,
          prof: dict[str, Any]) -> dict[str, Any]:
     """Ein Weg für alle Videoszenen: Einstellung des Projekts, Größe und Qualität der Clips, Zeit. Bei Entwürfen dazu Größe und
     Zeit der Entwürfe; width und height nennen immer den fertigen Clip (in dessen Größe entstehen auch die Startbilder)."""
     from . import drafts, estimate, studio
     quality = dict(WAYS)[way]
     entry = registry.get_entry(video["id"]) or {}
-    seen: dict[tuple[float, bool], tuple[dict[str, Any], dict[str, Any], dict[str, Any], dict[str, Any]]] = {}
-    for clip in clips or [(5.0, True)]:
+    seen: dict[tuple[float, bool, bool], tuple[dict[str, Any], dict[str, Any], dict[str, Any], dict[str, Any]]] = {}
+    for clip in clips or [(5.0, True, False)]:
         if clip in seen:
             continue
-        secs, start = clip
-        scene = {"seconds": secs, "model_id": video["id"],
+        secs, start, band = clip
+        scene = {"seconds": secs, "model_id": video["id"], "band": band and start,
                  "params": {**({"image_asset_id": "-"} if start else {}), **({"loop": True} if looped else {})}}
         asked = studio.planned({**settings, "video_quality": quality}, scene)
         done, rest = asked, {}
@@ -427,7 +427,7 @@ def _way(way: str, video: dict[str, Any], clips: list[tuple[float, bool]], setti
     return out
 
 
-def _ways(video: dict[str, Any], clips: list[tuple[float, bool]], settings: dict[str, Any], looped: bool,
+def _ways(video: dict[str, Any], clips: list[tuple[float, bool, bool]], settings: dict[str, Any], looped: bool,
           prof: dict[str, Any]) -> list[dict[str, Any]]:
     """Die Wege, die sich mit diesem Modell auf dieser Karte wirklich unterscheiden; „best“ immer."""
     best = _way("best", video, clips, settings, looped, prof)
@@ -526,7 +526,7 @@ def plan(req: dict[str, Any]) -> dict[str, Any]:
     if req.get("music"):
         add("music", *est("music", 1, "music", "txt2audio", lambda p: 1))
     if clips:
-        add("export", REF["export"] * sum(secs for secs, _ in clips), "estimate", 0)
+        add("export", REF["export"] * sum(c[0] for c in clips), "estimate", 0)
     others = sum(x["seconds"] or 0 for x in steps)
     for x in ways:  # der ganze Film auf diesem Weg, Entwürfe samt ihrem fertigen Clip
         parts = [x["seconds"], *([x["final_seconds"]] if x["draft"] else [])]

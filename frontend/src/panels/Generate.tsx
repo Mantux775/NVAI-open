@@ -51,6 +51,7 @@ import { sourceText, totalSeconds, useEstimates, type Estimate } from '../flow/e
 import { isActive, trackJob, useJob } from '../flow/jobs'
 import { JobPhases } from '../flow/JobPhases'
 import { ModelNeed } from '../flow/ModelNeed'
+import { SpeakerEta } from '../flow/SpeakerEta'
 import { fmtClock, fmtEta } from '../flow/time'
 import { loraShort } from '../flow/studio/logic'
 import { autoFor, byPreference, canExpandPrompt, makesSound, speakingModel } from '../families'
@@ -4302,8 +4303,8 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         if (better) {
           speaks = (
             <p className="gen-muted-line">
-              {t('Spricht jemand im Bild? LongCat-Video-Avatar trifft Lippen und Zähne genauer, rechnet aber je nach Karte sechs- bis zwölfmal so lang.',
-                'Does someone in the picture speak? LongCat-Video-Avatar hits lips and teeth more closely, but takes six to twelve times as long, depending on the card.')}{' '}
+              {t('Spricht jemand im Bild? LongCat-Video-Avatar trifft Lippen und Zähne genauer', 'Does someone in the picture speak? LongCat-Video-Avatar hits lips and teeth more closely')}
+              <SpeakerEta model={better} seconds={Number(given?.meta?.duration_s ?? given?.meta?.seconds) || 5} />.{' '}
               <button type="button" className="link-btn" onClick={() => (better.installed ? chooseModel(better.id) : setWant((w) => ({ ...w, video: better.id })))}>
                 {better.installed ? t('LongCat nehmen', 'Use LongCat') : t('LongCat laden …', 'Download LongCat …')}
               </button>
@@ -4704,8 +4705,11 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
             {(vfeat?.sparse_attention?.length ?? 0) > 0 && (
               <select value={sparse} onChange={(e) => setSparse(e.target.value as SparseAttention | '')}
                 title={isLtx25
-                  ? t('Spark rechnet in der zweiten Stufe nur die wichtigsten Teile der Attention. Gemessen in 1080p, 5 s: 3:37 statt 4:09 min mit mehr Detail (DFR), 3:12 statt 3:26 min in Standardqualität, das Bild gleichwertig (eine Szene). Bei Endbild und Schleife ohne Wirkung.',
-                    'Spark computes only the most important parts of the attention in the second stage. Measured at 1080p, 5 s: 3:37 instead of 4:09 min with more detail (DFR), 3:12 instead of 3:26 min in standard quality, with an equivalent picture (one scene). No effect with an end image or a loop.')
+                  ? t('Spark rechnet in der zweiten Stufe nur die wichtigsten Teile der Attention. Gemessen in 1080p mit mehr Detail (DFR): 5 s in 3:37 statt 4:09 min, 8 s in 6:13 min (ohne Spark reichen 16 GB dafür nicht, dann 24 min), das Bild in sechs Vergleichen gleichwertig. Je länger der Clip, desto mehr spart es. Bei Endbild und Schleife ohne Wirkung.',
+                    'Spark computes only the most important parts of the attention in the second stage. Measured at 1080p with more detail (DFR): 5 s in 3:37 instead of 4:09 min, 8 s in 6:13 min (without Spark 16 GB are not enough for that, then 24 min), with an equivalent picture in six comparisons. The longer the clip, the more it saves. No effect with an end image or a loop.')
+                  : selected?.family === 'longcat_avatar'
+                  ? t('Spark rechnet nur die wichtigsten Teile der Attention genau. Gemessen mit LongCat in 1280 × 704: ein Drittel weniger Zeit, das Gesicht gleichwertig (zwei Personen).',
+                    'Spark computes only the most important parts of the attention exactly. Measured with LongCat at 1280 × 704: a third less time, with an equivalent face (two people).')
                   : t('Sparse Attention lässt unwichtige Teile der Attention aus',
                     'Sparse attention skips unimportant parts of the attention')}>
                 <option value="">{t('Sparse Attention aus', 'Sparse attention off')}</option>

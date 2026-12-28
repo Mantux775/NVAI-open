@@ -99,6 +99,7 @@ actor RemoteSetup {
                     try await RemoteHosts.shared.host(id).install { f, s in say(0.94 + f * 0.06, s) }
                     try await RemoteModels.shared.refresh(id)
                     RemoteSnapshot.shared.setInstall(id, nil)
+                    RemoteCatalog.shared.first(id)
                 } catch is CancellationError {
                     RemoteSnapshot.shared.setInstall(id, nil)
                 } catch {

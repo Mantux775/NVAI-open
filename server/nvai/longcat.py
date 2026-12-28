@@ -21,11 +21,17 @@ FAMILY = WORKFLOW = "longcat_avatar"  # „longcat“ ist das Bildmodell LongCat
 REPO = "PedroMarinhoDev/LongCat-Video-Avatar-1.6-ComfyUI"
 FPS = 24
 MIN_FRAMES, MAX_FRAMES = 25, 481  # 481 = 20 s (schemas.GenerateVideoRequest.frames)
-PIECE, CARRY = 93, 13  # Bilder je Stück, davon ab dem zweiten so viele übernommen (longcat_node.py)
+PIECE, CARRY = 93, 13  # Bilder je Stück im Training, davon ab dem zweiten so viele übernommen (longcat_node.py)
+SHORTEST, LONGEST = 57, 105  # so kurz und so lang rechnet der Knoten ein Stück
 STEPS, CFG = 8, 1.0
 # Der Mund kam zu früh (25.12.2026, drei Clips gegen den Mund der echten Aufnahme desselben Satzes): 80 ms bei 25 Bildern je
 # Sekunde, 120 ms bei 24. So viel später hört das Modell den Ton; im Video bleibt er, wo er ist.
 LIP_DELAY_MS = 100
+# Anlauf (28.12.2026): Aus dem Startbild mit geschlossenem Mund kam er erst nach acht Bildern in Gang, vom ersten Wort sah man
+# nichts. Das Modell bekommt deshalb so viele Bilder Stille vor das erste Wort; im Clip fehlen sie (longcat_node.py). Fängt die
+# Aufnahme selbst mit Stille an, zählt die mit. Mit zwölf Bildern begann der Clip bei beiden Testpersonen mitten im Blinzeln
+LEAD = 8
+SPARK_KEEP = 20.0  # Spark: so viel Prozent der Blöcke zählen genau, wie bei MiniMax H3 und LTX-2.5
 
 FILES: list[dict[str, Any]] = [
     {"repo": REPO, "file": "diffusion_models/longcat-video-avatar/longcat_video_avatar_1.6_int8_convrot.safetensors",
@@ -73,8 +79,9 @@ FEATURES: dict[str, Any] = {
     "fps": FPS, "max_seconds": 20,
     "default_frames": 121, "min_frames": MIN_FRAMES, "max_frames": MAX_FRAMES, "frame_step": 1, "frame_rule": "n",
     "distilled": {"steps": STEPS, "fixed": True}, "negative_prompt": False,
-    "int8_attention": True, "min_compute": {"int8_attention": 7.5},
-    "recommended": {"size": [1280, 704], "seconds": 5, "int8_attention": True},
+    "int8_attention": True, "min_compute": {"int8_attention": 7.5, "spark-attn": 8.0},
+    "sparse_attention": ["spark-attn"],  # ComfyUI ab 0.50 (registry.features_for)
+    "recommended": {"size": [1280, 704], "seconds": 5, "int8_attention": True, "sparse_attention": "spark-attn"},
     "sizes": SIZES, "prompt_hint": PROMPT_HINT, "placeholder": PLACEHOLDER,
 }
 
@@ -89,16 +96,16 @@ MODELS: list[dict[str, Any]] = [{
         "Meituan, MIT. Ein Startbild und eine Aufnahme ergeben ein Video, in dem die Person genau das sagt. Aus einer eigenen "
         "Aufnahme, einem Satz der Sprecherstimme oder einem Dialog aus dem Studio; die Sprache ist egal.\n\n"
         "Verglichen mit LTX-2.5 an derselben Szene und derselben Aufnahme (704 × 1280, 4,8 s): Zähne und Lippen bleiben klar, wo "
-        "LTX-2.5 sie verwischt, und der Mund bewegt sich fast wie der echte des Sprechers. Dafür dauert es je nach Karte sechs- bis zwölfmal so lang, "
-        "und die Person blinzelt öfter als ein echter Mensch.\n\n"
+        "LTX-2.5 sie verwischt, und der Mund bewegt sich fast wie der echte des Sprechers. Dafür rechnet es länger, auf einer RTX 5060 Ti rund 6,5 min für 4 s "
+        "und 10,5 min für 6 s in 1280 × 704, und die Person blinzelt öfter als ein echter Mensch.\n\n"
         "Für alles ohne gesprochenen Satz ist LTX-2.5 die bessere Wahl: LongCat macht keinen eigenen Ton und braucht immer ein "
         "Startbild und eine Aufnahme."),
     "pros": ["Lippen und Zähne folgen der Aufnahme am genauesten", "Jede Sprache, eigene Stimme oder Sprecherstimme",
              "Bis 20 s am Stück", "Gewichte unter MIT"],
-    "cons": ["Langsam: 5 s in 720p rund 8,5 min auf einer RTX 4080 SUPER, 20 min auf einer RTX 5060 Ti", "Braucht Startbild und Aufnahme",
+    "cons": ["Langsam: 6 s in 1280 × 704 rund 10,5 min auf einer RTX 5060 Ti", "Braucht Startbild und Aufnahme",
              "Musik unter der Stimme stört die Lippen", "Blinzelt öfter als ein echter Mensch", "26,5 GB Download"],
     "features": {**FEATURES, "tested": (
-        "Gemessen auf einer RTX 4080 SUPER mit 32 GB (gemietet): 4,8 s in 704 × 1280 in 513 s, mit nur 16 GB davon in 519 s. RTX 5060 Ti mit 16 GB: 6 s in 1280 × 704 in 1203 s")},
+        "Gemessen auf einer RTX 4080 SUPER mit 32 GB (gemietet): 4,8 s in 704 × 1280 in 513 s, mit nur 16 GB davon in 519 s. RTX 5060 Ti mit 16 GB, ComfyUI 0.50 mit Spark: 4 s in 1280 × 704 in 389 s, 6 s in 618 s (Fassung 1.13.0 ohne Spark: 1203 s)")},
 }]
 
 EN: dict[str, dict[str, Any]] = {MODEL: {
@@ -108,17 +115,17 @@ EN: dict[str, dict[str, Any]] = {MODEL: {
         "Meituan, MIT. A start image and a recording become a video in which the person says exactly that. From your own "
         "recording, a line of the narrator voice or a dialogue in the Studio; the language does not matter.\n\n"
         "Compared with LTX-2.5 on the same scene and the same recording (704 × 1280, 4.8 s): teeth and lips stay clear where "
-        "LTX-2.5 smears them, and the mouth moves almost like the real one of the speaker. It takes six to twelve times as long, depending on the card, "
-        "though, and the person blinks more often than a real one.\n\n"
+        "LTX-2.5 smears them, and the mouth moves almost like the real one of the speaker. It computes longer, though: on an RTX 5060 Ti about 6.5 min for 4 s "
+        "and 10.5 min for 6 s at 1280 × 704, and the person blinks more often than a real one.\n\n"
         "For everything without a spoken line LTX-2.5 is the better choice: LongCat makes no sound of its own and always needs "
         "a start image and a recording."),
     "pros": ["Lips and teeth follow the recording most closely", "Any language, your own voice or the narrator voice",
              "Up to 20 s in one go", "Weights under MIT"],
-    "cons": ["Slow: 5 s at 720p take about 8.5 min on an RTX 4080 SUPER, 20 min on an RTX 5060 Ti", "Needs a start image and a recording",
+    "cons": ["Slow: 6 s at 1280 × 704 take about 10.5 min on an RTX 5060 Ti", "Needs a start image and a recording",
              "Music under the voice disturbs the lips", "Blinks more often than a real person", "26.5 GB download"],
     "license": _LICENSE_EN,
     "features": {"prompt_hint": PROMPT_HINT_EN, "tested": (
-        "Measured on a (rented) RTX 4080 SUPER with 32 GB: 4.8 s at 704 × 1280 in 513 s, with only 16 GB of it in 519 s. RTX 5060 Ti with 16 GB: 6 s at 1280 × 704 in 1203 s")},
+        "Measured on a (rented) RTX 4080 SUPER with 32 GB: 4.8 s at 704 × 1280 in 513 s, with only 16 GB of it in 519 s. RTX 5060 Ti with 16 GB, ComfyUI 0.50 with Spark: 4 s at 1280 × 704 in 389 s, 6 s in 618 s (version 1.13.0 without Spark: 1203 s)")},
 }}
 
 # Zitate in allen Schreibweisen: "…", “…”, „…“, «…», »…«
@@ -159,15 +166,26 @@ def frames_for(seconds: float | None, asked: int | None) -> int:
     return min(MAX_FRAMES, max(MIN_FRAMES, need, int(asked or 0)))
 
 
-def pieces(frames: int) -> int:
-    """So viele Stücke zu 93 Bildern rechnet der Knoten für diese Länge (longcat_node.SLACK)."""
-    return 1 + math.ceil(max(0, frames - 3 - PIECE) / (PIECE - CARRY))
+def plan(frames: int) -> tuple[int, int]:
+    """Stücke und Bilder je Stück, die der Knoten für diese Länge samt Anlauf rechnet (wie longcat_node._plan)."""
+    need = max(1, frames - 3)
+    n = 1 + math.ceil(max(0, need - LONGEST) / (LONGEST - CARRY))
+    length = math.ceil((need + (n - 1) * CARRY) / n)
+    return n, min(LONGEST, max(SHORTEST, math.ceil((length - 1) / 4) * 4 + 1))
 
 
-def work_seconds(frames: float) -> float:
-    """Länge für die Schätzung (estimate.py): Es rechnet immer ganze Stücke, 4,8 s kosten so viel wie 7. Zwei Stücke sind
-    die gemessenen 5 s der Referenz (hardware.MODEL_REF)."""
-    return pieces(int(frames)) * 2.5
+def lead_frames(quiet_s: float = 0.0) -> int:
+    """Anlauf vor dem ersten Wort in Bildern, wenn die Aufnahme mit `quiet_s` Sekunden Stille beginnt."""
+    return max(0, LEAD - int((quiet_s or 0.0) * FPS))
+
+
+def work(frames: float, scale: float, spark: bool = False) -> float:
+    """Aufwand für die Schätzung (estimate.py) gegen die Referenz (hardware.MODEL_REF: zwei volle Stücke in 1280 × 720 ohne
+    Spark). scale = Bildgröße gegen 1280 × 720. Je volles Stück gemessen auf der RTX 5060 Ti: 545 s in 1280 × 704 und 168 s in
+    832 × 480, mit Spark 364 und 127 s. Die Attention wächst mit dem Quadrat der Tokens, und Spark kürzt genau sie."""
+    n, length = plan(int(frames) + LEAD)
+    tokens = scale * (length // 4 + 1) / (PIECE // 4 + 1)
+    return n / 2 * (0.67 * tokens ** 1.32 if spark else tokens ** 1.45)
 
 
 def prepare(p: dict[str, Any]) -> None:
@@ -207,6 +225,10 @@ def build(entry: dict[str, Any], p: dict[str, Any]) -> tuple[dict[str, Any], int
         "7": node("AudioEncoderLoader", audio_encoder_name=wfm._file_by_target(entry, "audio_encoders")),
         "8": node("LongCatAvatarAudioEncode", audio_encoder=["7", 0], audio=["6", 0]),
     }
+    lead = int(p.get("lead_frames") or 0)
+    if lead:  # das Modell hört die Aufnahme mit Stille davor, ins MP4 kommt sie, wie sie ist
+        g["6b"] = node("LoadAudio", audio=p["audio_lead_input"])
+        g["8"]["inputs"]["audio"] = ["6b", 0]
     model: list[Any] = ["1", 0]
     if p.get("int8_attention"):
         g["1b"] = node("ModelAttentionBackend", model=model, attention="comfy kitchen attention")
@@ -214,7 +236,8 @@ def build(entry: dict[str, Any], p: dict[str, Any]) -> tuple[dict[str, Any], int
     g["9"] = node("NVAILongCatAvatar", model=model, positive=["3", 0], vae=["4", 0], audio_features=["8", 0],
                   start_image=["5", 0], dmd_lora=wfm._file_by_target(entry, "loras", "_dmd_"),
                   opsd_lora=wfm._file_by_target(entry, "loras", "_opsd_"), seed=seed, width=w, height=h, frames=frames,
-                  fps=float(FPS), lip_delay_ms=int(LIP_DELAY_MS if p.get("lip_delay_ms") is None else p["lip_delay_ms"]))
+                  fps=float(FPS), lip_delay_ms=int(LIP_DELAY_MS if p.get("lip_delay_ms") is None else p["lip_delay_ms"]),
+                  lead_frames=lead, keep_percent=SPARK_KEEP if p.get("sparse_attention") == "spark-attn" else 0.0)
     g["10"] = node("CreateVideo", images=["9", 0], fps=float(FPS), audio=["6", 0])
     crf = p.get("crf")
     g["11"] = node("SaveVideo", video=["10", 0], filename_prefix="nvai_video", format="mp4", **{

@@ -125,16 +125,24 @@ def sync(job_path: str) -> dict:
     out = {}
     for c in job["clips"]:
         song_now = float(job["song_in_s"]) + (float(c["start_s"]) - float(job["song_start_s"])) * speed
-        if song_now < 0.3:
+        # Der Clip beginnt vor dem Song oder kurz nach dessen Anfang (die erste Szene eines Musikvideos): erst so weit im
+        # Song messen, dass auch ein Versatz nach vorn (SEARCH_S) noch im Song liegt. Bis 1.13.0 blieb er unter 0,3 s ganz
+        # außen vor und nach einem Verschieben des Songs als Einziger daneben
+        length = float(c["out_s"]) - float(c["in_s"])
+        skip_s = max(0.0, 0.3 + SEARCH_S - song_now)
+        if length - skip_s < 1.5:
+            skip_s = max(0.0, 0.3 - song_now)
+        if skip_s > 0 and length - skip_s < 1.0:
             out[c["id"]] = {"skip": "before_song"}
             continue
+        song_now += skip_s
         x = decode(c["path"], SR)
         if len(x) < SR * 0.3 or float(np.sqrt(np.mean(x ** 2))) < 1e-4:
             out[c["id"]] = {"skip": "no_sound"}
             continue
         cm = logmel(x)
         i_s, o_s = float(c["in_s"]), float(c["out_s"])
-        f0, f1 = int(i_s * SR / HOP), min(len(cm), int(o_s * SR / HOP))
+        f0, f1 = int((i_s + skip_s) * SR / HOP), min(len(cm), int(o_s * SR / HOP))
         whole = f1 - f0 < int(1.5 * SR / HOP)
         if whole:  # kurzes Stück im Schnitt: über den ganzen Take messen (gleiche Zuordnung, nur mehr Ton)
             g0 = int(0.25 * SR / HOP)

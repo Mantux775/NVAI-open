@@ -121,6 +121,74 @@ SPOT_LEVEL = 8.0     # Kleinschäden: so viel heller/dunkler (L) als die Umgebun
 BIG_LEVEL = 25.0     # Großschäden (Riss, Papier, Lichteinfall): so viel Unterschied über eine größere Fläche
 SPOT_SIZE = 11       # größte Kleinschäden in Arbeitspixeln (Tophat)
 SHIFT_TOLERANCE = 7  # FLUX verschiebt Kleinteile um 1-3 Arbeitspixel: so weit darf das Gegenstück weg sein
+# Flecken (Tropfen, Löcher in der Schicht): (so viel heller/dunkler (L) als ihr Rand und als das Ergebnis an derselben Stelle, bis zu
+# diesem Radius werden dünne Linien vorher abgetrennt, so unruhig darf die Umgebung sein, als Anteil des Sprungs). 8 L sind ein dunkler
+# Fleck auf dunklem Stoff, 5,5 L ein weißer am hellen Himmel: gut zu sehen.
+MID_STEPS = ((12.0, 0, 1.15), (12.0, 3, 1.15), (8.0, 2, 1.15), (5.5, 2, 0.4))
+MID_SIZE = (7, 64)   # ihr Durchmesser in Arbeitspixeln; darunter der Tophat, darüber die Großschäden
+# Schwache Flecken müssen zu sehen sein, sonst ist es nur FLUX' Zeichnung: Ihr Rand ist auch im Unterschied zum Ergebnis scharf (L je
+# Pixel als Anteil des Sprungs; gemessen echt ab 0,26, weiche Verläufe bis 0,23), und die Umgebung ist ruhiger als der Sprung
+MID_EDGE = 0.24
+
+
+def _disk(radius: int) -> np.ndarray:
+    y, x = np.mgrid[-radius:radius + 1, -radius:radius + 1]
+    return np.hypot(y, x) <= radius + 0.3
+
+
+def _compact(area: np.ndarray, high: float) -> bool:
+    ys, xs = np.nonzero(area)
+    h, w = int(np.ptp(ys)) + 1, int(np.ptp(xs)) + 1
+    return max(h, w) <= min(high, 2.2 * min(h, w)) and len(ys) >= 0.55 * h * w
+
+
+def round_spots(go: np.ndarray, gr: np.ndarray, d: np.ndarray) -> np.ndarray:
+    """Runde Flecken (Tropfen, Löcher in der Schicht): für den Tophat zu groß, für die Großschäden zu klein. Dort fiel bisher nur der
+    Rand auf, und in der Mitte blieb ein Rest stehen. Ein Fleck ist eine zusammenhängende Fläche, die im Original gegen ihren Rand
+    heller oder dunkler ist, innen eben, und im restaurierten Bild an der Stelle nicht. Augen, Knöpfe und Münder haben dort ein
+    Gegenstück und bleiben. Schwache Flecken müssen dazu kompakt sein und sich mit scharfem Rand abheben; starke (BIG_LEVEL) dürfen zusammenhängen, wie zwei Tropfen, die
+    sich berühren. d: Original minus Ergebnis ohne die großräumige Tonverschiebung."""
+    found = np.zeros(go.shape, dtype=bool)
+    low, high = MID_SIZE
+    steep = ndi.maximum_filter(ndi.gaussian_gradient_magnitude(d, 1.0), size=5)
+    for sign in (1.0, -1.0):
+        smooth = sign * ndi.gaussian_filter(d, 1.0)
+        for level, radius, calm in MID_STEPS:
+            raw = smooth > level
+            lab, _ = ndi.label(ndi.binary_opening(raw, _disk(radius)) if radius else raw)
+            for i, sl in enumerate(ndi.find_objects(lab), start=1):
+                h, w = sl[0].stop - sl[0].start, sl[1].stop - sl[1].start
+                if min(h, w) < low or max(h, w) > 1.6 * high:
+                    continue
+                y0, x0 = max(0, sl[0].start - 9), max(0, sl[1].start - 9)
+                win = np.s_[y0:sl[0].stop + 9, x0:sl[1].stop + 9]
+                area = lab[win] == i
+                if found[win][area].mean() > 0.9:
+                    continue
+                core = ndi.binary_erosion(area, iterations=2)
+                if core.sum() < 9:
+                    core = area
+                ring = ndi.binary_dilation(area, iterations=8) & ~ndi.binary_dilation(area, iterations=3) & ~raw[win]
+                if ring.sum() < 20:
+                    continue
+                level_o = np.median(go[win][ring])
+                step_o = sign * (go[win][core].mean() - level_o)
+                step_r = sign * (gr[win][core].mean() - np.median(gr[win][ring]))
+                uneven = go[win][core].std()
+                if step_o < BIG_LEVEL and (np.median(steep[win][area & ~ndi.binary_erosion(area)]) < MID_EDGE * step_o
+                                           or np.percentile(np.abs(go[win][ring] - level_o), 70) > calm * step_o):
+                    continue
+                if (_compact(area, high) and step_o > level and step_r < 0.4 * step_o and uneven < 0.3 * step_o) or (
+                        step_o > BIG_LEVEL and step_r < 0.25 * step_o and uneven < 0.2 * step_o):
+                    # Ist FLUX an einer Seite selbst dunkler, fällt nur ein Teil auf: im Foto bis zur Kante des Flecks wachsen
+                    y1, x1 = max(0, y0 - high // 2), max(0, x0 - high // 2)
+                    wide = np.s_[y1:win[0].stop + high // 2, x1:win[1].stop + high // 2]
+                    seed = np.zeros(go[wide].shape, dtype=bool)
+                    seed[y0 - y1:y0 - y1 + area.shape[0], x0 - x1:x0 - x1 + area.shape[1]] = area
+                    whole = ndi.binary_propagation(seed, mask=seed | (np.abs(go[wide] - go[win][core].mean()) < 0.4 * step_o))
+                    growth = whole.sum() / area.sum()
+                    found[wide] |= whole if growth < 1.5 or (growth < 6 and _compact(whole, high)) else seed
+    return found
 
 
 def damage_mask(original: np.ndarray, restored: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -146,7 +214,7 @@ def damage_mask(original: np.ndarray, restored: np.ndarray) -> tuple[np.ndarray,
     tone = ndi.gaussian_filter(d * keep, 40.0) / (ndi.gaussian_filter(keep, 40.0) + 1e-4)
     cand = np.abs(ndi.gaussian_filter(d - tone, 2.0)) > BIG_LEVEL * 0.5
     big = ndi.binary_fill_holes(ndi.binary_propagation(seeds & cand, mask=cand))
-    small = ndi.binary_dilation(small, iterations=2)
+    small = ndi.binary_dilation(small | round_spots(go, gr, d - tone), iterations=2)
     big = ndi.binary_dilation(big, iterations=3)
     soft = np.maximum(np.clip(ndi.gaussian_filter(small.astype(np.float32), 1.2) * 1.6, 0, 1),
                       np.clip(ndi.gaussian_filter(big.astype(np.float32), 3.0) * 1.6, 0, 1))

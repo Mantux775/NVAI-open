@@ -86,14 +86,16 @@ Every LTX-2.5 video scene has **♪ To the song** right under its path:
 | Choice | For | What LTX-2.5 gets as sound |
 |---|---|---|
 | **Lip sync (vocals)** | whoever sings with the mouth visible | the song at this point, plus 1.4 s before it |
-| **Backing only (band, action)** | band, dance, chases, explosions, details | the same excerpt without vocals |
+| **Backing only (band, action)** | band, dance, chases, explosions, details | the song without vocals, plus up to 2.7 s before it |
 | Off | intro with its own sound, shots without music | nothing, LTX makes its own sound |
 
 With vocals in the sound, **every visible mouth sings along**: give the full song only to shots where the singer is
 seen singing. Drummers and guitarists still hit the beat with the backing track.
 
 The 1.4 s before the scene is the lead-in: LTX-2.5 often stands still for 0.6 to 1.2 s after the start image, so each
-scene is rendered that much longer and the edit starts after it.
+scene is rendered that much longer and the edit starts after it. Whoever plays along gets 2.7 s: it takes about two
+seconds until the hands are in time with the music. The first scene of the song and scenes that would no longer fit
+into the graphics memory keep 1.4 s.
 
 ### 7. Generate and check
 
@@ -113,12 +115,14 @@ the clips carry only the picture.
 
 ### 9. Align to the song
 
-LTX-2.5 rebuilds the song it was given in its own sound (a match of about 0.99 against the original). **Align all
+Clips that were made for the song fit right after conforming. This step is for everything that changed afterwards: the
+song was moved, a clip was cut by hand, or a clip comes from an older version. The sound of a clip is the song it was
+made for (a match of about 0.99 against the original). **Align all
 clips to the song** in the panel, or right-click a clip → **Align to the song**, measures each clip's own sound
-against the song on A1 and shifts the clip's in-point until lips and beats line up. Start and length in the edit stay;
+against the song on A1 and shifts the clip's in-point until both run together again. Start and length in the edit stay;
 Ctrl+Z undoes it. "All clips" leaves a clip alone whose in-point you set by hand (for example a shot without singing
-that starts at the action instead of at the lead-in); right-click that clip to align it anyway. In the test clip two clips were 0.29 and 0.42 s off after conforming, and short pieces under 1.5 s
-up to 0.9 s; they are measured over the whole take.
+that starts at the action instead of at the lead-in); right-click that clip to align it anyway. It compares sound with
+sound: if somebody drums out of time in the picture, generate that scene again with another seed.
 
 ### 10. Mix and export
 
@@ -137,7 +141,7 @@ What decides whether it looks right:
 
 - **The face large and calm in the frame.** The eyes held in shots where the face moved little in the picture.
 - **Only singing shots get the vocals.** Otherwise mouths of drummers, raiders or passers-by sing along.
-- **Aligning after conforming.** Without it, single clips sat a few hundred milliseconds off.
+- **Aligning again when the song moves.** One click, and every picture follows it.
 
 ## Prompts for singing and band shots
 
@@ -155,6 +159,15 @@ features, camera, sound.
 - **Direction of travel:** say which way the vehicle drives and where the camera looks. LTX picks one by chance
   otherwise; a vehicle driving the wrong way needs a new start image, playing the clip backwards did not fix it.
 - **Shouting:** "shouts" turns into a grimace; "sings with full force" is calmer.
+- **Somebody plays an instrument:** "The movements are small and even and land on the beat of the music. The camera
+  holds steady." With a moving camera and "everything is already in motion", wooden spoons dissolved in the hands.
+  What holds is large, solid and opaque, best in both hands: a pot under flat palms, a broom, a cookie tin, a rolling
+  pin. What falls apart even with a steady camera: thin sticks that jump from pot to pot, a spoon swung fast against a
+  pan, two shiny lids that clap together, a glass jar (its lid came and went). Hands stay in time more often with the
+  2.7 s lead-in, but not in every take: watch each one with the sound on and generate it again if it is off.
+- **Say where they look.** A drummer with her eyes on the pot squinted through the whole clip; with "She looks straight
+  into the camera with a small smile." her eyes stayed straight and clear in 5 of 5 clips. Take care with figures of
+  speech: "holds her head up" put both hands to her head.
 
 ## Eyes and mouths
 

@@ -594,6 +594,9 @@ CHECK_FACE_SURE = 0.84  # beste Sicherheit im Clip, ab der ein Treffer ein Gesic
 CHECK_FACE_SURE_IMAGE = 0.8  # im Einzelbild nur für Treffer mit 30 bis 100 px: Räder, Lampen, Spiegel höchstens 0,79, echte
                         # ab 0,81. Kleinere echte Gesichter liegen selbst unter 0,8, größere geben ohnehin keinen Hinweis
 FIX_SMALL_FACE = 30     # Nachrechnen erst ab hier: kleinere nachgerechnete Gesichter saßen schief (e09/e15)
+BAND_LEAD_IN_S = 2.7    # Vorlauf, wenn jemand zum Song spielt („nur Begleitung“, _lead_frames): mit 1,4 s war beim
+                        # Einstieg noch keiner im Takt (Treffer 0,09-0,26 in 5 Entwürfen), so waren es 8 von 12 (0,48-0,82);
+                        # gemessen am 28.12.2026, Hände und Besen im Bild gegen die Schläge des Lieds (notizen/video.md)
 LEAD_IN_S = 1.4         # Vorlauf (seit 1.9.2): LTX-2.5-Szenen mit Startbild so viel länger rechnen, der Schnitt steigt
                         # danach ein (settings.lead_in_s); Music Clip 10.12.: 30 Clips mit Vorlauf, Einstieg meist 1,4 s
                         # (0,5-1,5 s), im fertigen Schnitt stand keiner mehr am Anfang still
@@ -3816,8 +3819,11 @@ def _timing_meta(asset_id: str | None, keys: tuple[str, ...] = ("lead_in_s",)) -
 
 
 def _lead_ticks(asset_id: str | None) -> int:
-    """Vorlauf eines Takes (seit 1.9.2, meta.lead_in_s): so viel überspringt der Schnitt am Anfang."""
+    """Vorlauf eines Takes (seit 1.9.2, meta.lead_in_s): so viel überspringt der Schnitt am Anfang. Bei einem Upload ohne
+    Vorlauf sein erstes Bild (meta.first_s, main._measured): Manche MP4 beginnen ein, zwei Bilder nach null."""
     lead = float(_timing_meta(asset_id).get("lead_in_s") or 0.0)
+    if lead <= 0 and asset_id and (own := db.get_asset(asset_id)) is not None:
+        lead = float((own.meta or {}).get("first_s") or 0.0)
     return ticks(lead) if lead > 0 else 0
 
 
@@ -5315,6 +5321,30 @@ def _scene_frames(secs: float, entry: dict[str, Any] | None, feats: dict[str, An
     return fps, min(highest, max(int(feats.get("min_frames") or 9), frames))
 
 
+def _lead_frames(p: dict[str, Any], s: dict[str, Any], params: dict[str, Any], model_id: str | None, frames: int,
+                 fps: float, step: int) -> int:
+    """Vorlauf einer LTX-2.5-Szene mit Startbild in Bildern (settings.lead_in_s, sonst LEAD_IN_S). Wer zum Song spielt
+    („nur Begleitung“), bekommt BAND_LEAD_IN_S: Er braucht rund 2 s, bis er im Takt ist. Nicht, wenn vor der Szene noch gar
+    nichts vom Song zu hören ist, und nicht, wenn der Clip damit nicht mehr in den Grafikspeicher passt."""
+    lead_s = float(p["settings"].get("lead_in_s", LEAD_IN_S) or 0.0)
+    if lead_s <= 0:
+        return 0
+    usual = max(step, round(lead_s * fps / step) * step)
+    longer = round(BAND_LEAD_IN_S * fps / step) * step
+    if params.get("song_sync") != "backing" or longer <= usual:
+        return usual
+    song = _song_at(p, s["start"])
+    if song is None or s["start"] - song["start"] <= ticks(lead_s):
+        return usual
+    entry = registry.get_entry(model_id) if model_id else None
+    feats = registry.features_for(entry or {})
+    fits = (feats.get("mp_frames") or {}).get("dfr" if _video_quality(p, params, entry or {}, feats) == "dfr" else "standard")
+    size = _video_size(model_id, p, params)
+    if frames + longer > workflows.LTX25_MAX_FRAMES or fits and (frames + longer) * size["width"] * size["height"] / 1e6 > fits:
+        return usual
+    return longer
+
+
 def _speaking_line(s: dict[str, Any]) -> str:
     """Der Prompt für eine Videoszene ohne Text, wenn ihr Modell nur eine Aufnahme sprechen lässt (LongCat): Foto und
     Aufnahme reichen dort, wie unter „Generieren“. Sonst leer."""
@@ -5482,10 +5512,9 @@ def _job_request(p: dict[str, Any], s: dict[str, Any], dry: bool = False) -> tup
     # Vorlauf (seit 1.9.2; Music Clip 10.12.2026: LTX-2.5 stand nach dem Startbild 0,6-1,2 s, im Film standen Clips
     # 0,3-0,7 s): mit Startbild rund 1,4 s länger rechnen, der Schnitt steigt danach ein (meta.lead_in_s). Nicht mit
     # Endbild, Schleife oder Layout-Video (dort zählt das Ende bzw. die Vorlage) und nicht in der Latent-Kette
-    lead_s = float(p["settings"].get("lead_in_s", LEAD_IN_S) or 0.0)
-    if (lead_s > 0 and _ltx25(model_id) and image_id and not chain_id
-            and not any(extra.get(k) for k in ("end_image_asset_id", "loop", "guide_asset_id"))):
-        lead_frames = max(step, round(lead_s * fps / step) * step)
+    if (_ltx25(model_id) and image_id and not chain_id
+            and not any(extra.get(k) for k in ("end_image_asset_id", "loop", "guide_asset_id"))
+            and (lead_frames := _lead_frames(p, s, params, model_id, frames, fps, step))):
         frames = min(workflows.LTX25_MAX_FRAMES, frames + lead_frames)
         extra["lead_in_s"] = round(lead_frames / fps, 4)
     if sings:
@@ -5495,6 +5524,8 @@ def _job_request(p: dict[str, Any], s: dict[str, Any], dry: bool = False) -> tup
         extra["audio_asset_id"] = ("dry" if dry else
                                    _song_excerpt(p, s, s["start"] - lead_ticks, frames / fps))
         extra["audio_lead_included"] = True  # der Ausschnitt beginnt schon am Vorlauf (seit 1.9.5, vorher doppelt)
+        if params.get("song_sync") == "backing" and extra.get("lip_delay_ms") is None:
+            extra["lip_delay_ms"] = workflows.LTX25_BEAT_DELAY_MS
         extra.pop("audio_pad", None)
     if draft is not None:
         extra["draft"] = True
@@ -5671,11 +5702,18 @@ def _finals(p: dict[str, Any], scene_ids: list[str] | None = None) -> dict[str, 
 
 def planned(settings: dict[str, Any], scene: dict[str, Any]) -> dict[str, Any]:
     """Der Videoauftrag einer Szene, die es noch nicht gibt (Assistent, seit 1.10.0): Format, Weg, Vorlauf und Bildzahl aus
-    derselben Rechnung wie später beim Erzeugen. scene: seconds, model_id, params. Es wird nichts angelegt."""
+    derselben Rechnung wie später beim Erzeugen. scene: seconds, model_id, params, band (jemand spielt zu einem Song, der
+    schon läuft). Es wird nichts angelegt."""
     p = {"id": "", "settings": {"width": 1920, "height": 1080, "fps": [24, 1], "video_quality": "dfr", **settings},
-         "scenes": [], "characters": [], "clips": [], "markers": [], "media": {}}
+         "scenes": [], "characters": [], "tracks": [], "clips": [], "markers": [], "media": {}}
     s = {"id": "", "lane": "video", "kind": "video", "prompt": "-", "start": 0, "model_id": scene.get("model_id"),
          "params": dict(scene.get("params") or {}), "duration": ticks(float(scene["seconds"]))}
+    if scene.get("band") and _ltx25(scene.get("model_id")):
+        s["start"] = ticks(60)
+        s["params"]["song_sync"] = "backing"
+        p["tracks"] = [{"id": "A1", "kind": "audio"}]
+        p["media"]["-"] = {"kind": "audio", "audio": True}
+        p["clips"] = [{"id": "-", "track": "A1", "asset_id": "-", "start": 0, "in": 0, "out": ticks(120), "speed": 1}]
     return _job_request(p, s, dry=True)[1]
 
 
@@ -6548,6 +6586,56 @@ def render_plan(p: dict[str, Any], preset: str, fit: str | None = None, safe: bo
             **({"safe_area": list(SAFE_AREAS[preset])} if safe and preset in SAFE_AREAS else {})}
 
 
+_levels: dict[str, tuple[str, dict[str, Any]]] = {}  # Projekt -> (Schlüssel des Tons, Kurven)
+_levels_locks: dict[str, asyncio.Lock] = {}
+
+
+async def levels(pid: str) -> dict[str, Any]:
+    """Wie weit der Export Musik (Ducking) und Effekte (unter der Musik) an jeder Stelle absenkt, für die Vorschau:
+    {"step": 0.05, "music": […], "other": […]}, {} ohne Absenkung. Bis 1.13.0 klang beides in der Vorschau lauter als im
+    fertigen Film. Gerechnet wird nur, wenn sich am Ton des Schnitts etwas geändert hat."""
+    p = await asyncio.to_thread(current, pid)
+    ducking, under = bool(p["settings"].get("ducking")), bool(p["settings"].get("music_first"))
+    if not p["clips"] or not (ducking or under):
+        return {}
+    try:
+        plan = await asyncio.to_thread(render_plan, p, "youtube-1080p")
+    except StudioError:  # es fehlt Material: der Export sagt es, die Vorschau spielt ohne Absenkung weiter
+        return {}
+    keep = ("path", "media", "audio", "start", "in", "out", "speed", "gain_db", "muted", "role", "transition", "track")
+    clips = [{k: c[k] for k in keep} for c in plan["clips"] if not c["muted"] and (c["media"] == "audio" or c["audio"])]
+    roles = {c["role"] for c in clips}
+    if "music" not in roles or not ((ducking and "voice" in roles) or (under and "other" in roles)):
+        return {}
+    small = {"duration": plan["duration"], "ducking": ducking, "music_first": under, "clips": clips}
+    key = json.dumps(small, sort_keys=True)
+    async with _levels_locks.setdefault(pid, asyncio.Lock()):
+        if pid in _levels and _levels[pid][0] == key:
+            return _levels[pid][1]
+        plan_path = config.DATA_DIR / "studio" / f"{db.new_id('lvl')}.plan.json"
+        await asyncio.to_thread(plan_path.write_text, key, encoding="utf-8")
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                str(comfy.comfy_python()), "-I", str(Path(__file__).with_name("studio_render.py")), "--levels", str(plan_path),
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            try:
+                out, err = await asyncio.wait_for(proc.communicate(), 180)
+            except asyncio.TimeoutError:
+                await cleanup.stop(proc)
+                return {}
+            if proc.returncode != 0:
+                print(f"[nvai] Absenkung für die Vorschau nicht gerechnet: {err.decode(errors='replace')[-300:]}", flush=True)
+                return {}
+            found = json.loads(out.decode("utf-8", errors="replace").strip().splitlines()[-1])
+        except (OSError, ValueError, IndexError):
+            return {}
+        finally:
+            plan_path.unlink(missing_ok=True)
+        _levels[pid] = (key, found)
+        return found
+
+
 # Dateien, die kein Browser abspielt: Sie bekommen eine H.264-Vorschau (meta.preview)
 NO_BROWSER = {".mkv", ".mov", ".avi", ".wmv", ".flv", ".mxf", ".mts", ".m2ts", ".ts",
               ".mpg", ".mpeg", ".m2v", ".vob", ".dv"}  # MPEG-2 und DV aus VHS-Aufnahmen (seit 0.5.16)
@@ -7191,6 +7279,10 @@ def _hints(p: dict[str, Any], s: dict[str, Any], vram: float | None) -> list[str
     lead = (float(p["settings"].get("lead_in_s", LEAD_IN_S) or 0.0)
             if family == "ltx25" and params.get("image_asset_id") and not chained
             and not any(params.get(k) for k in ("end_image_asset_id", "loop", "guide_asset_id")) else 0.0)
+    if lead and params.get("song_sync") == "backing":
+        entry = registry.get_entry(model_id)
+        fps, frames = _scene_frames(seconds(s["duration"]), entry, registry.features_for(entry or {}))
+        lead = max(lead, _lead_frames(plan_p, s, plan, model_id, frames, fps, workflows.frame_grid((entry or {}).get("workflow"))[0]) / fps)
     carry = 1.0 if family == "ltx25" and chained else 0.0
     sound = _own_sound_s(p, s)
     rendered = max(seconds(s["duration"]), min(sound, workflows.LTX25_MAX_SECONDS)) + lead + carry

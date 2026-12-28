@@ -3,6 +3,7 @@ import { api, type Asset, type GreenscreenParams, type Job, type ModelInfo, type
 import { decimal, t } from '../i18n'
 import { LicenseBadge } from '../components/LicenseBadge'
 import { NumSlider } from '../components/NumSlider'
+import { VideoStill } from '../components/VideoStill'
 
 /** Startbild aus Greenscreen (seit 1.9.3; ein Tester filmt Schauspieler vor Grün, hat eine Radeon mit 16 GB): Aufnahme
  * (Bild oder ein Bild aus einem Video) freistellen, auf einen Hintergrund setzen, Licht angleichen. Nur CPU, am Gesicht
@@ -22,13 +23,16 @@ const isVideo = (a?: Asset | null) => !!a && (a.kind === 'video' || /\.(mp4|mov|
 const isImage = (a?: Asset | null) => !!a && (a.kind === 'image' || /\.(png|jpe?g|webp|bmp|tiff?)$/i.test(a.filename))
 const sleep = (ms: number) => new Promise((r) => window.setTimeout(r, ms))
 
-/** Format des Bildmodells mit dem nächsten Seitenverhältnis (der Hintergrund wird danach passend beschnitten) */
+/** Format des Bildmodells mit dem nächsten Seitenverhältnis (der Hintergrund wird danach passend beschnitten). Passt keins und rechnet
+ *  das Modell auch so groß (FLUX 3 nennt kein 16:9, nimmt aber jedes Vielfache von 16), dann genau das gewählte Format. */
 function bestSize(m: ModelInfo | undefined, w: number, h: number): { w: number; h: number } {
   const sizes = m?.features?.sizes ?? []
   if (!sizes.length) return { w: Math.round(w / 16) * 16, h: Math.round(h / 16) * 16 }
   const want = Math.log(w / h)
-  return [...sizes].sort((a, b) => Math.abs(Math.log(a.w / a.h) - want) - Math.abs(Math.log(b.w / b.h) - want)
-    || b.w * b.h - a.w * a.h)[0]
+  const off = (s: { w: number; h: number }) => Math.abs(Math.log(s.w / s.h) - want)
+  const best = [...sizes].sort((a, b) => off(a) - off(b) || b.w * b.h - a.w * a.h)[0]
+  const largest = Math.max(...sizes.map((s) => s.w * s.h))
+  return off(best) > 0.08 && largest >= 0.9 * w * h ? { w: Math.round(w / 16) * 16, h: Math.round(h / 16) * 16 } : best
 }
 
 async function waitJob(id: string, onUpdate: (j: Job) => void): Promise<Job> {
@@ -47,7 +51,7 @@ function Thumbs({ items, selected, onPick, empty }: { items: Asset[]; selected: 
       {items.map((a) => (
         <button key={a.id} type="button" className={`gs-thumb${a.id === selected ? ' active' : ''}`} onClick={() => onPick(a)}
           title={a.prompt || a.filename}>
-          {a.thumb_url || isImage(a) ? <img src={a.thumb_url || a.url} alt="" loading="lazy" /> : <span className="gs-thumb-video">▶</span>}
+          {isVideo(a) ? <VideoStill url={a.url} /> : <img src={a.thumb_url || a.url} alt="" loading="lazy" />}
           {isVideo(a) && <span className="gs-badge">▶</span>}
         </button>
       ))}
@@ -199,6 +203,10 @@ export function GreenscreenWorkspace({ modeBar, splitter, models, activeImageMod
       setError(String((e as Error).message ?? e))
     }
   }
+
+  // Das Ergebnis liegt unter der Vorschau: von selbst ins Bild holen
+  const resultRef = useRef<HTMLDivElement>(null)
+  useEffect(() => { if (result) resultRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) }, [result])
 
   const run = async (output: 'image' | 'video') => {
     if (!params) return
@@ -360,8 +368,8 @@ export function GreenscreenWorkspace({ modeBar, splitter, models, activeImageMod
         </button>
         {source && isVideo(source) && (
           <button type="button" className="btn" disabled={!params || !!running} onClick={() => void run('video')}
-            title={t('Jedes Bild des Videos freistellen und auf den Hintergrund setzen, der Ton bleibt. Nur CPU, rund 1 s je Bild in 1080p.',
-              'Key every frame of the video and put it on the background; the sound stays. CPU only, about 1 s per frame at 1080p.')}>
+            title={t('Jedes Bild des Videos freistellen und auf den Hintergrund setzen, der Ton bleibt. Nur CPU, 0,3 bis 1 s je Bild in 1080p.',
+              'Key every frame of the video and put it on the background; the sound stays. CPU only, 0.3 to 1 s per frame at 1080p.')}>
             {t('Ganzes Video freistellen', 'Key the whole video')}
           </button>
         )}
@@ -417,9 +425,11 @@ export function GreenscreenWorkspace({ modeBar, splitter, models, activeImageMod
       {previewErr && <p className="warn-text small">{previewErr}</p>}
       {view === 'matte' && <p className="muted small">{t('Weiß = Person, schwarz = Hintergrund, grau = teils durchsichtig (Haare, Kanten).', 'White = person, black = background, grey = partly transparent (hair, edges).')}</p>}
       {result && (
-        <div className="gs-result">
+        <div className="gs-result" ref={resultRef}>
           <h3>{t('Ergebnis', 'Result')}</h3>
-          {isVideo(result) ? <video src={result.url} controls preload="metadata" /> : <img src={result.url} alt="" />}
+          {isVideo(result)
+            ? <video src={result.url} controls preload="metadata" onLoadedMetadata={() => resultRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })} />
+            : <img src={result.url} alt="" onLoad={() => resultRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })} />}
           <div className="gs-actions">
             {isImage(result) && (
               <button type="button" className="btn primary" onClick={() => onUseAsStart(result)}>

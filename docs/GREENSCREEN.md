@@ -12,8 +12,8 @@ graphics card works, Radeons included.
   recording as its sound ("Given sound") and the lips follow your original line. LTX-2.5 draws the face anew in every
   frame, so the likeness depends on the face size: plan a close-up.
 - **The whole video keyed**: every frame on the background, the sound stays as recorded. The real performance with
-  nothing generated on the person: the choice when the likeness matters most. About 1 s per frame at 1080p
-  (processor).
+  nothing generated on the person: the choice when the likeness matters most. It runs on the processor: a clip of
+  6 seconds in 1080p takes about 50 seconds on an 8-core Ryzen 7, longer on smaller ones.
 
 ## Carried over with MiniMax H3 (Ripple)
 

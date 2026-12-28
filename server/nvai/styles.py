@@ -82,9 +82,13 @@ STYLES: tuple[Style, ...] = (
           "skin with gentle subsurface scattering and slightly rosy cheeks, finely groomed individual strands of hair.",
           f"Soft key light with a gentle warm rim light, {GREY}."),
     Style("fairytale3d", "3D-Märchen", "3D fairy tale",
-          "3D animated fairy-tale film still, elegant flowing shapes, golden glowing light, a soft magical shimmer in "
+          # „elegant flowing shapes“ malte FLUX 3 als Zierranken an den Bildrand (28.12.2026, Mädchen mit roter Keksdose:
+          # 4 von 4 Bildern, auch mit „fills the whole frame from edge to edge“; mit „soft rounded shapes“ 0 von 4)
+          "3D animated fairy-tale film still, soft rounded shapes, golden glowing light, a soft magical shimmer in "
           "the air, storybook colors.",
-          "A 3D animated fairy-tale film scene with elegant flowing shapes, golden glowing light and storybook colors.",
+          # Im Video ohne „fairy-tale … elegant flowing shapes, golden glowing light“: LTX-2.5 malte daraus Feenflügel und
+          # durchsichtige Bänder hinter die Figuren (28.12.2026: 3 von 4 Clips, mit diesem Text 0 von 10)
+          "A 3D animated film scene with soft rounded shapes, warm golden light and storybook colors.",
           "a 3D animated fairy-tale musical",
           "Elegant computer-generated render with smooth flowing shapes, velvety surfaces, golden glowing light and "
           "storybook colors.",

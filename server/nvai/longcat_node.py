@@ -3,7 +3,7 @@
 nodepacks.ensure_longcat legt diese Datei als `__init__.py` neben die Dateien aus PedroMarinhoDevs ComfyUI-LongCat-Avatar
 (GPL-3.0, von GitHub am festen Commit geladen, nie mitgeliefert). Von dort kommen das Modell, die Tonmerkmale und die
 Bedingungen eines Stücks; der Ablauf hier ist derselbe wie in dessen Knoten „LongCat Avatar Video“ (8 Schritte: 4 mit der
-DMD-, 4 mit der OPSD-LoRA, cfg 1; Stücke aus 93 Bildern, jedes weitere setzt die letzten 13 fort). Anders ist:
+DMD-, 4 mit der OPSD-LoRA, cfg 1; Stücke aus höchstens 93 Bildern, jedes weitere setzt die letzten 13 fort). Anders ist:
 
 - Kein Zwischenspeicher für die festen Bilder: Er belegt bei 704 × 1280 rund 13 GB Arbeitsspeicher. Auf einem Server mit
   32 GB beendete das System ComfyUI mitten im Lauf; die Zeit dafür kommt ab dem zweiten Stück mit rund einem Fünftel zurück.
@@ -17,12 +17,19 @@ DMD-, 4 mit der OPSD-LoRA, cfg 1; Stücke aus 93 Bildern, jedes weitere setzt di
   bei 40 W, über sechs Minuten je Stück).
 - Die Länge ist auf das Bild genau. Fehlen am Ende höchstens drei Bilder, bleibt das letzte stehen, statt ein ganzes Stück
   mehr zu rechnen.
+- lead_frames: So viele Bilder rechnet das Modell vor dem ersten Wort, sie fehlen im Ergebnis. Aus dem Startbild mit geschlossenem
+  Mund kam er sonst erst nach einer Drittelsekunde in Gang, und das erste Wort blieb stumm („Good morning“, 28.12.2026).
+- Stücke nur so lang wie nötig: Die Attention wächst mit dem Quadrat der Länge. 4 s mit Anlauf rechnen als zwei Stücke zu 61
+  Bildern kaum länger als ein volles.
+- keep_percent: Spark-Attention wie bei MiniMax H3 und LTX-2.5, siehe _sparse.
 """
 from __future__ import annotations
 
 import logging
+import math
 import time
 
+import comfy_kitchen as ck
 import torch
 
 import comfy.model_management
@@ -35,13 +42,74 @@ import latent_preview
 import node_helpers
 from comfy_api.latest import ComfyExtension, io
 
-from .nodes import (AUDIO_FEATURES, COND_FRAMES, FPS, LENGTH, REF_INDEX, LongCatAvatarAudioEncode,
-                    LongCatAvatarModelLoader, decode, release_sigmas, segment_conditioning, segment_count)
+from .nodes import (AUDIO_FEATURES, COND_FRAMES, FPS, REF_INDEX, LongCatAvatarAudioEncode, LongCatAvatarModelLoader, decode,
+                    release_sigmas, segment_conditioning)
 
 STEPS, SPLIT = 8, 4  # Schritte je Stück, davon die ersten mit der DMD-LoRA
 SLACK = 3  # so viele Bilder am Ende darf das letzte Bild überbrücken (0,12 s)
+SHORTEST, LONGEST = 57, 105  # Bilder je Stück; trainiert ist LongCat auf 93, bis 105 spart es bei 4 s eine Naht mitten im Satz
 ROOMY = 20 * 2 ** 30  # ab so viel Grafikspeicher bleibt das Modell beim Dekodieren liegen, und es geht am Stück
 TILE, OVERLAP = 96, 8  # Kachel und Überlappung im Latent: 768 und 64 Punkte im Bild
+SPARSE_FROM, BLOCK = 12288, 64  # Spark lohnt ab so vielen Tokens (wie ComfyUIs BlockSparseAttention); Blockgröße des Kerns
+
+
+def _sparse(model, keep: float):
+    """Spark-Attention für die verrauschten Bilder: Je Block von 64 Tokens zählen die `keep` wichtigsten Blöcke genau, der Rest
+    zusammengefasst. ComfyUIs Knoten BlockSparseAttention lässt LongCat dicht: Die festen Bilder (Startbild, übernommene 13) sind
+    hier nur als Schlüssel dabei, und der Kern braucht so viele Abfragen wie Schlüssel. Deshalb fragen die festen Bilder mit,
+    ihr Ergebnis fällt weg. Als Schlüssel zählen sie für jede Abfrage genau: An ihnen hängt, dass die Person dieselbe bleibt.
+    Alles andere (feste Bilder unter sich, Text, Ton) rechnet wie ohne Spark."""
+    model = model.clone()
+    options = model.model_options["transformer_options"] = {**model.model_options.get("transformer_options", {})}
+    previous = options.get("optimized_attention_override")
+    calls = {"sparse": 0, "dense": 0}
+
+    def fits(q, k, heads, mask=None, attn_precision=None, skip_reshape=False, skip_output_reshape=False, **_) -> int:
+        clean = k.shape[1] - q.shape[1]
+        if (mask is not None or skip_reshape or skip_output_reshape or k.shape[1] < SPARSE_FROM or not 0 < clean < q.shape[1]
+                or not ck.sol_attn_is_available(k.device, k.shape[2] // heads)):
+            return 0
+        return clean
+
+    def sparse(q, k, v, heads, clean):
+        b, n, width = k.shape
+        if b == 1 and q.is_contiguous() and k.is_contiguous() and q.storage_offset() == clean * width:
+            rows = q.as_strided(k.shape, k.stride(), 0)  # q ist der hintere Teil aller Abfragen (SelfAttention.forward): ohne Kopie
+        else:
+            rows = torch.cat([k[:, :clean], q], dim=1)
+        first, last = clean // BLOCK, -(-clean // BLOCK)  # ein Block mit festen und verrauschten Zeilen rechnet ganz genau
+        shape = (b, n, heads, width // heads)
+        out = ck.sol_attn(rows.view(shape), k.reshape(shape), v.reshape(shape), sink_blocks=[0, last], sink_q=[first, last],
+                          topk_ratio=keep, key_order_from=last * BLOCK)
+        calls["sparse"] += 1
+        return out.reshape(b, n, width)[:, clean:]
+
+    def override(func, q, k, v, heads, *args, **kwargs):
+        clean = fits(q, k, heads, *args, **kwargs)
+        if clean:
+            return sparse(q, k, v, heads, clean)
+        calls["dense"] += k.shape[1] >= SPARSE_FROM
+        return func(q, k, v, heads, *args, **kwargs) if previous is None else previous(func, q, k, v, heads, *args, **kwargs)
+
+    inner = getattr(previous, "container_function", None)
+    if inner is not None:
+        def containers(q, k, v, heads, *args, **kwargs):
+            clean = fits(q.peek(), k.peek(), heads, *args, **kwargs)
+            if clean:
+                return sparse(q.take(), k.take(), v.take(), heads, clean)
+            calls["dense"] += k.peek().shape[1] >= SPARSE_FROM
+            return inner(q, k, v, heads, *args, **kwargs)
+        override.container_function = containers
+    options["optimized_attention_override"] = override
+    return model, calls
+
+
+def _plan(frames: int) -> tuple[int, int]:
+    """Stücke und Bilder je Stück (4n + 1): so wenige Stücke wie möglich, alle gleich lang und nicht länger als nötig."""
+    need = max(1, frames - SLACK)
+    pieces = 1 + math.ceil(max(0, need - LONGEST) / (LONGEST - COND_FRAMES))
+    length = math.ceil((need + (pieces - 1) * COND_FRAMES) / pieces)
+    return pieces, min(LONGEST, max(SHORTEST, math.ceil((length - 1) / 4) * 4 + 1))
 
 
 def _guider(model, name: str) -> comfy.samplers.CFGGuider:
@@ -98,25 +166,34 @@ class NVAILongCatAvatar(io.ComfyNode):
                 io.Int.Input("frames", default=121, min=9, max=100000),
                 io.Float.Input("fps", default=24.0, min=20.0, max=30.0, step=0.001),
                 io.Int.Input("lip_delay_ms", default=0, min=-500, max=500),
+                io.Int.Input("lead_frames", default=0, min=0, max=48, optional=True,
+                             tooltip="Frames computed before the first word and left out of the result; the sound of audio_features "
+                                     "needs that much silence in front."),
+                io.Float.Input("keep_percent", default=0.0, min=0.0, max=95.0, step=0.5, optional=True,
+                               tooltip="Spark attention: percent of key blocks kept exactly, 0 = dense."),
             ],
             outputs=[io.Image.Output()],
         )
 
     @classmethod
     def execute(cls, model, positive, vae, audio_features, start_image, dmd_lora, opsd_lora, seed, width, height, frames, fps,
-                lip_delay_ms=0):
+                lip_delay_ms=0, lead_frames=0, keep_percent=0.0):
+        calls = None
+        if keep_percent > 0:
+            model, calls = _sparse(model, keep_percent / 100)
         audio_features = {**audio_features, "features": _at_rate(audio_features["features"], fps, lip_delay_ms / 1000)}
         sigmas = release_sigmas(model, STEPS, "distilled")
         sampler = comfy.samplers.sampler_object("euler")
         phases = [(_guider(model, dmd_lora), sigmas[:SPLIT + 1], 0), (_guider(model, opsd_lora), sigmas[SPLIT:], SPLIT)]
-        pieces = segment_count(max(1, frames - SLACK))
+        whole = lead_frames + frames  # gerechnet wird mit dem Anlauf
+        pieces, length = _plan(whole)
         total = pieces * STEPS
         preview = latent_preview.prepare_callback(model, total)
-        logging.info("NVAI LongCat: %d frames at %dx%d in %d piece(s)", frames, width, height, pieces)
+        logging.info("NVAI LongCat: %d frames at %dx%d in %d piece(s) of %d", frames, width, height, pieces, length)
         out = torch.empty((frames, height, width, 3), dtype=torch.float32)
         done, tail, reference = 0, None, None
         for piece in range(pieces):
-            values, latent, trim = segment_conditioning(vae, audio_features, width, height, LENGTH, piece, COND_FRAMES,
+            values, latent, trim = segment_conditioning(vae, audio_features, width, height, length, piece, COND_FRAMES,
                                                         REF_INDEX, start_image, tail, reference)
             reference = values.get("longcat_ref_latent", reference)
             conds = node_helpers.conditioning_set_values(positive, values)
@@ -130,12 +207,16 @@ class NVAILongCatAvatar(io.ComfyNode):
                 latent = guider.sample(noise, latent, sampler, part, callback=callback, disable_pbar=True, seed=seed + piece)
                 noise = torch.zeros_like(noise)  # die zweite Hälfte rechnet ohne neues Rauschen weiter
             images = _decode(vae, latent.to(comfy.model_management.intermediate_device()))
-            take = images[trim:trim + frames - done]
-            out[done:done + take.shape[0]] = take
+            take = images[trim:trim + whole - done]
+            seen = take[max(0, lead_frames - done):]
+            at = max(0, done - lead_frames)
+            out[at:at + seen.shape[0]] = seen
             done += take.shape[0]
             tail = images[-COND_FRAMES:].clone()
-        if done < frames:
-            out[done:] = out[done - 1]
+        if done < whole:
+            out[done - lead_frames:] = out[done - lead_frames - 1]
+        if calls is not None:
+            logging.info("NVAI LongCat: Spark attention in %d of %d large calls", calls["sparse"], calls["sparse"] + calls["dense"])
         return io.NodeOutput(out)
 
 

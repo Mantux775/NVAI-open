@@ -17,7 +17,7 @@
 // Studio (onMenu), wie bei Material und Zeitleisten.
 
 import { useEffect, useImperativeHandle, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type Ref, type WheelEvent as ReactWheelEvent } from 'react'
-import { api, TPS, type Asset, type StudioClip, type StudioProject, type StudioText } from '../api'
+import { api, TPS, type Asset, type StudioClip, type StudioLevels, type StudioProject, type StudioText } from '../api'
 import { t } from '../i18n'
 import { assetFacts, assetLabel, mediaKind, previewUrl } from './Bin'
 import { setLevel } from './level'
@@ -67,6 +67,42 @@ interface Props {
   selectedTexts?: string[]
   onSelectText?: (id: string, additive?: boolean) => void
   ref?: Ref<MonitorHandle>
+}
+
+/** Musik unter der Stimme und Effekte unter der Musik klingen in der Vorschau wie im Export: Der Server rechnet die Kurve,
+ *  sobald sich am Ton des Schnitts etwas ändert; bis die neue da ist, gilt die alte. */
+function useLevels(p: StudioProject) {
+  const curves = useRef<StudioLevels>({})
+  const { ducking, music_first } = p.settings
+  const key = ducking || music_first ? JSON.stringify([p.id, ducking, music_first, p.tracks.map((x) => [x.id, x.lane, x.muted]),
+    p.clips.map((c) => [c.track, c.asset_id, c.start, c.in, c.out, c.speed, c.gain_db, c.muted, c.transition?.duration])]) : ''
+  useEffect(() => {
+    if (!key) {
+      curves.current = {}
+      return
+    }
+    let gone = false
+    const timer = window.setTimeout(() => {
+      api.studioLevels(p.id).then((r) => { if (!gone) curves.current = r }, () => {})
+    }, 400)
+    return () => {
+      gone = true
+      window.clearTimeout(timer)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key])
+  return curves
+}
+
+/** Absenkung eines Clips an dieser Stelle (0..1). Wer Musik ist und wer Effekt, entscheidet studio.render_plan genauso. */
+function loweredTo(curves: StudioLevels, p: StudioProject, c: StudioClip, time: number): number {
+  const lane = p.tracks.find((x) => x.id === c.track)?.lane
+  const curve = lane === 'voice' ? undefined : p.media[c.asset_id]?.kind === 'audio' && !lane ? curves.music : curves.other
+  if (!curve?.length || !curves.step) return 1
+  const at = Math.max(0, sec(time) / curves.step)
+  const i = Math.min(curve.length - 1, Math.floor(at))
+  const next = curve[Math.min(curve.length - 1, i + 1)]
+  return curve[i] + (next - curve[i]) * Math.min(1, at - i)
 }
 
 /** Ziehen eines Textblocks im Bild: Versatz als Anteil der Bildbreite/-höhe, Hilfslinien beim Einrasten in der Mitte */
@@ -248,6 +284,7 @@ export function Monitor({ project, playhead, playing, onPlayhead, onStop, source
   const clock = useRef({ wall: 0, tick: 0 })
   const now = useRef(playhead)
   const p = project
+  const levels = useLevels(p)
   // Skalieren im Bild: Vorschau während des Ziehens, erst beim Loslassen ein Befehl (ein Schritt im Rückgängig)
   const [preview, setPreview] = useState<{ id: string; scale: number } | null>(null)
   const dragRef = useRef<{ id: string; y: number; x: number; start: number; moved: boolean } | null>(null)
@@ -281,7 +318,7 @@ export function Monitor({ project, playhead, playing, onPlayhead, onStop, source
         Object.assign(el.style, layer.wipe !== undefined ? wipeMask(layer.wipe) : NO_MASK, scaleStyle(scaleOf(layer), layer.anchor))
       }
       el.muted = layer.muted
-      setLevel(el, gain(layer.clip.gain_db) * layer.volume, isPlaying)
+      setLevel(el, gain(layer.clip.gain_db) * layer.volume * loweredTo(levels.current, p, layer.clip, time), isPlaying)
       // Geschwindigkeit: der Browser behält die Tonhöhe, wie der Export (atempo)
       const rate = clipSpeed(layer.clip)
       if (el.playbackRate !== rate) el.playbackRate = rate

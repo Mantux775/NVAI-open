@@ -1907,8 +1907,8 @@ LTX25_FEATURES: dict[str, Any] = {
     # und auf AMD aus Auswahl und Empfehlung.
     "int8_attention": True, "min_compute": {"int8_attention": 7.5, "spark-attn": 8.0},
     # Spark (seit 1.13.0, ComfyUI ab 0.50): rechnet in Stufe 2 nur die wichtigsten 20 % der Attention. Gemessen an einer Szene mit
-    # Startbild, 1080p, 5 s, RTX 5060 Ti: DFR 217 statt 249 s, Standard 192 statt 206 s, Bild gleichwertig. Deshalb als Schalter,
-    # nicht vorgewählt. Der Schritt-Cache bringt hier nichts: er rechnet die ersten drei Schritte immer.
+    # Startbild, 1080p, 5 s, RTX 5060 Ti: DFR 217 statt 249 s, Standard 192 statt 206 s, Bild gleichwertig. Vorgewählt seit 1.14.0
+    # (Nutzer 28.12.2026, _LTX25_BEST). Der Schritt-Cache bringt hier nichts: er rechnet die ersten drei Schritte immer.
     "sparse_attention": ["spark-attn"],
     # Entwurf und Final (27.11.2026): schnell im Standardweg prüfen (5 s 1280 × 704 ~76 s), den besten Take mit
     # gleichem Seed final in 1080p DFR (5 s ~240 s auf 16 GB mit INT8-Attention, 30.11.)
@@ -3913,7 +3913,7 @@ ALL_MODELS = ALL_MODELS + _SINGING_MODELS
 # lässt; das Studio rechnet ohnehin im Projektformat (LTX-2.5 1080p mit DFR). MiniMax H3 hat seine eigene (minimax.py).
 # INT8-Attention (30.11.2026, RTX 5060 Ti, 1080p 5 s, gleicher Seed): Standard 168 statt 209 s, DFR mit Startbild 300
 # statt 404 s; Gesichter, Bildaufbau, Schärfe und Unruhe gleichwertig.
-_LTX25_BEST = {"size": [1920, 1088], "seconds": 5, "quality": "dfr", "int8_attention": True}
+_LTX25_BEST = {"size": [1920, 1088], "seconds": 5, "quality": "dfr", "int8_attention": True, "sparse_attention": "spark-attn"}
 RECOMMENDED: dict[str, dict[str, Any]] = {
     # Qwen ist auf ~1,76 MP trainiert: gemessen feinere Seildrehung und Maserung bei doppelter Zeit (197 statt 98 s)
     "qwen-image-2512-nvfp4": {"size": [1328, 1328]},

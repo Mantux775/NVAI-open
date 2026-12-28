@@ -2385,7 +2385,7 @@ async def _measured(asset: Asset) -> Asset:
                 num, den = info.get("fps") or (0, 1)
                 found = {"width": info.get("width"), "height": info.get("height"), "frames": info.get("frames"),
                          "fps": round(num / (den or 1), 3), "duration_s": secs, "audio": bool(info.get("audio")),
-                         "start": info.get("start")}
+                         "start": info.get("start"), "first_s": info.get("first")}
             else:
                 found = {"seconds": secs}
     except Exception as exc:  # noqa: BLE001 - nur Beiwerk, der Upload selbst steht schon
@@ -2588,6 +2588,13 @@ async def studio_check(pid: str) -> dict[str, Any]:
     Takes und Clips ohne Material, je mit Vorschlag. Anwenden mit dem Befehl project.repair."""
     p = await asyncio.to_thread(studio.load, pid)
     return {"issues": await asyncio.to_thread(studio.check, p)}
+
+
+@app.get("/api/studio/projects/{pid}/levels")
+async def studio_levels(pid: str) -> dict[str, Any]:
+    """Wie weit der Export Musik und Effekte an jeder Stelle absenkt (Ducking, „Effekte unter der Musik“): step in Sekunden,
+    je Teil („music“, „other“) eine Kurve von 0 bis 1. Damit klingt die Vorschau wie der fertige Film. {} ohne Absenkung."""
+    return await studio.levels(pid)
 
 
 @app.post("/api/studio/projects/{pid}/undo")

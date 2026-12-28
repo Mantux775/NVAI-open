@@ -180,6 +180,7 @@ final class StudioModel: ObservableObject {
                 project = p
                 prune()
                 preview.invalidate()
+                preview.prepare(p)
                 showFrame()
                 measureStarts(p)
             }
@@ -224,6 +225,7 @@ final class StudioModel: ObservableObject {
             clearSelection()
             playhead = 0
             preview.invalidate()
+            preview.prepare(p)
             await updateHistory()
             showFrame()
             await StudioReframe.resume(store, p)
@@ -438,7 +440,7 @@ final class StudioModel: ObservableObject {
     }
 
     /// Stand des Schnitts für „frisch exportiert?“: Clips, Spuren, Format
-    static func editSig(_ p: StudioProject) -> String {
+    nonisolated static func editSig(_ p: StudioProject) -> String {
         let clips = p.clips.map { c in "\(c.id),\(c.track),\(c.assetID),\(c.start),\(c.inPoint),\(c.outPoint),\(c.speed),\(c.gainDB),\(c.muted),\(c.transition?.kind ?? ""),\(c.transition?.duration ?? 0),\(c.scale ?? 1)" }
         let tracks = p.tracks.map { "\($0.id)\($0.isHidden)\($0.isMuted)" }
         let texts = p.texts.map { "\($0.json)" }
@@ -1406,6 +1408,7 @@ final class StudioPreview: ObservableObject {
     private let renderer = PreviewRenderer()
     private var player: AVPlayer?
     private var audioTask: Task<Void, Never>?
+    private var levelTask: Task<Void, Never>?
     private var timer: Timer?
     private var started = Date()
     private var origin = 0.0
@@ -1415,6 +1418,19 @@ final class StudioPreview: ObservableObject {
     private var showing = false
 
     func invalidate() { Task { await renderer.reset() } }
+
+    /// Die Absenkung von Musik und Geräuschen vorrechnen, damit der Ton beim Abspielen gleich einsetzt; erst wenn der Schnitt kurz ruht
+    func prepare(_ p: StudioProject) {
+        levelTask?.cancel()
+        guard p.settings.ducking == true || p.settings.musicFirst == true else { return }
+        levelTask = Task {
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            guard !Task.isCancelled else { return }
+            await StudioMediaProbe.prefetch(StudioMediaProbe.referencedAssets([:], p))
+            guard !Task.isCancelled, let plan = try? StudioRender.plan(p, preset: "project", skipMissing: true) else { return }
+            _ = await PreviewLevels.shared.curves(p, plan)
+        }
+    }
 
     /// Ein Bild zur Zeit `seconds`. Kommen Aufrufe schneller, als gerechnet wird (Abspielkopf ziehen, Pfeiltaste
     /// gedrückt halten), rechnet immer nur eines und danach das zuletzt gewünschte; die dazwischen entfallen.
@@ -1537,11 +1553,12 @@ actor PreviewRenderer {
     }
 
     /// Ton für das Abspielen: jeder Clip mit Ton als Spur einer Komposition (Tempo mit erhaltener Tonhöhe),
-    /// Lautstärke (bis 0 dB; lauter kann AVAudioMix nicht), Einblenden an Übergängen und das Auslaufen des vorigen
-    /// Clips über sein Ende hinaus.
+    /// Lautstärke (bis 0 dB; lauter kann AVAudioMix nicht), Einblenden an Übergängen, das Auslaufen des vorigen
+    /// Clips über sein Ende hinaus und dieselbe Absenkung von Musik und Geräuschen wie im Export.
     static func audioItem(_ p: StudioProject) async -> AVPlayerItem? {
         await StudioMediaProbe.prefetch(StudioMediaProbe.referencedAssets([:], p))
         guard let plan = try? StudioRender.plan(p, preset: "project", skipMissing: true) else { return nil }
+        let low = await PreviewLevels.shared.curves(p, plan)
         let composition = AVMutableComposition()
         var params: [AVMutableAudioMixInputParameters] = []
         func time(_ s: Double) -> CMTime { CMTime(seconds: s, preferredTimescale: 600_000) }
@@ -1560,14 +1577,11 @@ actor PreviewRenderer {
                                      toDuration: time(c.length + tail / c.speed))
             }
             let mix = AVMutableAudioMixInputParameters(track: track)
-            let volume = Float(min(1, pow(10, c.gainDB / 20)))
-            mix.setVolume(volume, at: .zero)
-            if let tr = c.transition, tr.seconds > 0 {
-                mix.setVolumeRamp(fromStartVolume: 0, toEndVolume: volume, timeRange: CMTimeRange(start: time(c.start), duration: time(tr.seconds)))
-            }
-            if tail > 0, let next {
-                mix.setVolumeRamp(fromStartVolume: volume, toEndVolume: 0,
-                                  timeRange: CMTimeRange(start: time(c.end), duration: time(next.transition!.seconds)))
+            let line = volumeLine(from: c.start, to: c.end + tail / c.speed, volume: Float(min(1, pow(10, c.gainDB / 20))), fadeIn: c.transition?.seconds ?? 0,
+                                  fadeOut: tail > 0 ? (c.end, next?.transition?.seconds ?? 0) : nil, low: low[c.role])
+            mix.setVolume(line.first?.volume ?? 1, at: .zero)
+            for (a, b) in zip(line, line.dropFirst()) {
+                mix.setVolumeRamp(fromStartVolume: a.volume, toEndVolume: b.volume, timeRange: CMTimeRange(start: time(a.at), end: time(b.at)))
             }
             params.append(mix)
         }
@@ -1578,5 +1592,47 @@ actor PreviewRenderer {
         item.audioMix = audioMix
         item.audioTimePitchAlgorithm = .spectral
         return item
+    }
+
+    /// Lautstärke eines Clips als ein Linienzug: Einblenden, Auslaufen und die Absenkung zusammen, denn Rampen einer Spur dürfen sich nicht
+    /// überschneiden. Fast gerade Stücke werden eine Rampe (höchstens 0,004 daneben).
+    static func volumeLine(from start: Double, to end: Double, volume: Float, fadeIn: Double, fadeOut: (at: Double, seconds: Double)?,
+                           low: StudioSound.Curve?) -> [(at: Double, volume: Float)] {
+        func value(_ s: Double) -> Float {
+            var g = volume * (low?.at(s) ?? 1)
+            if fadeIn > 0 { g *= Float(min(1, max(0, (s - start) / fadeIn))) }
+            if let f = fadeOut, f.seconds > 0, s > f.at { g *= Float(max(0, 1 - (s - f.at) / f.seconds)) }
+            return g
+        }
+        var times = [start, end] + (fadeIn > 0 ? [start + fadeIn] : []) + (fadeOut.map { [$0.at] } ?? [])
+        if let low { times += (Int((start / low.step).rounded(.up))...max(Int((start / low.step).rounded(.up)), Int(end / low.step))).map { Double($0) * low.step } }
+        times = times.filter { $0 >= start && $0 <= end }.sorted()
+        var line: [(at: Double, volume: Float)] = [], last: (at: Double, volume: Float)?, flattest = -Double.infinity, steepest = Double.infinity
+        for s in times where s - (last?.at ?? -1) > 1e-6 {
+            let point = (at: s, volume: value(s))
+            guard let before = last, var from = line.last else { line.append(point); last = point; continue }
+            let slope = Double(point.volume - from.volume) / (s - from.at)
+            if slope < flattest || slope > steepest { line.append(before); from = before; (flattest, steepest) = (-.infinity, .infinity) }
+            flattest = max(flattest, (Double(point.volume - from.volume) - 0.004) / (s - from.at))
+            steepest = min(steepest, (Double(point.volume - from.volume) + 0.004) / (s - from.at))
+            last = point
+        }
+        if let last, let from = line.last, last.at > from.at { line.append(last) }
+        return line
+    }
+}
+
+/// Die Absenkung für die Vorschau, gemerkt, bis sich der Schnitt ändert
+actor PreviewLevels {
+    static let shared = PreviewLevels()
+    private var running: (key: String, task: Task<[String: StudioSound.Curve], Never>)?
+
+    func curves(_ p: StudioProject, _ plan: StudioRender.Plan) async -> [String: StudioSound.Curve] {
+        guard plan.ducking || plan.musicFirst else { return [:] }
+        let key = p.id + StudioModel.editSig(p)
+        if let running, running.key == key { return await running.task.value }
+        let task = Task { await StudioRender.levels(plan) }
+        running = (key, task)
+        return await task.value
     }
 }

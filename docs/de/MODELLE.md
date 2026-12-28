@@ -481,6 +481,7 @@ RTX 20 (sie entpackte W4A8 Schicht für Schicht), auf RTX 50 NVFP4.
 | Länge automatisch | `auto_duration=True` | eine Tür, die langsam aufgeht: 3 s |
 | Layout to Render (seit 0.5.36) | `guide_asset_id` | eine graue Blocking-Animation, 57 Bilder in 1280 × 704, in 101 s |
 | Schnellere Attention (vorgewählt) | `int8_attention` | NVIDIA ab RTX 20: 1080p 5 s in 168 statt 209 s, DFR mit Startbild 300 statt 404 s, 720p 5 s in 76 statt 93 s, Schleife 78 statt 94 s; dieselben Gesichter, gleich scharf |
+| Spark, Sparse Attention (vorgewählt seit 1.14.0) | `sparse_attention`, `"off"` rechnet ohne | Ab RTX 30, 1080p mit DFR: 5 s in 217 statt 249 s, 8 s in 6:13 min, ohne Spark reichen 16 GB nicht und es dauert 24 min. Je länger der Clip, desto mehr spart es; bei Endbild und Schleife ohne Wirkung |
 | Nahtloses Dekodieren (seit 1.6.1) | automatisch | ComfyUIs gekacheltes Dekodieren gab dem Decoder von LTX-2.5 je Block von 64 Bildern neues Rauschen: In einem 5-s-Clip waren die Bilder bei 2,3 und 4,7 s eine Überlagerung zweier Fassungen, ein Viertel weniger scharf, und danach änderte sich das Gesicht. NVAI-opens eigener Knoten dekodiert den Clip zeitlich in einem Stück, in derselben Zeit (5 s in 1080p in rund 78 s) |
 
 ![Das Gesicht bei 2,25 bis 2,42 s eines 5-s-Clips, aus demselben Latent dekodiert: bis 1.6.0 ist Bild 56 eine Überlagerung und danach ändert sich das Gesicht, in 1.6.1 bleibt es gleich](../images/ltx-decode-161-de.jpg)
@@ -536,8 +537,9 @@ ein Satz der Sprecherstimme oder ein Dialog; die Sprache ist egal.
   der nächste Schritt „Im Video sprechen lassen“ diesen Satz mit. Im Studio wählst du es in einer Videoszene, die spricht. Über MCP
   `generate_video(model_id="longcat-avatar-1.6-int8", image_asset_id=…, audio_asset_id=…)`.
 - **Länge und Größe:** so lang wie die Aufnahme, bis 20 s; 1280 × 704, 704 × 1280, 960 × 960 oder 832 × 480 für eine schnellere,
-  weichere Fassung. Es rechnet in Stücken: bis 4 s reicht eines, bis 7 s zwei. 4,8 s dauern deshalb so lange wie 7 s, eine
-  Szene von 4 s halb so lange.
+  weichere Fassung. Bis 4 s kommen aus einem Stück, längere Clips aus zwei oder mehr, die die letzte halbe Sekunde mitnehmen.
+- **Spark** rechnet nur die wichtigsten Teile der Attention genau und ist vorgewählt (NVIDIA ab RTX 30). Das spart ein
+  Drittel der Zeit, und das Gesicht blieb bei beiden getesteten Personen gleich, einer gezeichneten und einer fotografischen.
 - **Prompt:** wer spricht und wie: Haltung, kleine Gesten, Blick, Licht, Kamera. Nicht den Satz selbst: Zitierte Sätze malt das
   Modell als Untertitel ins Bild, NVAI-open nimmt sie deshalb heraus.
 - **Aufnahme:** klare Sprache ohne Musik. Mit Musik darunter folgt der Mund nicht mehr.
@@ -553,8 +555,8 @@ Sprechers, 1 = gleich:
 |---|---|---|
 | Mund wie der echte | 0,94 | 0,81 bis 0,86 |
 | Zähne und Lippen | bleiben klar | teils verwischt |
-| Zeit auf einer RTX 4080 SUPER | 8,5 min, mit nur 16 GB davon genauso | rund 1,5 min |
-| Zeit auf einer RTX 5060 Ti 16 GB | rund 20 min (6 s, 1280 × 704) | rund 1,7 min |
+| Zeit auf einer RTX 4080 SUPER 32 GB, 1280 × 704, mit Spark | 4 s in 3,5 min, 6 s in 5,1 min | rund 1,5 min |
+| Zeit auf einer RTX 5060 Ti 16 GB, 1280 × 704, mit Spark | 4 s in 6,5 min, 6 s in 10,5 min | rund 1,7 min |
 | Schwäche | blinzelt in 4,8 s vier- bis sechsmal, der echte Mensch einmal | |
 
 NVAI-open lässt das Modell den Ton 100 ms später hören, weil seine Lippen so viel zu früh kamen; der Ton im Video bleibt, wo er ist.

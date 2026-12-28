@@ -181,7 +181,7 @@ def problem(asset: Any, chained: bool = False) -> str:
     if asset is None or not (config.ASSET_DIR / asset.filename).exists():
         return t("Video nicht gefunden.", "Video not found.")
     entry = registry.get_entry(asset.model_id or "")
-    if entry is None or not registry.is_installed(entry):
+    if entry is None or not (registry.is_installed(entry) or registry.version_there(entry)):  # version_there: INT8 auf dem Server
         name = (asset.meta or {}).get("model_name") or asset.model_id or ""
         return t(f"Das Modell des Entwurfs ist nicht mehr da ({name}): unter „Modelle“ laden.",
                  f"The draft's model is no longer there ({name}): download it under “Models”.")
@@ -216,8 +216,10 @@ def request(asset: Any) -> dict[str, Any]:
     for k in _RUN_KEYS:
         out.pop(k, None)
     entry = registry.get_entry(asset.model_id or "") or {}
+    if entry and not registry.is_installed(entry):
+        entry = registry.version_there(entry) or entry
     feats = registry.features_for(entry) if entry else {}
-    out["model_id"] = asset.model_id
+    out["model_id"] = entry.get("id") or asset.model_id
     out["seed"] = (asset.meta or {}).get("seed")
     if out.get("int8_attention") and not feats.get("int8_attention"):  # auf einer anderen Karte gerechnet
         out["int8_attention"] = None

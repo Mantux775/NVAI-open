@@ -495,7 +495,8 @@ def under_music_gain(other: np.ndarray, music: np.ndarray, rate: int) -> np.ndar
     return np.interp(np.arange(other.shape[1]) / hop, np.arange(n), g).astype(np.float32)
 
 
-def mix_audio(plan: dict[str, Any], rate: int) -> np.ndarray:
+def _buses(plan: dict[str, Any], rate: int) -> dict[str, np.ndarray]:
+    """Stimme, Musik und der Rest je für sich gemischt, noch ohne Absenkung; ohne Ducking alles in „other“."""
     total = int(np.ceil(plan["duration"] * rate)) + 1
     under = bool(plan.get("music_first"))
     ducking = bool(plan.get("ducking")) or under
@@ -520,13 +521,42 @@ def mix_audio(plan: dict[str, Any], rate: int) -> np.ndarray:
                 tail *= np.float32(10 ** (prev["gain_db"] / 20)) * np.linspace(1.0, 0.0, tail.shape[1], dtype=np.float32)
                 _add(mix, tail, int(round(c["start"] * rate)))
         _add(mix, audio, int(round(c["start"] * rate)))
-    if not ducking:
+    return buses
+
+
+def _lowered(plan: dict[str, Any], buses: dict[str, np.ndarray], rate: int) -> dict[str, np.ndarray]:
+    """Verstärkung (0..1) je Sample für die Teile, die der Export absenkt: Effekte unter der (vollen) Musik, Musik unter
+    der Stimme."""
+    out: dict[str, np.ndarray] = {}
+    if "music" not in buses or not np.any(buses["music"]):
+        return out
+    if plan.get("music_first") and np.any(buses["other"]):
+        out["other"] = under_music_gain(buses["other"], buses["music"], rate)
+    if plan.get("ducking") and np.any(buses["voice"]):
+        out["music"] = duck_gain(buses["voice"], rate)
+    return out
+
+
+def mix_audio(plan: dict[str, Any], rate: int) -> np.ndarray:
+    buses = _buses(plan, rate)
+    if "music" not in buses:
         return buses["other"]
-    if under and np.any(buses["other"]) and np.any(buses["music"]):
-        buses["other"] *= under_music_gain(buses["other"], buses["music"], rate)  # vor dem Ducking: an der vollen Musik
-    if plan.get("ducking") and np.any(buses["voice"]) and np.any(buses["music"]):
-        buses["music"] *= duck_gain(buses["voice"], rate)
+    for role, gain in _lowered(plan, buses, rate).items():
+        buses[role] *= gain
     return buses["voice"] + buses["music"] + buses["other"]
+
+
+LEVEL_RATE, LEVEL_STEP = 8000, 0.05
+
+
+def levels(plan: dict[str, Any]) -> dict[str, Any]:
+    """Dieselbe Absenkung für die Vorschau im Browser: je 50 ms ein Wert (0..1) für „music“ und „other“; was nirgends
+    leiser wird, fehlt. Für die Stimme reichen 8 kHz, das liest auch lange Filme schnell. Effekte unter der Musik brauchen
+    die volle Rate: Regen und Rauschen liegen zum größten Teil über 4 kHz, mit 8 kHz blieben sie in der Vorschau zu laut."""
+    rate = 48000 if plan.get("music_first") else LEVEL_RATE
+    buses, hop = _buses(plan, rate), int(rate * LEVEL_STEP)
+    curves = {role: g[::hop] for role, g in _lowered(plan, buses, rate).items() if float(g.min()) < 0.995}
+    return {"step": LEVEL_STEP, **{role: [round(float(v), 3) for v in g] for role, g in curves.items()}} if curves else {}
 
 
 def _add(mix: np.ndarray, part: np.ndarray, at: int) -> None:
@@ -969,6 +999,9 @@ class Sink:
 
 
 def main(argv: list[str]) -> None:
+    if len(argv) == 2 and argv[0] == "--levels":
+        print(json.dumps(levels(json.loads(Path(argv[1]).read_text(encoding="utf-8")))), flush=True)
+        return
     if len(argv) not in (2, 3):
         raise SystemExit(__doc__)
     plan = json.loads(Path(argv[0]).read_text(encoding="utf-8"))

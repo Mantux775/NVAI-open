@@ -397,9 +397,8 @@ Danach die Figur in den Szenen zuordnen:
   Clip so lang wie er). Übernehmen legt den Satz nicht noch einmal auf die Spur „Stimme“.
 
   Für die genauesten Lippen und Zähne stellt „LongCat nehmen“ darunter die Szene auf
-  [LongCat-Video-Avatar](MODELLE.md#longcat-video-avatar-16-jemand-spricht-deine-aufnahme) um; das dauert je nach Karte sechs- bis
-  zwölfmal so lange.
-  Text braucht die Szene dann keinen: Das Modell lässt die Person den Satz sprechen.
+  [LongCat-Video-Avatar](MODELLE.md#longcat-video-avatar-16-jemand-spricht-deine-aufnahme) um; die Zeit auf deiner Karte steht daneben
+  (6 s in rund 10,5 min auf einer RTX 5060 Ti). Text braucht die Szene dann keinen: Das Modell lässt die Person den Satz sprechen.
 
 ![Eine Videoszene, die spricht: die Figur im Bild und der Satz als Ton](../images/studio-character-scene-de.jpg)
 
@@ -770,14 +769,14 @@ Braucht die Audio-Umgebung und „Whisper large-v3“ aus dem Bereich „Audio�
 Begleittext, deine Freigabe.
 
 **Musik unter Sprache leiser (Ducking, seit 1.7.0):** eine Projekteinstellung rechts (Projektbereich, unter den
-Videoszenen). Beim Export wird die Musik, also jeder Tonclip auf einer Tonspur ohne Bahn, unter jedem Satz der Spur
+Videoszenen). Im Export und in der Vorschau wird die Musik, also jeder Tonclip auf einer Tonspur ohne Bahn, unter jedem Satz der Spur
 „Stimme“ um 10 dB leiser: eine Viertelsekunde vor dem Satz, danach über rund eine halbe Sekunde wieder lauter. Stimme,
 Geräusche und der Ton der Videos bleiben, wie sie sind. Gemessen in einem Export mit Testtönen: die Musik unter einem
 Satz genau 10 dB leiser, davor unverändert. In neuen Projekten seit 1.9.16 an, ältere behalten ihre Einstellung.
 Agenten: `project.update` mit `ducking: true` oder `false`.
 
-**Effekte unter der Musik halten (seit 1.9.2, für Musikvideos):** die Projekteinstellung darunter. Beim Export
-bleiben der Ton der Videos und die Geräusche überall, wo Musik läuft, mindestens 6 dB unter der Musik
+**Effekte unter der Musik halten (seit 1.9.2, für Musikvideos):** die Projekteinstellung darunter. Im Export und in
+der Vorschau bleiben der Ton der Videos und die Geräusche überall, wo Musik läuft, mindestens 6 dB unter der Musik
 (Kurzzeitpegel über 0,4 s); abgesenkt wird nur Lauteres, mit 0,15 s Vorschau, damit ein Knall nicht erst
 durchschlägt, und weicher Rückkehr. Ohne Musik ändert sich nichts. Gemessen mit Testtönen: Knalle 14 dB über der
 Musik lagen danach genau 6 dB darunter, auch in ihren ersten 50 ms; derselbe Knall ohne Musik unverändert.

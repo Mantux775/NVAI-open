@@ -33,6 +33,7 @@ import {
 } from '../components/PrintRestore'
 import { OutputBadge, licenseBlocked } from '../components/LicenseBadge'
 import { ModelNeed } from '../flow/ModelNeed'
+import { SpeakerEta } from '../flow/SpeakerEta'
 import { totalSeconds } from '../flow/estimate'
 import { useFinalEta, useSceneEstimate, useStartImageEstimate } from '../flow/studio/estimates'
 import {
@@ -1003,7 +1004,7 @@ function optionsSummary(p: StudioProject, s: StudioScene, model: ModelInfo, mode
   if (Number(q.motion_speed ?? 1) < 1) parts.push(t('Zeitlupe', 'slow motion'))
   if (q.temporal_upscale) parts.push('48 fps')
   if (q.fast_decode) parts.push(t('schnell dekodiert', 'fast decoding'))
-  if (q.sparse_attention === 'spark-attn') parts.push('Spark')
+  if (q.sparse_attention === 'off') parts.push(t('ohne Spark', 'without Spark'))
   if (q.img_compression != null) parts.push(t(`Kompression ${q.img_compression}`, `compression ${q.img_compression}`))
   const loras = (q.loras ?? []).length + (s.lane === 'video' ? projectLooks(p, s, model, models).filter((l) => l.on).length : 0)
   if (loras) parts.push(`${loras} LoRA`)
@@ -1933,10 +1934,11 @@ function SceneFine({ p, s, model, models, update }: {
             </label>
           )}
           {f?.sparse_attention?.includes('spark-attn') && (
-            <label className="st-check" title={t('Spark rechnet in der zweiten Stufe nur die wichtigsten Teile der Attention. Gemessen in 1080p, 5 s: 3:37 statt 4:09 min mit mehr Detail (DFR), 3:12 statt 3:26 min in Standardqualität, das Bild gleichwertig (eine Szene). Bei Endbild und Schleife ohne Wirkung.',
-              'Spark computes only the most important parts of the attention in the second stage. Measured at 1080p, 5 s: 3:37 instead of 4:09 min with more detail (DFR), 3:12 instead of 3:26 min in standard quality, with an equivalent picture (one scene). No effect with an end image or a loop.')}>
-              <input type="checkbox" checked={params.sparse_attention === 'spark-attn'}
-                onChange={(e) => set({ sparse_attention: e.target.checked ? 'spark-attn' : null })} />
+            <label className="st-check" title={t('Spark rechnet in der zweiten Stufe nur die wichtigsten Teile der Attention. Gemessen in 1080p mit mehr Detail (DFR): 5 s in 3:37 statt 4:09 min, 8 s in 6:13 min (ohne Spark reichen 16 GB dafür nicht, dann 24 min), das Bild in sechs Vergleichen gleichwertig. Je länger der Clip, desto mehr spart es. Bei Endbild und Schleife ohne Wirkung.',
+              'Spark computes only the most important parts of the attention in the second stage. Measured at 1080p with more detail (DFR): 5 s in 3:37 instead of 4:09 min, 8 s in 6:13 min (without Spark 16 GB are not enough for that, then 24 min), with an equivalent picture in six comparisons. The longer the clip, the more it saves. No effect with an end image or a loop.')}>
+              <input type="checkbox" checked={(params.sparse_attention ?? f.recommended?.sparse_attention) === 'spark-attn'}
+                onChange={(e) => set({ sparse_attention: e.target.checked === (f.recommended?.sparse_attention === 'spark-attn') ? null
+                  : e.target.checked ? 'spark-attn' : 'off' })} />
               <span>{t('Schneller rechnen mit Spark', 'Faster with Spark')}</span>
             </label>
           )}
@@ -2076,8 +2078,8 @@ function SceneSpeech({ p, s, model, models, update }: {
       )}
       {better && better.id !== model.id && (
         <span className="small">
-          {t('Für genauere Lippen und Zähne: LongCat-Video-Avatar, je nach Karte sechs- bis zwölfmal so lange Rechenzeit.',
-            'For more exact lips and teeth: LongCat-Video-Avatar, six to twelve times the computing time, depending on the card.')}{' '}
+          {t('Für genauere Lippen und Zähne: LongCat-Video-Avatar', 'For more exact lips and teeth: LongCat-Video-Avatar')}
+          <SpeakerEta model={better} seconds={sec(s.duration)} />.{' '}
           <button type="button" className="link-btn" onClick={(e) => { e.preventDefault(); update({ model_id: better.id }) }}>{t('LongCat nehmen', 'Use LongCat')}</button>
         </span>
       )}

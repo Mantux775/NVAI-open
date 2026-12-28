@@ -54,7 +54,7 @@ import { linkedIds, selIds, Timelines, TRANSITION_LABEL, type MenuTarget, type S
 import { keyedState } from '../studio/textRender'
 import { Wizard, WizardAsk, WizardCoach, wizardAskWanted } from '../studio/Wizard'
 import { brief, clipEnd, clipLength, clipSpeed, decimal, frameTicks, sec, snapFrame, trackKind, trackLabel, trackOrHighest, tracksOf } from '../studio/time'
-import { songClipAt } from '../studio/Song'
+import { songClipAt, songSyncNote, type SongSyncReply } from '../studio/Song'
 
 const KEY_PROJECT = 'nvai-studio-project'
 // „Ohne Projekt öffnen“ nach einem Fehler (App.tsx, ErrorBoundary): kein Projekt von selbst öffnen, bis eins gewählt ist
@@ -527,14 +527,10 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
   // auf der Tonspur und rückt ihren Einstieg, bis Lippen und Schläge sitzen
   const songSync = useCallback(async (clipIds: string[]) => {
     setNotice(t('Misst den Ton gegen den Song …', 'Measuring the sound against the song …'))
-    const r = await run('edit.song_sync', { clips: clipIds }) as { changed?: number; clips?: Record<string, { lag_ms: number | null; changed: boolean; skip?: string | null }> } | undefined
+    const r = await run('edit.song_sync', { clips: clipIds }) as SongSyncReply | undefined
     if (!r) return
-    const rows = Object.values(r.clips ?? {})
-    const lags = rows.filter((x) => x.lag_ms != null).map((x) => Math.abs(x.lag_ms ?? 0))
-    setNotice(lags.length
-      ? t(`${lags.length} Clips gemessen, ${r.changed ?? 0} angeglichen (größter Versatz ${Math.max(...lags)} ms). Strg+Z nimmt es zurück.`,
-        `${lags.length} clips measured, ${r.changed ?? 0} aligned (largest offset ${Math.max(...lags)} ms). Ctrl+Z undoes it.`)
-      : t('Kein Clip mit eigenem Ton über dem Song gefunden.', 'No clip with its own sound over the song found.'))
+    const lag = Math.max(0, ...Object.values(r.clips ?? {}).filter((x) => x.changed).map((x) => Math.abs(x.lag_ms ?? 0)))
+    setNotice(songSyncNote(r) + (r.changed ? ' ' + t(`Größter Versatz: ${lag} ms.`, `Largest offset: ${lag} ms.`) : ''))
   }, [run])
 
   // Von außen (seit 0.5.42): Projekt öffnen und Szene wählen, aus der Auftragsleiste („Zeigen“) oder nach „Ins Studio“

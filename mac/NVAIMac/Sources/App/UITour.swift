@@ -193,6 +193,28 @@ enum UITour {
                     + " \(String(format: "%.3f", p.currentTime().seconds)) s Tempo \(p.rate) \(p.isMuted ? "stumm" : "Ton")]")
             }
             return parts.joined(separator: ", ")
+        case "vorschauton":  // Was die Vorschau spielt, als 48 kHz Stereo (Float, verschränkt): zum Vergleich mit dem Export
+            guard let p = StudioModel.shared.project, let item = await PreviewRenderer.audioItem(p), let path = v.stringValue else { return "kein Ton" }
+            do {
+                let reader = try AVAssetReader(asset: item.asset)
+                let out = AVAssetReaderAudioMixOutput(audioTracks: try await item.asset.loadTracks(withMediaType: .audio), audioSettings: [
+                    AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 48000, AVNumberOfChannelsKey: 2, AVLinearPCMBitDepthKey: 32,
+                    AVLinearPCMIsFloatKey: true, AVLinearPCMIsNonInterleaved: false, AVLinearPCMIsBigEndianKey: false])
+                out.audioMix = item.audioMix
+                out.audioTimePitchAlgorithm = .spectral
+                reader.add(out)
+                reader.startReading()
+                var data = Data()
+                while let b = out.copyNextSampleBuffer() {
+                    guard let block = CMSampleBufferGetDataBuffer(b) else { continue }
+                    var part = Data(count: CMBlockBufferGetDataLength(block))
+                    part.withUnsafeMutableBytes { _ = CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: $0.count, destination: $0.baseAddress!) }
+                    data.append(part)
+                }
+                try data.write(to: URL(fileURLWithPath: path))
+                let ramps = item.audioMix?.inputParameters.count ?? 0
+                return "\(data.count / 8) Proben, \(ramps) Spuren"
+            } catch { return error.localizedDescription }
         case "beenden":
             NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0.1)
             await rest(1.5)

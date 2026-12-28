@@ -485,12 +485,39 @@ enum StudioRender {
 
     /// Alle Tonspuren und den Ton der Videoclips mischen, mit Lautstärke und Ein-/Ausblenden an Übergängen.
     static func mixAudio(_ plan: Plan, rate: Int, progress: (Double) -> Void) async throws -> [[Float]] {
-        let total = Int((plan.duration * Double(rate)).rounded(.up)) + 1
-        let clips = plan.clips.filter { !$0.muted && ($0.media == "audio" || $0.audio) }
+        let clips = heard(plan)
         // Stimme, Musik und Rest nur getrennt mischen, wenn es etwas zu regeln gibt (drei Spuren im Speicher statt einer)
         let split = (plan.ducking || plan.musicFirst) && clips.contains { $0.role == "music" } && clips.contains { $0.role != "music" }
+        var mix = try await buses(plan, clips, rate: rate, split: split, progress: progress)
+        guard split, let voice = mix["voice"], let music = mix["music"], let other = mix["other"] else { return mix["other"] ?? [[], []] }
+        mix = [:]
+        return StudioSound.join(voice: voice, music: music, other: other, rate: rate, ducking: plan.ducking, musicFirst: plan.musicFirst)
+    }
+
+    /// Wie weit der Export Musik und Geräusche an jeder Stelle absenkt, für die Vorschau (`levels` unter Windows): je Gruppe eine Kurve,
+    /// was nirgends leiser wird, fehlt. Für die Stimme reichen 8 kHz; Geräusche brauchen die volle Rate, denn Regen und Rauschen liegen
+    /// zum größten Teil über 4 kHz. Gelesen wird nur, was die Rechnung braucht.
+    static func levels(_ plan: Plan) async -> [String: StudioSound.Curve] {
+        let clips = heard(plan)
+        guard clips.contains(where: { $0.role == "music" }) else { return [:] }
+        let duck = plan.ducking && clips.contains { $0.role == "voice" }, under = plan.musicFirst && clips.contains { $0.role == "other" }
+        let needed = Set((duck ? ["voice"] : []) + (under ? ["music", "other"] : [])), rate = under ? 48000 : 8000
+        guard !needed.isEmpty, let mix = try? await buses(plan, clips.filter { needed.contains($0.role) }, rate: rate, split: true, progress: { _ in }) else { return [:] }
+        var out: [String: StudioSound.Curve] = [:]
+        if under, let music = mix["music"], let other = mix["other"], !StudioSound.silent(music), !StudioSound.silent(other) {
+            out["other"] = StudioSound.Curve(StudioSound.underMusicSteps(other, music, rate: rate), rate: rate)
+        }
+        if duck, let voice = mix["voice"], !StudioSound.silent(voice) { out["music"] = StudioSound.Curve(StudioSound.duckSteps(voice, rate: rate), rate: rate) }
+        return out.filter { $0.value.values.contains { $0 < 0.995 } }
+    }
+
+    private static func heard(_ plan: Plan) -> [Clip] { plan.clips.filter { !$0.muted && ($0.media == "audio" || $0.audio) } }
+
+    /// Die Clips je Gruppe gemischt (`split`), sonst alles unter „other“
+    private static func buses(_ plan: Plan, _ clips: [Clip], rate: Int, split: Bool, progress: (Double) -> Void) async throws -> [String: [[Float]]] {
+        let total = Int((plan.duration * Double(rate)).rounded(.up)) + 1
         let empty: [[Float]] = [[Float](repeating: 0, count: total), [Float](repeating: 0, count: total)]
-        var mix: [String: [[Float]]] = split ? ["voice": empty, "music": empty, "other": empty] : ["other": empty]
+        var mix: [String: [[Float]]] = split ? Dictionary(uniqueKeysWithValues: Set(clips.map(\.role)).union(["voice", "music", "other"]).map { ($0, empty) }) : ["other": empty]
         func add(_ part: [[Float]], at: Int, _ role: String) {
             let end = min(total, at + part[0].count), bus = split ? role : "other"
             guard end > at, at >= 0 else { return }
@@ -517,9 +544,7 @@ enum StudioRender {
             }
             add(audio, at: Int((c.start * Double(rate)).rounded()), c.role)
         }
-        guard split, let voice = mix["voice"], let music = mix["music"], let other = mix["other"] else { return mix["other"] ?? empty }
-        mix = [:]
-        return StudioSound.join(voice: voice, music: music, other: other, rate: rate, ducking: plan.ducking, musicFirst: plan.musicFirst)
+        return mix
     }
 
     /// Der Clip derselben Spur, der genau dort endet, wo `clip` beginnt (ihm gehört das Auslaufen im Übergang).

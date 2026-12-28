@@ -282,11 +282,11 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
       head: t('Jemand spricht im Video: LongCat', 'Someone speaks in a video: LongCat'),
       text: t(
         'Unter „Video“ mit Startbild und Aufnahme: Lippen, Zähne, Mimik und Hände folgen dem Ton. Gemessen gegen den '
-          + 'gefilmten Mund des Sprechers: Übereinstimmung 0,94, LTX-2.5 0,81 bis 0,86. 4,8 s in rund 9 Minuten auf einer '
-          + 'RTX 4080 SUPER, auch mit nur 16 GB.',
+          + 'gefilmten Mund des Sprechers: Übereinstimmung 0,94, LTX-2.5 0,81 bis 0,86. 4 s in 1280 × 704 in rund 6,5 Minuten '
+          + 'auf einer RTX 5060 Ti mit 16 GB.',
         'Under “Video” with a start image and a recording: lips, teeth, expression and hands follow the sound. Measured '
-          + 'against the filmed mouth of the speaker: 0.94 correlation, LTX-2.5 0.81 to 0.86. 4.8 s in about 9 minutes on an '
-          + 'RTX 4080 SUPER, also with only 16 GB.',
+          + 'against the filmed mouth of the speaker: 0.94 correlation, LTX-2.5 0.81 to 0.86. 4 s at 1280 × 704 in about 6.5 minutes '
+          + 'on an RTX 5060 Ti with 16 GB.',
       ),
     },
     {
@@ -350,23 +350,23 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
     {
       head: t('LTX-2.5: Bild und Ton in einem Durchgang', 'LTX-2.5: picture and sound in one pass'),
       text: t(
-        '5 s in 1920 × 1088 dauern rund 160 s, in höchster Qualität (DFR, vorgewählt) rund 240 s; 16 GB halten bis 8 s am '
-          + 'Stück (knapp 9 Minuten). Mit „Entwurf zuerst“ steht die Bewegung nach rund 85 s, „⇧ Final“ rechnet genau diesen '
-          + 'Clip in weiteren 230 s fertig.',
-        '5 s at 1920 × 1088 take about 160 s, at the best quality (DFR, preselected) about 240 s; 16 GB hold up to 8 s in one '
-          + 'go (just under 9 minutes). With “Draft first” you see the motion after about 85 s, and “⇧ Final” finishes exactly '
-          + 'this clip in another 230 s.',
+        '5 s in 1920 × 1088 in höchster Qualität (DFR, vorgewählt) dauern auf einer RTX 5060 Ti gut 3,5 Minuten; 16 GB halten bis 8 s am '
+          + 'Stück. Spark ist vorgewählt und spart umso mehr, je länger der Clip ist: ' + '8 s in 6:13 min (ohne Spark reichen 16 GB dafür nicht, dann 24 min). '
+          + 'Mit „Entwurf zuerst“ steht die Bewegung nach rund 85 s, „⇧ Final“ rechnet genau diesen Clip fertig.',
+        '5 s at 1920 × 1088 at the best quality (DFR, preselected) take a good 3.5 minutes on an RTX 5060 Ti; 16 GB hold up to 8 s in '
+          + 'one go. Spark is preselected and saves more the longer the clip is: ' + '8 s in 6:13 min (without Spark 16 GB are not enough for that, then 24 min). '
+          + 'With “Draft first” you see the motion after about 85 s, and “⇧ Final” finishes exactly this clip.',
       ),
     },
     {
       head: t('Jemand spricht deine Aufnahme: LongCat', 'Someone speaks your recording: LongCat'),
       text: t(
         'Startbild mit einer Person von vorn, dazu klare Sprache ohne Musik, höchstens 20 s. Im Prompt Haltung, Blick, Hände und '
-          + 'eine ruhige Kamera nennen, nicht den Satz. Die Lippen sitzen genauer als bei LTX-2.5, dafür dauert es je '
-          + 'nach Karte sechs- bis zwölfmal so lang (4,8 s in rund 9 Minuten auf einer RTX 4080 SUPER, 6 s in rund 20 Minuten auf einer RTX 5060 Ti).',
+          + 'eine ruhige Kamera nennen, nicht den Satz. Die Lippen sitzen genauer als bei LTX-2.5, dafür rechnet es '
+          + 'länger: in 1280 × 704 mit Spark (vorgewählt) 4 s in rund 6,5 und 6 s in rund 10,5 Minuten auf einer RTX 5060 Ti.',
         'A start image with one person from the front, plus clear speech without music, at most 20 s. In the prompt name posture, '
-          + 'gaze, hands and a calm camera, not the line. The lips are more exact than with LTX-2.5, but it takes six to '
-          + 'twelve times as long, depending on the card (4.8 s in about 9 minutes on an RTX 4080 SUPER, 6 s in about 20 minutes on an RTX 5060 Ti).',
+          + 'gaze, hands and a calm camera, not the line. The lips are more exact than with LTX-2.5, but it computes '
+          + 'longer: at 1280 × 704 with Spark (preselected) 4 s take about 6.5 and 6 s about 10.5 minutes on an RTX 5060 Ti.',
       ),
     },
     {
@@ -412,29 +412,32 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
       head: t('Musikvideo: Lippen zum echten Song', 'Music video: lips to the real song'),
       text: t(
         'Song auf A1, dann je Szene „♪ Zum Song“: „Lippensynchron“ nur, wo jemand mit sichtbarem Mund singt (mit Gesang '
-          + 'im Ton singt jeder sichtbare Mund mit), sonst „Nur Begleitung“ (Song ohne Gesang, Schläge im Takt). Nach dem '
-          + 'Übernehmen „Alle Clips an den Song angleichen“: Clips lagen vorher bis 0,9 s daneben. Klare Augen beim Singen: '
+          + 'im Ton singt jeder sichtbare Mund mit), sonst „Nur Begleitung“ (Song ohne Gesang, 2,7 s Vorlauf: So waren Hände '
+          + 'in 8 von 12 Entwürfen im Takt, vorher in keinem von 5). Trifft ein Take den Takt nicht, hilft ein anderer Seed. '
+          + 'Song später verschoben: „Alle Clips an den Song angleichen“. Klare Augen beim Singen: '
           + 'kein Rütteln im Prompt, Kamera fest, „His eyes stay wide open and he looks straight into the camera.“ (7 von 7 '
           + 'Nahaufnahmen); Startbild-Kompression 18 statt 33 half dabei nicht.',
         'Song on A1, then per scene “♪ To the song”: “Lip sync” only where someone sings with the mouth visible (with '
-          + 'vocals in the sound every visible mouth sings along), otherwise “Backing only” (the song without vocals, '
-          + 'beats in time). After conforming, “Align all clips to the song”: clips were up to 0.9 s off before. Clear '
+          + 'vocals in the sound every visible mouth sings along), otherwise “Backing only” (the song without vocals, a '
+          + '2.7 s lead-in: hands kept the beat in 8 of 12 drafts, before in none of 5). If a take misses the beat, another '
+          + 'seed helps. Song moved later: “Align all clips to the song”. Clear '
           + 'eyes while singing: no shaking in the prompt, the camera fixed, “His eyes stay wide open and he looks straight '
           + 'into the camera.” (7 of 7 close-ups); start image compression 18 instead of 33 did not help.',
       ),
     },
     {
       // Gemessen 12.12.2026 (notizen/gpu.md, Musikvideo-Shorts in 1088 × 1920 mit DFR): 5,7 s 12,8–16,0 min, bis 5 s
-      // 2,8–4,8 min; der doppelte Vorlauf der Song-Clips (bis 1.9.4) machte 4-s-Bestellungen zu 5,7 s
+      // 2,8–4,8 min; der doppelte Vorlauf der Song-Clips (bis 1.9.4) machte 4-s-Bestellungen zu 5,7 s. Seit 1.10.0
+      // (ohne Auslagern, LTX_MP_FRAMES) hält DFR auf 16 GB 8,5 s; Vorlauf der Musiker: f728
       head: t('Musikvideo auf 16 GB: Länge samt Vorlauf', 'Music video on 16 GB: length with the lead-in'),
       text: t(
-        'Szenen mit Startbild rechnet das Studio 1,4 s länger (den Vorlauf überspringt der Schnitt). In 1080p tragen '
-          + '16 GB rund 5 s: 5,7 s brauchten 13–16 min, Clips bis 5 s 3–5 min. Szenen mit Startbild also bis rund 3,6 s. '
-          + 'Bis 1.9.4 bekamen Song-Clips den Vorlauf doppelt (seit 1.9.5 behoben; „An den Song angleichen“ findet auch '
+        'Szenen mit Startbild rechnet das Studio 1,4 s länger, wer zum Lied spielt, 2,7 s (den Vorlauf überspringt der '
+          + 'Schnitt). In 1080p tragen 16 GB rund 8,5 s am Stück: 5 s in 4 min, 8 s in 8:40 min; 10 s lagern aus und '
+          + 'kriechen. Szenen mit Startbild also bis rund 7 s. Bis 1.9.4 bekamen Song-Clips den Vorlauf doppelt (seit 1.9.5 behoben; „An den Song angleichen“ findet auch '
           + 'die alten).',
-        'The Studio renders scenes with a start image 1.4 s longer (the edit skips the lead-in). At 1080p, 16 GB hold '
-          + 'about 5 s: 5.7 s took 13–16 min, clips up to 5 s 3–5 min. So keep scenes with a start image to about 3.6 s. '
-          + 'Up to 1.9.4 song clips got the lead-in twice (fixed in 1.9.5; “Align to the song” finds the old ones too).',
+        'The Studio renders scenes with a start image 1.4 s longer, players in a music video 2.7 s (the edit skips the '
+          + 'lead-in). At 1080p, 16 GB hold about 8.5 s in one go: 5 s took 4 min, 8 s 8:40 min; 10 s spilled over and '
+          + 'crawled. So scenes with a start image may be up to about 7 s long. Up to 1.9.4 song clips got the lead-in twice (fixed in 1.9.5; “Align to the song” finds the old ones too).',
       ),
     },
     {
@@ -833,10 +836,10 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
     {
       head: t('Studio: Musik unter Sprache leiser', 'Studio: music lower under speech'),
       text: t(
-        'Projekteinstellung „Musik unter Sprache leiser (Ducking)“, in neuen Projekten an: Beim Export wird die Musik unter jedem Satz der Spur '
+        'Projekteinstellung „Musik unter Sprache leiser (Ducking)“, in neuen Projekten an: Im Export und in der Vorschau wird die Musik unter jedem Satz der Spur '
           + '„Stimme“ um 10 dB leiser, eine Viertelsekunde vorher und weich zurück; Stimme und Geräusche bleiben. Nach '
           + 'dem Export steht, welcher Encoder lief (NVIDIA, AMD, Intel oder Software).',
-        'Project setting “Music lower under speech (ducking)”, on in new projects: on export the music drops by 10 dB under every line on '
+        'Project setting “Music lower under speech (ducking)”, on in new projects: in the export and in the preview the music drops by 10 dB under every line on '
           + 'the “Voice” track, a quarter of a second ahead and softly back; voice and sound effects stay. After the '
           + 'export it says which encoder ran (NVIDIA, AMD, Intel or software).',
       ),

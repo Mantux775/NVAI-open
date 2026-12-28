@@ -104,13 +104,13 @@ eine RTX 5060 Ti mit 16 GB zu Hause (NVFP4-Fassungen). Alle Zeiten samt Übertra
 | Bild 1024 × 1024, FLUX 3, neuer Prompt / gleicher Prompt, neuer Seed | 24 s / 5 s | 30 s / 13 bis 16 s |
 | Bild mit Referenz bearbeiten, FLUX 3 | 28 s | 45 s |
 | Video 1280 × 704, 5 s mit Ton, LTX-2.5 | 48 s | 76 s |
-| Video 1920 × 1088, 5 s, Standard / beste Qualität (DFR) | 108 s / 152 s | 160 s / 240 s |
-| Jemand spricht eine Aufnahme von 4,8 s, 704 × 1280, LongCat | 9 min, mit nur 16 GB davon genauso | rund 20 min |
-| Dasselbe mit 3,8 s, 1280 × 704 / 832 × 480 | 4,6 min / 1,5 min | nicht gemessen |
+| Video 1920 × 1088, 5 s, Standard / beste Qualität (DFR) | 108 s / 142 s | 160 s / 217 s |
+| Video 1920 × 1088, beste Qualität, 10 s / 15 s am Stück | 4:06 min / 6:07 min | passt nicht |
+| Jemand spricht eine Aufnahme, 1280 × 704, LongCat mit Spark, 4 s / 6 s | 3,5 min / 5,1 min | 6,5 min / 10,5 min |
 
 Das erste Video nach einem Bild dauert rund 40 s länger, weil der Server erst das andere Modell lädt. Also zuerst alle
-Startbilder, dann alle Videos; das Studio macht das von selbst so. (25. Dezember 2026, ComfyUI 0.46.0, PyTorch 2.14.1 mit
-CUDA 13.0.)
+Startbilder, dann alle Videos; das Studio macht das von selbst so. (25. Dezember 2026 mit ComfyUI 0.46; beste Qualität, die
+langen Clips und LongCat 28. Dezember 2026 mit ComfyUI 0.50.)
 
 ## Was rechnet wo
 

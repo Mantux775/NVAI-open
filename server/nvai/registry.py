@@ -438,10 +438,11 @@ def _features_for(entry: dict[str, Any]) -> dict[str, Any]:
             feats["negative_prompt"] = "negative_prompt" not in fixed and cfg > 1.0
         if feats.get("min_compute"):
             _hardware_limits(feats)
-        if entry.get("family") == "ltx25" and feats.get("sparse_attention"):
+        if entry.get("family") in ("ltx25", "longcat_avatar") and feats.get("sparse_attention"):
             from . import tela
             if not tela.comfy_current():  # Spark kennt ComfyUI erst ab 0.50
                 feats["sparse_attention"] = []
+                feats["recommended"] = {k: v for k, v in (feats.get("recommended") or {}).items() if k != "sparse_attention"}
         if entry.get("kind") == "lora" and entry.get("trained"):  # Vorgabe der Regler überall (seit 1.9.15)
             feats.setdefault("strength", loras.trained_strength(entry["trained"].get("settings")))
         # MiniMax „Final“ (1080p) auf Karten unter 24 GB: mit tela bis 7,3 s am Stück, mit ComfyUI ab 0.50 bis 10,1 s, davor 3 s.

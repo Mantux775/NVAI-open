@@ -103,12 +103,12 @@ with 16 GB at home (NVFP4 versions). All times include sending the inputs and fe
 | Image 1024 × 1024, FLUX 3, new prompt / same prompt, new seed | 24 s / 5 s | 30 s / 13 to 16 s |
 | Edit an image with a reference, FLUX 3 | 28 s | 45 s |
 | Video 1280 × 704, 5 s with sound, LTX-2.5 | 48 s | 76 s |
-| Video 1920 × 1088, 5 s, standard / best quality (DFR) | 108 s / 152 s | 160 s / 240 s |
-| A person speaks a recording of 4.8 s, 704 × 1280, LongCat | 9 min, the same with only 16 GB in use | about 20 min |
-| The same with 3.8 s, 1280 × 704 / 832 × 480 | 4.6 min / 1.5 min | not measured |
+| Video 1920 × 1088, 5 s, standard / best quality (DFR) | 108 s / 142 s | 160 s / 217 s |
+| Video 1920 × 1088, best quality, 10 s / 15 s in one piece | 4:06 min / 6:07 min | does not fit |
+| A person speaks a recording, 1280 × 704, LongCat with Spark, 4 s / 6 s | 3.5 min / 5.1 min | 6.5 min / 10.5 min |
 
 The first video after an image takes about 40 s longer, because the server loads the other model first. So make all start images
-first, then all videos; the Studio does that by itself. (25 December 2026, ComfyUI 0.46.0, PyTorch 2.14.1 with CUDA 13.0.)
+first, then all videos; the Studio does that by itself. (25 December 2026 with ComfyUI 0.46; best quality, the long clips and LongCat 28 December 2026 with ComfyUI 0.50.)
 
 ## What computes where
 

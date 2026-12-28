@@ -904,7 +904,8 @@ async def _run_generation(job: Job, ctx: JobContext, kind: str, extra_meta: dict
         extra_meta = {**extra_meta, **await vram_guard.before(ctx, entry, _name(entry))}
     await _ensure_backend(ctx)
     if card := remote.card():  # eigene Zeiten: Läufe dort zählen nicht für diesen PC und umgekehrt (estimate._history)
-        _note_engine(job, remote.way(card))
+        from . import estimate
+        _note_engine(job, estimate.remote_way(entry, p, card))
     if kind == "video" and p.get("master", True) and not await comfy.has_node(workflows.MASTER_NODE):
         # ComfyUI lief schon, bevor der Knoten dazukam: diesmal nur das MP4, ab dem naechsten Start mit Master
         p = {**p, "master": False}
@@ -923,7 +924,7 @@ async def _run_generation(job: Job, ctx: JobContext, kind: str, extra_meta: dict
         # LTX-2.5 rechnet dann dicht (sol-attn war dort in DFR langsamer und weicht im Bild stärker ab)
         older = {"step_cache": None}
         if p.get("sparse_attention") == "spark-attn":
-            older["sparse_attention"] = None if entry.get("family") == "ltx25" else "sol-attn"
+            older["sparse_attention"] = None if entry.get("family") in ("ltx25", longcat.FAMILY) else "sol-attn"
         p, extra_meta = {**p, **older}, {**extra_meta, **older}
 
     if kind == "video":
@@ -2462,6 +2463,8 @@ def _apply_recommended(p: dict[str, Any], entry: dict[str, Any]) -> dict[str, An
     der Auftrag offen laesst; so bekommen Studio und MCP dieselbe Vorwahl wie die Generieren-Seite, die alles
     ausdruecklich schickt (recommended=False). LoRAs nur ohne eigene LoRAs und ohne eigene Schrittzahl, und nur
     geladene. Gibt zurueck, was gesetzt wurde."""
+    if p.get("sparse_attention") == "off":  # ausdrücklich ohne, wie int8_attention und step_cache mit False
+        p["sparse_attention"] = False
     rec = registry.features_for(entry).get("recommended") or {}
     if not rec or p.get("recommended") is False:
         return {}
@@ -2583,13 +2586,16 @@ async def _stage_audio(asset_id: str) -> tuple[str, float | None]:
     return comfy.stage_input(src), float(seconds) if seconds else None
 
 
-async def _pad_staged_audio(name: str, seconds: float, lead: float = 0.0) -> str:
+async def _pad_staged_audio(name: str, seconds: float, lead: float = 0.0, info: dict[str, Any] | None = None) -> str:
     """Den nach ComfyUIs input/ gelegten Ton (Name aus _stage_audio) als WAV mit Stille auf `seconds` Sekunden
     verlaengern, neben die Kopie (seit 0.5.26); liefert den Namen fuer LoadAudio. Das Aufraeumen in
-    comfy.stage_input erfasst die Datei wie jede andere Kopie (Praefix nvai_)."""
+    comfy.stage_input erfasst die Datei wie jede andere Kopie (Praefix nvai_). `info` bekommt, was video_tools.pad_audio
+    gemessen hat (quiet = Stille am Anfang)."""
     folder = config.COMFY_ROOT / "input"
     out = f"nvai_{uuid.uuid4().hex[:8]}.wav"
-    await _video_tool("pad-audio", folder / name, folder / out, f"{seconds:.4f}", f"{lead:.4f}")
+    found = await _video_tool("pad-audio", folder / name, folder / out, f"{seconds:.4f}", f"{lead:.4f}")
+    if info is not None:
+        info.update(found)
     return out
 
 
@@ -2875,7 +2881,7 @@ async def _txt2video(job: Job, ctx: JobContext) -> list[str]:
                 if p.get(k) is None:      # die Seite schickt leere Felder als None
                     p[k] = workflows.WAN22_LIGHTNING[k]
     sparse, offered = p.get("sparse_attention"), registry.features_for(entry).get("sparse_attention") or []
-    if sparse == "spark-attn" and sparse not in offered and entry.get("family") == "ltx25":
+    if sparse == "spark-attn" and sparse not in offered and entry.get("family") in ("ltx25", longcat.FAMILY):
         # Szene von einem anderen Rechner oder ein Server mit älterem ComfyUI: Der Clip wird ohne Spark gleichwertig, nur langsamer
         sparse = p["sparse_attention"] = None
     if sparse and sparse not in offered:
@@ -2896,7 +2902,11 @@ async def _txt2video(job: Job, ctx: JobContext) -> list[str]:
     if p.get("audio_asset_id") and wf == longcat.WORKFLOW:
         p["audio_input"], seconds = await _stage_audio(p["audio_asset_id"])
         frames = longcat.frames_for(seconds, frames if p.get("audio_pad") or not seconds else None)
-        p["audio_input"] = await _pad_staged_audio(p["audio_input"], frames / fps)
+        heard: dict[str, Any] = {}
+        p["audio_input"] = await _pad_staged_audio(p["audio_input"], frames / fps, info=heard)
+        p["lead_frames"] = lead = longcat.lead_frames(heard.get("quiet") or 0.0)
+        if lead:
+            p["audio_lead_input"] = await _pad_staged_audio(p["audio_input"], (frames + lead) / fps, lead / fps)
         if await nodepacks.ensure_longcat():
             await comfy.MAIN.shutdown()  # startet beim Auftrag mit den neuen Knoten
         elif await comfy.MAIN.is_running(timeout=1.0) and not await comfy.has_node(nodepacks.LC_NODES[0]):

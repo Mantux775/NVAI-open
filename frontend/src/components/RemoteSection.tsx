@@ -87,6 +87,7 @@ export function RemoteSection({ version, downloads }: { version: number; downloa
             {panes.map(([id, label]) => (
               <button key={id} type="button" role="tab" aria-selected={now === id} className={now === id ? 'tab active' : 'tab'} onClick={() => setPane(id)}>
                 {id === 'security' && risky && <span className="warn-text">⚠ </span>}{label}
+                {id === 'models' && now !== id && <i className="tab-dot" aria-hidden="true" />}
               </button>
             ))}
             <a className="small remote-guide" href={GUIDE + t('de/REMOTE_GPU.md', 'REMOTE_GPU.md')} target="_blank" rel="noreferrer">{t('Anleitung ↗', 'Guide ↗')}</a>
@@ -378,7 +379,7 @@ function ServerCard({ server: s, checking, onCheck }: { server: RemoteServer; ch
       ) : s.auto || guide || (!s.ready && !s.outdated) ? <RemoteAuto key={s.id} server={s} onClose={guide && !s.auto ? () => setGuide(false) : undefined} /> : s.outdated && (
         <div className="remote-setup">
           {s.installing?.error && <span className="error small" role="alert">{s.installing.error}</span>}
-          <span className="small">{t('Auf dem Server liegt noch der Stand einer früheren Version von NVAI-open. Deine Modelle dort bleiben.', 'The server still has the state of an earlier version of NVAI-open. Your models there stay.')}</span>
+          <span className="small">{t('Auf dem Server liegt noch der Stand einer früheren Version von NVAI-open. Dein nächster Auftrag dort bringt ihn von selbst auf den neuen, oder du machst es jetzt. Deine Modelle dort bleiben.', 'The server still has the state of an earlier version of NVAI-open. Your next job there brings it up to date by itself, or do it now. Your models there stay.')}</span>
           <button type="button" className="btn small primary" disabled={busy != null || !s.driver_ok} onClick={() => run('setup', () => api.setupRemote(s.id))}>
             {t('Server aktualisieren', 'Update the server')}</button>
         </div>
