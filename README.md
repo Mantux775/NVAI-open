@@ -4,17 +4,17 @@
 
 <p align="center">What you make stays with you: no cloud, no subscription, no credits. Your own graphics card does the work. The interface feels familiar, like a video editor you already know: media on the left, preview in the middle, timeline below. It was built with <a href="docs/AGENTS_MCP.md">AI agents</a> in mind from the very start, and the Studio stands on an MCP core.</p>
 
-<p align="center">I vibe-coded it for my own projects, now it's yours too: free and open source (MIT), for NVIDIA, AMD Radeon, Intel Arc and Mac.</p>
+<p align="center"><b>New:</b> better <a href="docs/AGENTS_MCP.md">ChatGPT (Codex)</a> support, better guides for AI agents, a <a href="docs/MODELS.md#more-models-the-search-and-your-own-files">new model search</a>. <a href="docs/MODELS.md#magi-2-since-1150">MAGI-2</a> has arrived, and it is optimized.</p>
 
 <p align="center"><a href="#download"><b>Download</b></a> · <a href="docs/tutorials/README.md">Tutorials</a>&nbsp;<a href="docs/tutorials/README.md"><img src="docs/images/tutorials-new.svg" height="16" alt="18" title="18 tutorials"></a> · <a href="#what-you-can-do">What it does</a> · <a href="#whats-new">What's new</a> · <a href="#tips">Tips</a> · <a href="#more">Docs</a> · <a href="#videos">Videos</a> · <a href="#deutsch">Deutsch</a></p>
 
-**Version 1.14.0 is here, for Windows and Mac:** write one sentence about your idea, and the assistant fills in the scenes and writes out what moves in them. **ComfyUI 0.50 is a huge step:** MiniMax H3 takes **43% less time** than in ComfyUI 0.46 and makes much longer clips, **10 seconds in one piece** on a card with 16 GB. LongCat and LTX-2.5 now use Spark by themselves: LongCat takes **over 40% less time**, LTX-2.5 in 1080p **10 to 13% less** for 5 seconds. For 8 seconds in one piece it takes **6 instead of 24 minutes**, because without Spark they don't fit into 16 GB (my times on an RTX 5060 Ti, [release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.14.0)).
+**Version 1.15.0 is here for Windows, the Mac app follows shortly:** write one sentence about your idea, and the assistant fills in the scenes and writes out what moves in them. **ComfyUI 0.50 is a huge step:** MiniMax H3 takes **43% less time** than in ComfyUI 0.46 and makes much longer clips, **10 seconds in one piece** on a card with 16 GB. LongCat and LTX-2.5 now use Spark by themselves: LongCat takes **over 40% less time**, LTX-2.5 in 1080p **10 to 13% less** for 5 seconds. For 8 seconds in one piece it takes **6 instead of 24 minutes**, because without Spark they don't fit into 16 GB (my times on an RTX 5060 Ti, [release notes of 1.14.0](https://github.com/Mantux775/NVAI-open/releases/tag/v1.14.0)).
 
 ## Download
 
 | | |
 |---|---|
-| Windows 10/11, NVIDIA, AMD Radeon or Intel | [NVAI-open-Setup-1.14.0.exe](https://github.com/Mantux775/NVAI-open/releases/download/v1.14.0/NVAI-open-Setup-1.14.0.exe) |
+| Windows 10/11, NVIDIA, AMD Radeon or Intel | [NVAI-open-Setup-1.15.0.exe](https://github.com/Mantux775/NVAI-open/releases/download/v1.15.0/NVAI-open-Setup-1.15.0.exe) |
 | macOS 15+ on Apple Silicon, signed and notarized | [NVAI-open-1.14.0.dmg](https://github.com/Mantux775/NVAI-open/releases/download/v1.14.0/NVAI-open-1.14.0.dmg) |
 
 ### New here? The [tutorials](docs/tutorials/README.md) show you every step, with short videos and many pictures.
@@ -46,7 +46,7 @@ Everything here runs on your own computer, and most of it has a [tutorial](docs/
 </tr>
 <tr><th colspan="3" align="left">Your clips</th></tr>
 <tr>
-<td width="33%" valign="top"><a href="docs/PHOTO_TO_VIDEO.md"><img src="docs/images/feature-video.jpg" width="280" alt="A ship captain in a storm calls out his line"></a><br><b><a href="docs/PHOTO_TO_VIDEO.md">Video with sound</a></b><br>LTX-2.5 makes picture, speech and sounds in one go, in 1080p. MiniMax H3 and Wan 2.2 are there too.</td>
+<td width="33%" valign="top"><a href="docs/PHOTO_TO_VIDEO.md"><img src="docs/images/feature-video.jpg" width="280" alt="A ship captain in a storm calls out his line"></a><br><b><a href="docs/PHOTO_TO_VIDEO.md">Video with sound</a></b><br>LTX-2.5 makes picture, speech and sounds in one go, in 1080p. MiniMax H3, MAGI-2 and Wan 2.2 are there too.</td>
 <td width="33%" valign="top"><a href="docs/TALKING_PHOTO.md"><img src="docs/images/feature-speak.jpg" width="280" alt="A baker in a white apron speaks into the camera"></a><br><b><a href="docs/TALKING_PHOTO.md">Someone speaks your line</a></b><br>A picture and a recording are enough: LongCat moves lips, face and hands to the voice.</td>
 <td width="33%" valign="top"><a href="docs/VIDEO_SWAP.md"><img src="docs/images/feature-swap.jpg" width="280" alt="The same dance twice: a dad in a grey sweater, then in a red one with a reindeer"></a><br><b><a href="docs/VIDEO_SWAP.md">Change a finished clip</a></b><br>Another sweater, another pose, another person. The movement, the camera and the sound stay.</td>
 </tr>
@@ -175,29 +175,29 @@ Your own computer does the work, and that stays the default. But sometimes a pro
 
 ## What's new
 
-December 2026: NVAI-open 1.14.0 for Windows and Mac ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.14.0))
+December 2026: NVAI-open 1.15.0 for Windows, the Mac app follows shortly ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.15.0))
+
+- **MAGI-2 has arrived** (1.15.0): a model with 482 billion parameters makes Full HD clips with sound on a card with 16 GB. 5 seconds take about 15 minutes on my RTX 5060 Ti. Non-commercial use only, videos included. [MAGI-2](docs/MODELS.md#magi-2-since-1150)
+- **A new model search** (1.15.0): it reads how a model is built and tells you whether it runs here. Models that are already on your PC can join in as well. [How it works](docs/MODELS.md#more-models-the-search-and-your-own-files)
+- **Better with ChatGPT (Codex)** (1.15.0): Codex now gets the rules and the guides by itself and in full. Before, most of them were cut off on the way. [For AI agents](docs/AGENTS_MCP.md)
+- **Deleted by mistake?** (1.15.0): the trash in the History keeps what you delete for a day, and one click brings it back. [Studio](docs/STUDIO.md)
+<details><summary><kbd>&nbsp;Read more&nbsp;▾&nbsp;</kbd></summary>
 
 - **Less waiting** (1.14.0): LTX-2.5 and LongCat use Spark by themselves. On an RTX 5060 Ti 8 seconds in 1080p take 6:13 instead of 24 minutes, 6 seconds of speech about 10 instead of 18. [Settings](docs/SETTINGS.md#video)
 - **Music videos in time** (1.14.0): whoever plays along to your song is on the beat much more often, in 8 of 12 drafts instead of none of 5. [Music video](docs/MUSIC_VIDEO.md)
 - **10 seconds in one piece** (1.13.0): a calm close-up from MiniMax H3 runs up to 10 seconds in 1080p, without a cut and without a jump. An RTX 5060 Ti takes under 14 minutes. [How it works](docs/MINIMAX_QUALITY.md#best-picture-start-image-and-two-passes)
 - **Change things in a finished clip** (1.12.4): give somebody a new sweater, and the room, the camera and the face stay your real clip, up to 5 seconds in 1080p. A new pose now holds to the end. [How it works](docs/VIDEO_SWAP.md)
-<details><summary><kbd>&nbsp;Read more&nbsp;▾&nbsp;</kbd></summary>
-
 - **The preview sounds like the film** (1.14.0): in the Studio the music now drops under the voice while you listen, and effects stay under the music, just like in the exported film. [Studio](docs/STUDIO.md#project-settings)
 - **The assistant suggests the scenes** (1.12.1): one idea is enough. Before the videos it looks at your start images and writes out what moves in them, so small subjects no longer just sit there. [Tutorial with video](docs/tutorials/assistant.md)
 - **Rent a stronger card** (1.12.0): for the big project a rented server computes, the app and your projects stay on your PC. One button sets it up, and since 1.12.3 two computers can share it. Stopping it is always your click. [Remote GPU](docs/REMOTE_GPU.md)
 - **Someone speaks your recording** (1.12.0): LongCat moves lips, face and hands to a voice. In my test the mouth was closer to the filmed one than with LTX-2.5. Since 1.14.0 it no longer misses the first word. [How it works](docs/MODELS.md#longcat-video-avatar-16-someone-speaks-your-recording)
-- **Codex and Gemini as well** (1.13.0): "Models → AI agents (MCP)" has the command for Claude Code, Codex and Gemini CLI, ready to copy. [For AI agents](docs/AGENTS_MCP.md)
 - **Cleaner faces, pictures and labels** (1.12.4): "Recompute face" follows blinking and a camera that comes closer, "Extend picture" no longer doubles heads at the seam, "Restore print" finds a light product by itself. [Eyes and mouths](docs/EYE_CORRECTION.md)
 - **A song in your own voice** (1.11.0): choose a song and a short recording of you speaking; melody, lyrics and backing stay. 30 seconds take about two minutes. [Step by step](docs/SINGING.md)
 - **Better speaking faces** (1.11.0): the lips follow the sound you give more closely, and "Recompute face with sound" draws the mouth anew, with clean teeth. [Eyes and mouths](docs/EYE_CORRECTION.md)
 - **Pictures in the shape you need** (1.11.0): "Extend picture" fills a portrait photo up to the format of your film, "Structure from a template" takes over a pose, a sketch or a depth map. [Studio](docs/STUDIO.md#extend-a-picture)
 - **Your voices and cards stay with you** (1.11.0): recorded voices stand under "My voices" in every project, and a deleted character card can be brought back for a day. [Character cards](docs/CHARACTER_CARDS.md)
 - **Your own voice as the narrator** (1.10.1): "record it yourself" shows you a text to read aloud, in 22 languages. After that every line sounds like you, with your accent or without it. [Tutorial with video](docs/tutorials/your-voice.md)
-- **The next scene in the same room** (1.10.1): one tick, and the start image goes on from the last picture. Room, people and light stay, only who is new joins them. [Tutorial with video](docs/tutorials/scenes.md)
-- **The real print back on a product** (1.10.1): label and logo sit right in all ten shots of our test clip, after under 2 instead of 13 minutes, on the processor alone. [Tutorial with video](docs/tutorials/lettering.md)
 - **Tutorials:** eighteen short videos, each with a page full of pictures. New: sound, picture and video on Generate, saving a clip, changing a finished one, readable lettering, a photo that moves, your own voice, music, and an AI agent. More will follow. [Start here](docs/tutorials/README.md)
-- **The draft becomes the clip** (1.10.0): "⇧ Final" goes on from the draft, so motion, lips and sound stay the same and only the picture gets sharp. LTX-2.5 and MiniMax H3. [Studio](docs/STUDIO.md#project-settings)
 
 Older ones: [all releases](https://github.com/Mantux775/NVAI-open/releases)
 
@@ -476,7 +476,7 @@ Das Update: das Studio für den Mac und neue lokale KI-Modelle, auf YouTube.<br>
 
 <p align="center">Was du machst, bleibt bei dir: keine Cloud, kein Abo, keine Credits. Es rechnet deine eigene Grafikkarte. Die Oberfläche fühlt sich vertraut an, wie ein Schnittprogramm, das du schon kennst: links das Material, in der Mitte die Vorschau, unten die Zeitleiste. Es ist von Anfang an für <a href="docs/AGENTS_MCP.md">KI-Agenten</a> gedacht, und das Studio steht auf einem MCP-Kern.</p>
 
-<p align="center">Ich habe es für meine eigenen Projekte „vibegecodet“, jetzt gehört es auch dir: kostenlos und Open Source (MIT), für NVIDIA, AMD Radeon, Intel Arc und Mac.</p>
+<p align="center"><b>Neu:</b> <a href="docs/AGENTS_MCP.md">ChatGPT (Codex)</a> wird besser unterstützt, dazu bessere Anleitungen für KI-Agenten und eine <a href="docs/de/MODELLE.md#weitere-modelle-die-suche-und-eigene-dateien">neue Modellsuche</a>. <a href="docs/de/MODELLE.md#magi-2-seit-1150">MAGI-2</a> ist da, und es ist optimiert.</p>
 
 Hallo! Ich habe diese App „vibegecodet“, weil ich sie selbst brauchte: Bilder, Klänge und 3D-Modelle für meine Spieleprojekte, ohne pro Bild zu bezahlen und ohne alles in die Cloud zu schicken.
 
@@ -517,7 +517,7 @@ Alles hier läuft auf deinem eigenen Rechner, und zum meisten gibt es ein [Tutor
 </tr>
 <tr><th colspan="3" align="left">Deine Clips</th></tr>
 <tr>
-<td width="33%" valign="top"><a href="docs/de/FOTO_ZU_VIDEO.md"><img src="docs/images/feature-video.jpg" width="280" alt="Ein Schiffskapitän ruft im Sturm seinen Satz"></a><br><b><a href="docs/de/FOTO_ZU_VIDEO.md">Video mit Ton</a></b><br>LTX-2.5 macht Bild, Sprache und Geräusche in einem Zug, in 1080p. MiniMax H3 und Wan 2.2 sind auch dabei.</td>
+<td width="33%" valign="top"><a href="docs/de/FOTO_ZU_VIDEO.md"><img src="docs/images/feature-video.jpg" width="280" alt="Ein Schiffskapitän ruft im Sturm seinen Satz"></a><br><b><a href="docs/de/FOTO_ZU_VIDEO.md">Video mit Ton</a></b><br>LTX-2.5 macht Bild, Sprache und Geräusche in einem Zug, in 1080p. MiniMax H3, MAGI-2 und Wan 2.2 sind auch dabei.</td>
 <td width="33%" valign="top"><a href="docs/de/SPRECHENDES_FOTO.md"><img src="docs/images/feature-speak.jpg" width="280" alt="Eine Bäckerin mit weißer Schürze spricht in die Kamera"></a><br><b><a href="docs/de/SPRECHENDES_FOTO.md">Jemand spricht deinen Satz</a></b><br>Ein Bild und eine Aufnahme reichen: LongCat bewegt Lippen, Gesicht und Hände zur Stimme.</td>
 <td width="33%" valign="top"><a href="docs/de/VIDEO_TAUSCHEN.md"><img src="docs/images/feature-swap.jpg" width="280" alt="Derselbe Tanz zweimal: ein Vater im grauen Pullover, dann im roten mit Rentier"></a><br><b><a href="docs/de/VIDEO_TAUSCHEN.md">Einen fertigen Clip ändern</a></b><br>Ein anderer Pullover, eine andere Haltung, eine andere Person. Bewegung, Kamera und Ton bleiben.</td>
 </tr>
@@ -646,29 +646,29 @@ Es rechnet dein eigener Computer, und dabei bleibt es auch. Manchmal wird ein Pr
 
 ### Was gibt's Neues?
 
-Dezember 2026: NVAI-open 1.14.0 für Windows und Mac ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.14.0)). **ComfyUI 0.50 ist ein Riesenschritt:** MiniMax H3 braucht **43 % weniger Zeit** als mit ComfyUI 0.46 und macht viel längere Clips, **10 Sekunden am Stück** auf einer Karte mit 16 GB. LongCat und LTX-2.5 rechnen jetzt von selbst mit Spark: LongCat braucht **über 40 % weniger Zeit**, LTX-2.5 in 1080p **10 bis 13 % weniger** für 5 Sekunden. Für 8 Sekunden am Stück sind es **6 statt 24 Minuten**, weil sie ohne Spark nicht in 16 GB passen (meine Zeiten auf einer RTX 5060 Ti).
+Dezember 2026: NVAI-open 1.15.0 für Windows, die Mac-App folgt in Kürze ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.15.0)). **ComfyUI 0.50 ist ein Riesenschritt:** MiniMax H3 braucht **43 % weniger Zeit** als mit ComfyUI 0.46 und macht viel längere Clips, **10 Sekunden am Stück** auf einer Karte mit 16 GB. LongCat und LTX-2.5 rechnen jetzt von selbst mit Spark: LongCat braucht **über 40 % weniger Zeit**, LTX-2.5 in 1080p **10 bis 13 % weniger** für 5 Sekunden. Für 8 Sekunden am Stück sind es **6 statt 24 Minuten**, weil sie ohne Spark nicht in 16 GB passen (meine Zeiten auf einer RTX 5060 Ti).
+
+- **MAGI-2 ist da** (1.15.0): Ein Modell mit 482 Mrd. Parametern macht Full-HD-Clips mit Ton auf einer Karte mit 16 GB. 5 Sekunden dauern auf meiner RTX 5060 Ti rund 15 Minuten. Nicht kommerziell, auch die Videos. [MAGI-2](docs/de/MODELLE.md#magi-2-seit-1150)
+- **Eine neue Modellsuche** (1.15.0): Sie liest, wie ein Modell aufgebaut ist, und sagt dir, ob es hier läuft. Modelle, die schon auf deinem PC liegen, können auch mitmachen. [So geht’s](docs/de/MODELLE.md#weitere-modelle-die-suche-und-eigene-dateien)
+- **Besser mit ChatGPT (Codex)** (1.15.0): Codex bekommt die Regeln und Anleitungen jetzt von selbst und vollständig. Vorher ging unterwegs das meiste verloren. [Für KI-Agenten](docs/AGENTS_MCP.md) (englisch)
+- **Aus Versehen gelöscht?** (1.15.0): Der Papierkorb im Verlauf hebt Gelöschtes einen Tag lang auf, ein Klick holt es zurück. [Studio](docs/de/STUDIO.md)
+<details><summary><kbd>&nbsp;Weiterlesen&nbsp;▾&nbsp;</kbd></summary>
 
 - **Weniger warten** (1.14.0): LTX-2.5 und LongCat rechnen von selbst mit Spark. Auf einer RTX 5060 Ti dauern 8 Sekunden in 1080p 6:13 statt 24 Minuten, 6 Sekunden Sprache rund 10 statt 18. [Einstellungen](docs/de/EINSTELLUNGEN.md#video)
 - **Musikvideos im Takt** (1.14.0): Wer zu deinem Lied spielt, trifft den Takt viel öfter, in 8 von 12 Entwürfen statt in keinem von 5. [Musikvideo](docs/de/MUSIKVIDEO.md)
 - **10 Sekunden am Stück** (1.13.0): Ruhige Nahaufnahmen von MiniMax H3 laufen bis zu 10 Sekunden in 1080p, ohne Schnitt oder Sprung. Eine RTX 5060 Ti braucht unter 14 Minuten. [So geht’s](docs/de/MINIMAX_QUALITAET.md#bestes-bild-startbild-und-zwei-durchgänge)
 - **Etwas im fertigen Clip tauschen** (1.12.4): Jemand bekommt einen neuen Pulli, und Raum, Kamera und Gesicht bleiben dein echter Clip, bis 5 Sekunden in 1080p. Eine neue Haltung hält jetzt bis zum Schluss. [So geht’s](docs/de/VIDEO_TAUSCHEN.md)
-<details><summary><kbd>&nbsp;Weiterlesen&nbsp;▾&nbsp;</kbd></summary>
-
 - **Die Vorschau klingt wie der Film** (1.14.0): Im Studio wird die Musik unter der Stimme schon beim Anhören leiser, und Geräusche bleiben unter der Musik, genau wie im fertigen Film. [Studio](docs/de/STUDIO.md#projekteinstellungen)
 - **Der Assistent schlägt die Szenen vor** (1.12.1): Eine Idee genügt. Vor den Videos sieht er sich deine Startbilder an und schreibt aus, was sich darin bewegt, so sitzen kleine Motive nicht mehr nur da. [Tutorial mit Video](docs/de/tutorials/assistent.md)
 - **Eine stärkere Karte mieten** (1.12.0): Fürs große Projekt rechnet ein gemieteter Server, App und Projekte bleiben auf deinem PC. Ein Knopf richtet ihn ein, seit 1.12.3 auch für zwei Rechner. Anhalten tust nur du. [Remote-GPU](docs/de/REMOTE_GPU.md)
 - **Jemand spricht deine Aufnahme** (1.12.0): LongCat bewegt Lippen, Gesicht und Hände zu einer Stimme. In meinem Test war der Mund näher am gefilmten als mit LTX-2.5. Seit 1.14.0 verpasst es das erste Wort nicht mehr. [So geht’s](docs/de/MODELLE.md#longcat-video-avatar-16-jemand-spricht-deine-aufnahme)
-- **Codex und Gemini auch** (1.13.0): Unter „Modelle → KI-Agenten (MCP)“ steht der Befehl für Claude Code, Codex und Gemini CLI zum Kopieren. [Für KI-Agenten](docs/AGENTS_MCP.md) (englisch)
 - **Sauberere Gesichter, Bilder und Etiketten** (1.12.4): „Gesicht nachrechnen“ folgt Blinzeln und Kamerafahrten, „Erweitern“ verdoppelt an der Naht keine Köpfe mehr, „Druck wiederherstellen“ findet ein helles Produkt von selbst. [Augen und Mund](docs/de/AUGENKORREKTUR.md)
 - **Ein Lied mit deiner eigenen Stimme** (1.11.0): ein Lied wählen, dazu eine kurze gesprochene Aufnahme von dir; Melodie, Text und Begleitung bleiben. 30 Sekunden dauern rund zwei Minuten. [Schritt für Schritt](docs/de/GESANG.md)
 - **Bessere sprechende Gesichter** (1.11.0): Die Lippen folgen dem vorgegebenen Ton genauer, und „Gesicht mit Ton nachrechnen“ zeichnet den Mund neu, mit sauberen Zähnen. [Augen und Mund](docs/de/AUGENKORREKTUR.md)
 - **Bilder in der Form, die du brauchst** (1.11.0): „Erweitern“ füllt ein Hochkantfoto bis zum Format deines Films auf, „Aufbau nach Vorlage“ übernimmt eine Haltung, eine Skizze oder eine Tiefenkarte. [Studio](docs/de/STUDIO.md#ein-bild-erweitern)
 - **Deine Stimmen und Karten bleiben dir** (1.11.0): Aufgenommene Stimmen stehen in jedem Projekt unter „Meine Stimmen“, und eine gelöschte Charakterkarte lässt sich einen Tag lang zurückholen. [Charakterkarten](docs/de/CHARAKTERKARTEN.md)
 - **Deine eigene Stimme als Erzähler** (1.10.1): „selbst aufnehmen“ zeigt dir einen Text zum Vorlesen, in 22 Sprachen. Danach klingt jeder Satz nach dir, mit deinem Akzent oder ohne. [Tutorial mit Video](docs/de/tutorials/eigene-stimme.md)
-- **Die nächste Szene im selben Raum** (1.10.1): ein Haken, und das Startbild geht vom letzten Bild aus weiter. Raum, Personen und Licht bleiben, nur wer neu ist, kommt dazu. [Tutorial mit Video](docs/de/tutorials/szenen.md)
-- **Der echte Druck zurück aufs Produkt** (1.10.1): Etikett und Logo sitzen in allen zehn Einstellungen unseres Testclips, nach unter 2 statt 13 Minuten. [Tutorial mit Video](docs/de/tutorials/schrift.md)
 - **Tutorials:** achtzehn kurze Videos, jedes mit einer Seite voller Bilder. Neu: Ton, Bild und Video unter Generieren, einen Clip retten, im fertigen Clip tauschen, lesbare Schrift, ein Foto, das sich bewegt, deine eigene Stimme, Musik und ein KI-Agent. Weitere folgen. [Hier anfangen](docs/de/tutorials/README.md)
-- **Der Entwurf wird der Clip** (1.10.0): „⇧ Final“ rechnet am Entwurf weiter, Bewegung, Lippen und Ton bleiben gleich, nur das Bild wird scharf. LTX-2.5 und MiniMax H3. [Studio](docs/de/STUDIO.md#projekteinstellungen)
 
 Ältere: [alle Releases](https://github.com/Mantux775/NVAI-open/releases)
 
