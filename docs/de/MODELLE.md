@@ -435,6 +435,28 @@ Auf diesen Karten ist die Zeit an jedem Modell grob geschätzt: die Messung der 
 [KARTEN.md](KARTEN.md), umgerechnet mit der Rechenleistung der Karte (eine RX 580 rund 3,8-mal, eine RX 5700 XT rund
 2,4-mal die gemessene Zeit). Nach zwei eigenen Läufen zählen deine echten Zeiten.
 
+### Gleiche Konfiguration, neuer Prozessor und PCIe 5.0
+
+Am 31. Dezember 2026 bekam unser Testrechner ein neues Board und einen neuen Prozessor. Grafikkarte, Treiber, ComfyUI 0.50, Modelle,
+Einstellungen und Seeds blieben gleich, und beide Spalten liefen mit demselben Programmstand (dem nach 1.15.0).
+
+| Minuten je Auftrag, RTX 5060 Ti 16 GB allein | Ryzen 7 5700X, PCIe 4.0 | Core i7-14700K, PCIe 5.0 | gespart |
+|---|---|---|---|
+| LTX-2.5, 1920 × 1088 mit DFR, 5 s: erster Clip samt Laden | 3:57 | 3:41 | 7 % |
+| LTX-2.5, ebenso: jeder weitere Clip | 3:24 | 3:08 | 8 % |
+| LTX-2.5, ebenso mit Startbild, samt Laden | 4:06 | 3:32 | 14 % |
+| LTX-2.5, ebenso mit „Schnell dekodieren“, samt Laden | 3:07 | 2:52 | 8 % |
+| LTX-2.5, 1280 × 704, 5 s | 1:16 | 1:03 | 17 % |
+| LTX-2.5, 1280 × 704, 5 s, „Schnell dekodieren“ | 0:56 | 0:54 | 3 % |
+| MiniMax H3 „Bestes Bild“, 1920 × 1056, 5,2 s, samt Laden | 5:55 | 5:37 | 5 % |
+| MAGI-2, 1920 × 1088, 2 s, samt Laden | 6:56 | 6:49 | 2 % |
+| Im Video tauschen, 1920 × 1088, 5 s | 6:57 | 6:11 | 11 % |
+| Gesicht nachrechnen, 1920 × 1088, 5 s | 2:18 | 2:04 | 11 % |
+
+- **Zur Karte:** 22 bis 23 statt 14 GB/s (gemessen, jeweils acht Leitungen). Arbeitsspeicher: 64 GB DDR4, vorher 3600, jetzt 3200.
+- **Was es bringt:** 2 bis 17 % weniger Zeit, am meisten bei LTX-2.5 in 1280 × 704 und mit Startbild, am wenigsten bei MAGI-2. Board, Prozessor und Gehäuse wurden zusammen getauscht, und im neuen Gehäuse lief die Karte kühler (78 bis 80 statt 84 °C in einer Reihe aus Clips); welchen Anteil was hat, zeigen diese Läufe deshalb nicht. Jede Zeile ist ein Lauf, die Reihe aus Clips drei.
+- Alle anderen Zeiten auf dieser Seite stammen vom ersten Rechner.
+
 ### Einrichtungsassistent (seit 1.5.0)
 
 **„Einrichten …“** im Klappmenü der Speicher-Anzeige oben (auf den Balken klicken, unter dem Rechenweg) öffnet den

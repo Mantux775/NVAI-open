@@ -430,6 +430,28 @@ On these cards the time on every model is a rough estimate: the measurement of t
 [CARDS.md](CARDS.md), scaled by the card's compute power (an RX 580 about 3.8 times, an RX 5700 XT about 2.4 times
 the measured time). After two runs of your own, your real times count.
 
+### Same configuration, new CPU and PCIe 5.0
+
+On 31 December 2026 our test computer got a new board and processor. The graphics card, its driver, ComfyUI 0.50, the models,
+settings and seeds stayed the same, and both columns ran the same build of the program (the one after 1.15.0).
+
+| Minutes per job, RTX 5060 Ti 16 GB alone | Ryzen 7 5700X, PCIe 4.0 | Core i7-14700K, PCIe 5.0 | saved |
+|---|---|---|---|
+| LTX-2.5, 1920 × 1088 with DFR, 5 s: first clip, loading included | 3:57 | 3:41 | 7 % |
+| LTX-2.5, the same: every further clip | 3:24 | 3:08 | 8 % |
+| LTX-2.5, the same with a start image, loading included | 4:06 | 3:32 | 14 % |
+| LTX-2.5, the same with fast decoding, loading included | 3:07 | 2:52 | 8 % |
+| LTX-2.5, 1280 × 704, 5 s | 1:16 | 1:03 | 17 % |
+| LTX-2.5, 1280 × 704, 5 s, fast decoding | 0:56 | 0:54 | 3 % |
+| MiniMax H3 "Best picture", 1920 × 1056, 5.2 s, loading included | 5:55 | 5:37 | 5 % |
+| MAGI-2, 1920 × 1088, 2 s, loading included | 6:56 | 6:49 | 2 % |
+| Swap in the video, 1920 × 1088, 5 s | 6:57 | 6:11 | 11 % |
+| Recompute a face, 1920 × 1088, 5 s | 2:18 | 2:04 | 11 % |
+
+- **To the card:** 22 to 23 GB/s instead of 14 GB/s (measured, eight lanes each). System memory: 64 GB of DDR4, 3600 before, 3200 now.
+- **What it brings:** 2 to 17 % less time, most for LTX-2.5 at 1280 × 704 and with a start image, least for MAGI-2. Board, processor and case changed together, and in the new case the card ran cooler (78 to 80 °C instead of 84 °C in a row of clips), so these runs cannot tell the shares apart. Each row is one run, the row of clips three.
+- All other times on this page come from the first computer.
+
 ### Setup assistant (since 1.5.0)
 
 **Set up …** in the menu of the memory display at the top (click the bar, below the compute engine) opens the setup
