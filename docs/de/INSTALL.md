@@ -117,7 +117,7 @@ Scheitert der letzte Schritt, zeigt das Setup den Pfad zu `install.log`. Später
 
 **„NVAI-open beenden“** im Startmenü fährt alles herunter und gibt die Grafikkarte frei. NVAI-open aus Claude Code
 oder einem anderen KI-Agenten (WorkBuddy, Cursor) nutzen: unter „Modelle → KI-Agenten (MCP)“ stehen Adresse und
-Einträge zum Kopieren, Einzelheiten in [CLAUDE_CODE.md](../CLAUDE_CODE.md) (englisch).
+Einträge zum Kopieren, Einzelheiten in [AGENTS_MCP.md](../AGENTS_MCP.md) (englisch).
 
 ![Der Reiter „Generieren“ auf Französisch, mit der Sprachliste oben rechts](../images/languages-fr.jpg)
 
@@ -324,7 +324,7 @@ claude mcp add --scope user --transport http nvai http://127.0.0.1:8100/mcp
 
 Das braucht den laufenden Server; ohne ihn geht auch der stdio-Server:
 `claude mcp add --scope user nvai -- "<Repository-Ordner>\server\.venv\Scripts\python.exe" -m nvai.mcp_server`.
-Andere Agenten (Codex, Gemini CLI, WorkBuddy, Cursor, Claude Desktop): [docs/CLAUDE_CODE.md](../CLAUDE_CODE.md#setup) (englisch).
+Andere Agenten (Codex, Gemini CLI, WorkBuddy, Cursor, Claude Desktop): [docs/AGENTS_MCP.md](../AGENTS_MCP.md#setup) (englisch).
 
 #### Optional: 3D-Worker
 

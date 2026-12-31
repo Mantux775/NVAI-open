@@ -198,7 +198,7 @@ jedem Merkmal; oder `from_card` `{project, id}` für eine Karte aus einem andere
 LoRA, dazu `scene`, um die Figur gleich in eine Szene zu setzen; oder `variant` `{of, mode, change, look}` für eine neue
 Karte aus einer vorhandenen), dann `cast_generate` mit Rolle `main`, den Nutzer wählen lassen (`ask_user_choice`), dann jede
 Ansicht; `cast_sheet` setzt das Blatt für MiniMax H3 zusammen. Startbilder nehmen die gewählten Ansichten als `reference_asset_ids`. Einzelheiten:
-[CLAUDE_CODE.md](../CLAUDE_CODE.md) (englisch).
+[AGENTS_MCP.md](../AGENTS_MCP.md) (englisch).
 
 ## Auf dem Mac
 

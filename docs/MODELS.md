@@ -1066,7 +1066,7 @@ Below its minimum memory a model cannot be downloaded. In the Studio, video scen
 ## For programs
 
 The server listens on `http://127.0.0.1:8100`; the GPU backend starts with the first job (about 30 s once). From
-Claude Code, use the MCP server ([CLAUDE_CODE.md](CLAUDE_CODE.md)). Over REST:
+Claude Code, use the MCP server ([AGENTS_MCP.md](AGENTS_MCP.md)). Over REST:
 
 | Method and path | Purpose |
 |---|---|

@@ -110,7 +110,7 @@ the Start menu.
 
 **Quit NVAI-open** in the Start menu shuts everything down and frees the graphics card. To use NVAI-open from Claude
 Code or another AI agent (WorkBuddy, Cursor): "Models → AI agents (MCP)" shows the address and entries to copy,
-details in [CLAUDE_CODE.md](CLAUDE_CODE.md).
+details in [AGENTS_MCP.md](AGENTS_MCP.md).
 
 ![The Generate tab in Chinese, with the language list at the top right](images/languages-zh.jpg)
 
@@ -308,7 +308,7 @@ claude mcp add --scope user --transport http nvai http://127.0.0.1:8100/mcp
 
 That needs the running server; without it, the stdio server works too:
 `claude mcp add --scope user nvai -- "<repository folder>\server\.venv\Scripts\python.exe" -m nvai.mcp_server`.
-Other agents (Codex, Gemini CLI, WorkBuddy, Cursor, Claude Desktop): [docs/CLAUDE_CODE.md](CLAUDE_CODE.md#setup).
+Other agents (Codex, Gemini CLI, WorkBuddy, Cursor, Claude Desktop): [docs/AGENTS_MCP.md](AGENTS_MCP.md#setup).
 
 #### Optional: 3D workers
 

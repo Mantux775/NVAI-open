@@ -113,5 +113,5 @@ You have the ideas, and the agent does the clicking.
 
 - [When a clip goes wrong](clip-goes-wrong.md): what to do when a draft isn't good
 - [The timeline](timeline.md): cut the agent's film yourself
-- [All tools and settings for agents](../CLAUDE_CODE.md)
+- [All tools and settings for agents](../AGENTS_MCP.md)
 - [All tutorials](README.md)

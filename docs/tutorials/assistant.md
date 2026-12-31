@@ -126,7 +126,7 @@ green button (1). On our card this takes about two minutes.
 
 If you like, an AI agent such as Claude Code works in your Studio with you: it writes scenes, starts jobs and looks at the results. You
 find the lines to copy under **Models**, **AI agents (MCP)**. How it goes from there is described in [NVAI-open for AI
-agents](../CLAUDE_CODE.md).
+agents](../AGENTS_MCP.md).
 
 ## Good to know
 

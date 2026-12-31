@@ -192,7 +192,7 @@ with every feature; or `from_card` `{project, id}` for a card from another proje
 and `scene` to put the character into a scene at once; or `variant` `{of, mode, change, look}` for a new card from an
 existing one), then `cast_generate` role `main`, let the user choose (`ask_user_choice`), then each view; `cast_sheet`
 composes the sheet for MiniMax H3.
-Start images take the chosen views as `reference_asset_ids`. Details: [CLAUDE_CODE.md](CLAUDE_CODE.md).
+Start images take the chosen views as `reference_asset_ids`. Details: [AGENTS_MCP.md](AGENTS_MCP.md).
 
 ## On the Mac
 

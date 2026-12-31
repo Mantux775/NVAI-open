@@ -137,7 +137,7 @@ POST http://127.0.0.1:8100/api/generate/image
 {"prompt": "…", "model_id": "moss-image-sft-int8", "width": 832, "height": 1216, "seed": 21}
 ```
 
-From Claude Code with the MCP server (see [CLAUDE_CODE.md](CLAUDE_CODE.md)):
+From Claude Code with the MCP server (see [AGENTS_MCP.md](AGENTS_MCP.md)):
 
 ```
 generate_image(prompt="…", model_id="krea2-turbo-nvfp4", width=832, height=1216, seed=21)

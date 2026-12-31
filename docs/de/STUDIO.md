@@ -814,7 +814,7 @@ braucht: `guide` liest die Anleitung der App, `view_asset` zeigt ihm seine eigen
 Idee in drei Sätzen den Film unten: Startbilder mit FLUX 3 (das beste von vier selbst gewählt), den Wärter per
 Referenzbild gleich gehalten, seinen Satz mit passenden Lippen, eine misslungene Szene neu gerechnet, alles in den
 Schnitt übernommen, in 53 Minuten. Einzelheiten (englisch):
-[CLAUDE_CODE.md](../CLAUDE_CODE.md#from-an-idea-to-a-project)
+[AGENTS_MCP.md](../AGENTS_MCP.md#from-an-idea-to-a-project)
 
 **Auswählen, was der Agent gemacht hat (seit 1.9.11):** Hat Claude Kandidaten erzeugt (Startbilder, Takes, Stimmen),
 wählt es nicht selbst. NVAI-open öffnet ein Fenster mit allen Gruppen nebeneinander: Klick auf ein Bild wählt es, mit der

@@ -114,5 +114,5 @@ Du hast die Ideen, und der Agent klickt.
 
 - [Wenn ein Clip nicht gelingt](clip-retten.md): was hilft, wenn ein Entwurf nichts taugt
 - [Die Zeitleiste](zeitleiste.md): den Film des Agenten selbst schneiden
-- [Alle Werkzeuge und Einstellungen für Agenten](../../CLAUDE_CODE.md) (englisch)
+- [Alle Werkzeuge und Einstellungen für Agenten](../../AGENTS_MCP.md) (englisch)
 - [Alle Tutorials](README.md)

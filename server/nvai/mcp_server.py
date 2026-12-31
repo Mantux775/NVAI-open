@@ -3078,7 +3078,7 @@ async def copy_asset(asset_id: str, destination: str) -> dict[str, Any]:
 # ------------------------------------------------------------------------------------------- Studio
 
 
-# Die ausführliche Anleitung für Agenten (docs/CLAUDE_CODE.md, seit 1.5.0 mit dem Setup ausgeliefert, Nutzer 3.12.2026:
+# Die ausführliche Anleitung für Agenten (docs/AGENTS_MCP.md, seit 1.5.0 mit dem Setup ausgeliefert, Nutzer 3.12.2026:
 # „stelle sicher dass ein agent auf einem anderem pc das studio anhand von mcp leitfaden und dokumentation bedienen
 # kann“). Thema -> Überschriften (## …), deren Abschnitte samt Unterabschnitten zurückkommen.
 GUIDE_TOPICS: dict[str, tuple[str, ...]] = {
@@ -3098,7 +3098,7 @@ GUIDE_TOPICS: dict[str, tuple[str, ...]] = {
 
 
 def _guide_text() -> str:
-    for path in (config.ROOT / "docs" / "CLAUDE_CODE.md", Path(__file__).resolve().parents[2] / "docs" / "CLAUDE_CODE.md"):
+    for path in (config.ROOT / "docs" / "AGENTS_MCP.md", Path(__file__).resolve().parents[2] / "docs" / "AGENTS_MCP.md"):
         if path.exists():
             return path.read_text(encoding="utf-8")
     return ""
@@ -3117,7 +3117,7 @@ def _guide_sections(text: str, headings: tuple[str, ...]) -> str:
 @_tool()
 async def guide(topic: str = "studio") -> dict[str, Any]:
     """The detailed guide for agents, with the rules and measurements behind every recommendation (the same text as
-    docs/CLAUDE_CODE.md on GitHub). Start with guide("overview"): every model with its strengths, the prompt rules,
+    docs/AGENTS_MCP.md on GitHub). Start with guide("overview"): every model with its strengths, the prompt rules,
     measured times and licenses, one page. Read guide("studio") and guide("video") before you build a Studio project from an
     idea, guide("images") before start images or other pictures, guide("settings") for the measured settings at a
     glance, guide("best") for the best settings by task (images, video, sound, Studio, hardware) in short tables,
@@ -3134,7 +3134,7 @@ async def guide(topic: str = "studio") -> dict[str, Any]:
     if key == "overview":
         return {"ok": True, "topic": key, "text": OVERVIEW}
     if key in ("music_video", "musicvideo", "music"):
-        # docs/MUSIC_VIDEO.md (seit 1.9.3): ganzer Ablauf eines Musikvideos, liegt wie CLAUDE_CODE.md im Programmordner
+        # docs/MUSIC_VIDEO.md (seit 1.9.3): ganzer Ablauf eines Musikvideos, liegt wie AGENTS_MCP.md im Programmordner
         for path in (config.ROOT / "docs" / "MUSIC_VIDEO.md", Path(__file__).resolve().parents[2] / "docs" / "MUSIC_VIDEO.md"):
             if path.exists():
                 return {"ok": True, "topic": "music_video", "text": path.read_text(encoding="utf-8")}
@@ -3154,14 +3154,14 @@ async def guide(topic: str = "studio") -> dict[str, Any]:
                 return {"ok": True, "topic": "minimax", "text": path.read_text(encoding="utf-8")}
         return {"ok": False, "error": "The MiniMax page is missing from this installation (docs/MINIMAX_QUALITY.md)."}
     if key == "best":
-        # docs/SETTINGS.md (seit 1.7.0): beste Einstellungen je Aufgabe, liegt wie CLAUDE_CODE.md im Programmordner
+        # docs/SETTINGS.md (seit 1.7.0): beste Einstellungen je Aufgabe, liegt wie AGENTS_MCP.md im Programmordner
         for path in (config.ROOT / "docs" / "SETTINGS.md", Path(__file__).resolve().parents[2] / "docs" / "SETTINGS.md"):
             if path.exists():
                 return {"ok": True, "topic": key, "text": path.read_text(encoding="utf-8")}
         return {"ok": False, "error": "The settings page is missing from this installation (docs/SETTINGS.md)."}
     text = _guide_text()
     if not text:
-        return {"ok": False, "error": "The guide is missing from this installation (docs/CLAUDE_CODE.md)."}
+        return {"ok": False, "error": "The guide is missing from this installation (docs/AGENTS_MCP.md)."}
     if key not in GUIDE_TOPICS:
         return {"ok": True, "topics": {"overview": ["Models, prompt rules, times and licenses on one page"],
                                        **{k: list(v) for k, v in GUIDE_TOPICS.items()},

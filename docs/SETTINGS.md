@@ -4,7 +4,7 @@ What worked best for each job, measured on an RTX 5060 Ti with 16 GB (Windows). 
 most of this by itself (`features.recommended`); this page says why, and what to change when the default does not fit.
 Times on your card: the green button in the app, or `estimate` over MCP. Deutsch: [de/EINSTELLUNGEN.md](de/EINSTELLUNGEN.md).
 Details and test series: [MODELS.md](MODELS.md), the Studio: [STUDIO.md](STUDIO.md), for agents:
-[CLAUDE_CODE.md](CLAUDE_CODE.md#recommended-settings-at-a-glance).
+[AGENTS_MCP.md](AGENTS_MCP.md#recommended-settings-at-a-glance).
 
 ## Images
 

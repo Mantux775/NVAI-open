@@ -778,7 +778,7 @@ app, `view_asset` shows it its own images and video frames, `studio_estimate` th
 Claude agent with nothing but this connection made the film below from a three-sentence idea: start images with FLUX 3
 (it picked the best of four), the keeper kept the same with a reference image, his line spoken with the lips following,
 one failed scene generated again, everything conformed into the edit, in 53 minutes. Details:
-[CLAUDE_CODE.md](CLAUDE_CODE.md#from-an-idea-to-a-project)
+[AGENTS_MCP.md](AGENTS_MCP.md#from-an-idea-to-a-project)
 
 **Choosing what the agent made (since 1.9.11):** when Claude has made candidates (start images, takes, voices), it does
 not pick for you. NVAI-open opens a window with every group side by side: click a picture to choose it, hover for a

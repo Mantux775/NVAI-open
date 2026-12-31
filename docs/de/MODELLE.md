@@ -1078,7 +1078,7 @@ Unter seinem Mindestspeicher lässt sich ein Modell nicht laden. Im Studio rechn
 ## Für Programme
 
 Der Server lauscht auf `http://127.0.0.1:8100`; das GPU-Backend startet mit dem ersten Auftrag (einmalig rund 30 s).
-Aus Claude Code geht es über den MCP-Server ([CLAUDE_CODE.md](../CLAUDE_CODE.md), englisch). Per REST:
+Aus Claude Code geht es über den MCP-Server ([AGENTS_MCP.md](../AGENTS_MCP.md), englisch). Per REST:
 
 | Methode und Pfad | Zweck |
 |---|---|

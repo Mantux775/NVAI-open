@@ -4,7 +4,7 @@ import { t } from '../i18n'
 export type RecommendationMode = 'image' | 'audio' | 'speech' | 'video' | '3d' | 'restore' | 'vhs' | 'lora' | 'audiolab'
 
 // Empfohlene Einstellungen je Reiter (seit 0.5.11, Nutzerwunsch): nur Gemessenes, Zahlen von einer RTX 5060 Ti.
-// Quelle und Belege: CLAUDE.md bzw. docs/CLAUDE_CODE.md ("Recommended settings at a glance") -- beide
+// Quelle und Belege: CLAUDE.md bzw. docs/AGENTS_MCP.md ("Recommended settings at a glance") -- beide
 // zusammen mit dieser Liste pflegen.
 type Tip = { head: string; text: string }
 

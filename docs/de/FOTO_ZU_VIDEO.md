@@ -129,4 +129,4 @@ and hair color: <Rolle>. Medium shot from the waist up, the face clearly visible
 `generate_video` mit dem gewählten Bild als `image_asset_id`. Damit das Gesicht bis zum Schluss bleibt,
 zusätzlich `loop=True` (ruhige Kamera) oder dasselbe Bild als `end_image_asset_id` übergeben; der Hintergrund
 steht dann still. Mehr in
-[CLAUDE_CODE.md](../CLAUDE_CODE.md#person-from-a-photo).
+[AGENTS_MCP.md](../AGENTS_MCP.md#person-from-a-photo).

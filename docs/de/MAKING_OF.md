@@ -247,7 +247,7 @@ die erste 42 Minuten, weil LTX-2.5 mit dem Detail-IC-LoRA direkt nach den Tafeln
   lassen.
 - **Musik nach ihrem Aufbau wählen** und darauf schneiden.
 
-Dasselbe kurz für andere KI-Agenten: [CLAUDE_CODE.md, Rezept](../CLAUDE_CODE.md#recipe-an-explainer-video-with-a-presenter)
+Dasselbe kurz für andere KI-Agenten: [AGENTS_MCP.md, Rezept](../AGENTS_MCP.md#recipe-an-explainer-video-with-a-presenter)
 (englisch). Wie das Studio funktioniert: [STUDIO.md](STUDIO.md).
 
 Die Skripte für Aufnahme und Schnitt sind für dieses eine Video entstanden und kein Teil von NVAI-open. Zwei

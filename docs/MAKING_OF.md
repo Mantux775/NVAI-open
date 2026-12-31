@@ -243,7 +243,7 @@ each, the first one 42 minutes because LTX-2.5 with the detail IC-LoRA was loade
 - **Check every take** at full resolution before conforming, and let a person listen to the speech.
 - **Choose music by its structure** and cut to it.
 
-The same in short, for other AI agents: [CLAUDE_CODE.md, recipe](CLAUDE_CODE.md#recipe-an-explainer-video-with-a-presenter).
+The same in short, for other AI agents: [AGENTS_MCP.md, recipe](AGENTS_MCP.md#recipe-an-explainer-video-with-a-presenter).
 How the Studio works: [STUDIO.md](STUDIO.md).
 
 The recording and editing scripts were written for this one video and are not part of NVAI-open. Two small

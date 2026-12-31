@@ -55,7 +55,7 @@ Copy-Tree "$repo\server\workers" "$app\server\workers"
 Copy-Item "$repo\server\pyproject.toml", "$repo\server\openapi.json" "$app\server\"
 # The guide for AI agents: the MCP tool guide(topic) reads it from <app>\docs (since 1.5.0)
 New-Item -ItemType Directory -Force "$app\docs" | Out-Null
-Copy-Item "$repo\docs\CLAUDE_CODE.md" "$app\docs\"
+Copy-Item "$repo\docs\AGENTS_MCP.md" "$app\docs\"
 # ... and since 1.7.0 the best settings by task, guide("best")
 Copy-Item "$repo\docs\SETTINGS.md" "$app\docs\"
 # ... since 1.9.3 the music video recipe, guide("music_video"), and the green screen page, guide("greenscreen")

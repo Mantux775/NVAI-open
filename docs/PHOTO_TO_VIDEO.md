@@ -126,4 +126,4 @@ person from the first image, with exactly the same face, eyes, nose, mouth and h
 Medium shot from the waist up, the face clearly visible." Then `generate_video` with the chosen image
 as `image_asset_id`. To keep the face to the end, also pass `loop=True` (still camera) or the same image as
 `end_image_asset_id`; the background then stands still. More in
-[CLAUDE_CODE.md](CLAUDE_CODE.md#person-from-a-photo).
+[AGENTS_MCP.md](AGENTS_MCP.md#person-from-a-photo).

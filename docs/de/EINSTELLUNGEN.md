@@ -4,7 +4,7 @@ Was für welche Aufgabe am besten funktioniert hat, gemessen auf einer RTX 5060 
 Das meiste wählt NVAI-open selbst vor (`features.recommended`); diese Seite sagt, warum, und was man ändert, wenn die
 Vorgabe nicht passt. Zeiten auf deiner Karte: der grüne Knopf in der App oder `estimate` über MCP. English:
 [../SETTINGS.md](../SETTINGS.md). Einzelheiten und Messreihen: [MODELLE.md](MODELLE.md), das Studio: [STUDIO.md](STUDIO.md),
-für Agenten: [CLAUDE_CODE.md](../CLAUDE_CODE.md#recommended-settings-at-a-glance).
+für Agenten: [AGENTS_MCP.md](../AGENTS_MCP.md#recommended-settings-at-a-glance).
 
 ## Bilder
 

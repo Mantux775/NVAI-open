@@ -127,7 +127,7 @@ Knopf (1). Auf unserer Karte dauert das rund zwei Minuten.
 
 Wenn du magst, arbeitet ein KI-Agent wie Claude Code in deinem Studio mit: Er schreibt Szenen, startet Aufträge und sieht sich die
 Ergebnisse an. Die Zeilen zum Kopieren findest du unter **Modelle**, **KI-Agenten (MCP)**. Wie es weitergeht, steht (auf Englisch) in
-[NVAI-open for AI agents](../../CLAUDE_CODE.md).
+[NVAI-open for AI agents](../../AGENTS_MCP.md).
 
 ## Gut zu wissen
 
