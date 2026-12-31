@@ -8,14 +8,14 @@
 
 <p align="center"><a href="#download"><b>Download</b></a> · <a href="docs/tutorials/README.md">Tutorials</a>&nbsp;<a href="docs/tutorials/README.md"><img src="docs/images/tutorials-new.svg" height="16" alt="18" title="18 tutorials"></a> · <a href="#what-you-can-do">What it does</a> · <a href="#whats-new">What's new</a> · <a href="#tips">Tips</a> · <a href="#more">Docs</a> · <a href="#videos">Videos</a> · <a href="#deutsch">Deutsch</a></p>
 
-**Version 1.15.0 is here for Windows, the Mac app follows shortly:** write one sentence about your idea, and the assistant fills in the scenes and writes out what moves in them. **ComfyUI 0.50 is a huge step:** MiniMax H3 takes **43% less time** than in ComfyUI 0.46 and makes much longer clips, **10 seconds in one piece** on a card with 16 GB. LongCat and LTX-2.5 now use Spark by themselves: LongCat takes **over 40% less time**, LTX-2.5 in 1080p **10 to 13% less** for 5 seconds. For 8 seconds in one piece it takes **6 instead of 24 minutes**, because without Spark they don't fit into 16 GB (my times on an RTX 5060 Ti, [release notes of 1.14.0](https://github.com/Mantux775/NVAI-open/releases/tag/v1.14.0)).
+**Version 1.15.0 is here, for Windows and Mac:** write one sentence about your idea, and the assistant fills in the scenes and writes out what moves in them. **ComfyUI 0.50 is a huge step:** MiniMax H3 takes **43% less time** than in ComfyUI 0.46 and makes much longer clips, **10 seconds in one piece** on a card with 16 GB. LongCat and LTX-2.5 now use Spark by themselves: LongCat takes **over 40% less time**, LTX-2.5 in 1080p **10 to 13% less** for 5 seconds. For 8 seconds in one piece it takes **6 instead of 24 minutes**, because without Spark they don't fit into 16 GB (my times on an RTX 5060 Ti, [release notes of 1.14.0](https://github.com/Mantux775/NVAI-open/releases/tag/v1.14.0)).
 
 ## Download
 
 | | |
 |---|---|
 | Windows 10/11, NVIDIA, AMD Radeon or Intel | [NVAI-open-Setup-1.15.0.exe](https://github.com/Mantux775/NVAI-open/releases/download/v1.15.0/NVAI-open-Setup-1.15.0.exe) |
-| macOS 15+ on Apple Silicon, signed and notarized | [NVAI-open-1.14.0.dmg](https://github.com/Mantux775/NVAI-open/releases/download/v1.14.0/NVAI-open-1.14.0.dmg) |
+| macOS 15+ on Apple Silicon, signed and notarized | [NVAI-open-1.15.0.dmg](https://github.com/Mantux775/NVAI-open/releases/download/v1.15.0/NVAI-open-1.15.0.dmg) |
 
 ### New here? The [tutorials](docs/tutorials/README.md) show you every step, with short videos and many pictures.
 
@@ -175,7 +175,7 @@ Your own computer does the work, and that stays the default. But sometimes a pro
 
 ## What's new
 
-December 2026: NVAI-open 1.15.0 for Windows, the Mac app follows shortly ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.15.0))
+December 2026: NVAI-open 1.15.0 for Windows and Mac ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.15.0))
 
 - **MAGI-2 has arrived** (1.15.0): a model with 482 billion parameters makes Full HD clips with sound on a card with 16 GB. 5 seconds take about 15 minutes on my RTX 5060 Ti. Non-commercial use only, videos included. [MAGI-2](docs/MODELS.md#magi-2-since-1150)
 - **A new model search** (1.15.0): it reads how a model is built and tells you whether it runs here. Models that are already on your PC can join in as well. [How it works](docs/MODELS.md#more-models-the-search-and-your-own-files)
@@ -646,7 +646,7 @@ Es rechnet dein eigener Computer, und dabei bleibt es auch. Manchmal wird ein Pr
 
 ### Was gibt's Neues?
 
-Dezember 2026: NVAI-open 1.15.0 für Windows, die Mac-App folgt in Kürze ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.15.0)). **ComfyUI 0.50 ist ein Riesenschritt:** MiniMax H3 braucht **43 % weniger Zeit** als mit ComfyUI 0.46 und macht viel längere Clips, **10 Sekunden am Stück** auf einer Karte mit 16 GB. LongCat und LTX-2.5 rechnen jetzt von selbst mit Spark: LongCat braucht **über 40 % weniger Zeit**, LTX-2.5 in 1080p **10 bis 13 % weniger** für 5 Sekunden. Für 8 Sekunden am Stück sind es **6 statt 24 Minuten**, weil sie ohne Spark nicht in 16 GB passen (meine Zeiten auf einer RTX 5060 Ti).
+Dezember 2026: NVAI-open 1.15.0 für Windows und Mac ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.15.0)). **ComfyUI 0.50 ist ein Riesenschritt:** MiniMax H3 braucht **43 % weniger Zeit** als mit ComfyUI 0.46 und macht viel längere Clips, **10 Sekunden am Stück** auf einer Karte mit 16 GB. LongCat und LTX-2.5 rechnen jetzt von selbst mit Spark: LongCat braucht **über 40 % weniger Zeit**, LTX-2.5 in 1080p **10 bis 13 % weniger** für 5 Sekunden. Für 8 Sekunden am Stück sind es **6 statt 24 Minuten**, weil sie ohne Spark nicht in 16 GB passen (meine Zeiten auf einer RTX 5060 Ti).
 
 - **MAGI-2 ist da** (1.15.0): Ein Modell mit 482 Mrd. Parametern macht Full-HD-Clips mit Ton auf einer Karte mit 16 GB. 5 Sekunden dauern auf meiner RTX 5060 Ti rund 15 Minuten. Nicht kommerziell, auch die Videos. [MAGI-2](docs/de/MODELLE.md#magi-2-seit-1150)
 - **Eine neue Modellsuche** (1.15.0): Sie liest, wie ein Modell aufgebaut ist, und sagt dir, ob es hier läuft. Modelle, die schon auf deinem PC liegen, können auch mitmachen. [So geht’s](docs/de/MODELLE.md#weitere-modelle-die-suche-und-eigene-dateien)
