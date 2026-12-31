@@ -25,13 +25,14 @@ Measured with a man walking toward the camera, face about 105 px at 1344 × 768:
 ## What helps
 
 1. **Closer framing.** From the waist up or closer, the face gets 250 px and more; then the model has enough units
-   for the eyes. This is the most reliable fix when the shot allows it.
-2. **Draft, then final.** Check a take quickly as a draft and render the best one again at the final size with the
-   same seed. In NVAI-open: under a finished video "⇧ Render final" (Generate), or "⇧ Final" at the scene (Studio).
-   MiniMax H3: draft 1344 × 768, final 1920 × 1056 as "Best picture" (two passes; 5.2 s in about 6½ minutes on a 16 GB
-   card, up to 7.3 s in one piece). LTX-2.5: draft 1280 × 704 in the standard
-   way (5 s in about 75 s), final 1920 × 1088 with best quality (DFR, 5 s in about 5½ minutes). The final take is
-   similar to the draft, not identical: the noise changes with the size.
+   for the eyes. This is the most reliable fix when the shot allows it. NVAI-open measures the distance between the eyes
+   in every new image and warns below 40 px: such a face fell apart in the video as soon as the head moved, from about
+   70 px it held even while singing. Make such an image again closer, recomputing it does not help.
+2. **Draft, then final.** "Draft first" computes only the first stage of a clip, so you soon see motion, camera and sound.
+   "⇧ Final" (under the video in Generate, at the scene in the Studio) then finishes exactly this clip. Judge the eyes
+   only there, faces and fine detail become sharp in the final. On an RTX 5060 Ti with 16 GB: LTX-2.5 at 1920 × 1088 with
+   best quality (DFR), 5 s, draft in about 85 s, final in under 4 minutes; MiniMax H3 "Best picture" at 1920 × 1056, 5.2 s,
+   draft in 4:30, final in 3:15 minutes.
 3. **Recompute the face.** Under a finished image or video "☺ Recompute face" (Generate), or under the takes of a
    scene (Studio, field "original photo of the person"). One frame of the clip is redrawn with FLUX 3 and the original
    photo; the facial features of the clip are blurred first, so the face comes from the photo and does not drift with
@@ -49,6 +50,7 @@ Measured with a man walking toward the camera, face about 105 px at 1344 × 768:
    rather frame closer, use "⇧ Final" or the next way.
 
    ![A woman at 2.5 s: on the left eyes without pupils, on the right recomputed from a sharp portrait of her](images/face-photo-eyes.jpg)
+   ![Before and after: a small face from a 1280 × 704 video by LTX-2.5, recomputed from the photo (invented person)](images/face-recompute.jpg)
 4. **Recompute the face with sound** (since 1.8.7). Under a finished video "☺ Recompute face with sound" (Generate), or
    in the scene section "Recompute face" the way "With sound" (Studio). No photo is needed: LTX-2.5 redraws the mouth in
    an enlarged, steady crop of the face, and the clip's own sound keeps the lips on the words. So it also works for clips

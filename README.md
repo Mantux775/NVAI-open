@@ -6,7 +6,7 @@
 
 <p align="center">I vibe-coded it for my own projects, now it's yours too: free and open source (MIT), for NVIDIA, AMD Radeon, Intel Arc and Mac.</p>
 
-<p align="center"><a href="#download"><b>Download</b></a> · <a href="docs/tutorials/README.md">Tutorials</a>&nbsp;<a href="docs/tutorials/README.md"><img src="docs/images/tutorials-new.svg" height="16" alt="18" title="18 tutorials"></a> · <a href="#what-you-can-do">What it does</a> · <a href="#whats-new">What's new</a> · <a href="#more">Docs</a> · <a href="#videos">Videos</a> · <a href="#deutsch">Deutsch</a></p>
+<p align="center"><a href="#download"><b>Download</b></a> · <a href="docs/tutorials/README.md">Tutorials</a>&nbsp;<a href="docs/tutorials/README.md"><img src="docs/images/tutorials-new.svg" height="16" alt="18" title="18 tutorials"></a> · <a href="#what-you-can-do">What it does</a> · <a href="#whats-new">What's new</a> · <a href="#tips">Tips</a> · <a href="#more">Docs</a> · <a href="#videos">Videos</a> · <a href="#deutsch">Deutsch</a></p>
 
 **Version 1.14.0 is here, for Windows and Mac:** write one sentence about your idea, and the assistant fills in the scenes and writes out what moves in them. **ComfyUI 0.50 is a huge step:** MiniMax H3 takes **43% less time** than in ComfyUI 0.46 and makes much longer clips, **10 seconds in one piece** on a card with 16 GB. LongCat and LTX-2.5 now use Spark by themselves: LongCat takes **over 40% less time**, LTX-2.5 in 1080p **10 to 13% less** for 5 seconds. For 8 seconds in one piece it takes **6 instead of 24 minutes**, because without Spark they don't fit into 16 GB (my times on an RTX 5060 Ti, [release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.14.0)).
 
@@ -219,32 +219,129 @@ Now I'm sharing it. Everything runs on your own graphics card, and nothing leave
 
 It is tested on my own hardware: Windows with an RTX 5060 Ti (16 GB) and 64 GB of DDR4-3600 RAM, and a Mac mini M1 (8 GB). AMD testing is coming along: reports from Radeon RX 580, RX 5700 XT and RX 9060 XT owners led to fixes, and [which models run on which card](docs/CARDS.md) shows what I measured for Radeon and Intel cards. Feedback is very welcome as an [issue](https://github.com/Mantux775/NVAI-open/issues), easiest with "Report a problem" in the app, which attaches an anonymized report. I have a full-time job, so answers can take a while. All apps are in English and German, the Windows interface also in Chinese, French and Turkish.
 
-### Eyes in small faces
+### Tips
 
-When a person is small in the picture (from the knees up or a whole figure), video models draw the eyes as blurry holes: MiniMax H3 turns 32 × 32 pixels into one unit, so in 1344 × 768 a face of about 105 px is only three units tall and an eye smaller than one. The pupils were gone from the first frame on, with every seed.
+The best settings are preselected, and every tab has a **Recommended settings** box with what we measured. What helps most beyond that:
 
-1. **Closer framing:** from the waist up the face has 250 px and more. NVAI measures the distance between the eyes in every new image and warns below 40 px: such a face fell apart in the video as soon as the head moved, from about 70 px it held even while singing; such a still is better made again closer than recomputed.
-2. **Judge eyes at the final size:** at 1920 × 1088 the pupils stayed in our test. "Draft first" shows the motion quickly, "⇧ Final" then turns the same clip into 1080p; faces only become sharp there.
-3. **Recompute the face:** "☺ Recompute face" under a result (Generate) or under the takes of a scene (Studio) redraws the face from the original photo with FLUX 3 and lays it onto the moving head in every frame, about 75 s for 3 s of video. For clips without speech: mouth and eyelids no longer move afterwards. With speech, "☺ Recompute face with sound" redraws only the mouth to the clip's own sound, against mushy teeth: about 2.5 min for 5 s.
+<details><summary><b>Getting started</b></summary>
 
-![Before and after: a small face from a 1280 × 704 video by LTX-2.5, recomputed from the photo (invented person, RTX 5060 Ti)](docs/images/face-recompute.jpg)
+- **Begin with one sentence:** the [assistant](docs/tutorials/assistant.md) in the Studio turns an idea into scenes, writes out what moves in them and suggests a voice and music. You decide and change.
+- **Follow the green button:** in Generate and in the Studio it names the next step and how long it takes on your card. The first job after a start also loads the model (about a minute); after that only the computing time counts.
+- **Models on an internal SSD:** on a USB drive or a hard disk a large model takes minutes to load. "Set up …" in the menu of the memory display at the top measures the drive of your models and suggests a faster one.
+- **FLUX 3 and LTX-2.5:** accept the license on Hugging Face and store a read token under "Models" ([step by step](docs/HUGGINGFACE.md)).
+- **Keep the card free:** close games and browser tabs that show or play many videos before a long run. The same 1080p clip took 164 s with the card free and 328 s while the browser held 3 to 5 GB. NVAI-open asks before long video runs when another program computes on the card.
+- **Let an agent do the clicking:** Claude Code, ChatGPT (Codex) or the Gemini CLI; [one line connects them](docs/AGENTS_MCP.md#setup).
 
-Upscaling or another seed does not help. More, with a step-by-step guide for a video in which one person changes roles: [docs/EYE_CORRECTION.md](docs/EYE_CORRECTION.md)
+</details>
 
-### Claude Code and other AI agents: your assets on request
+<details><summary><b>Images</b></summary>
+
+- **Which model:** Qwen-Image-2512 for final pictures and lettering, FLUX 3 for editing and for the same character in several pictures, Krea 2 for a photographic look, MOSS-Image for posters and signs, Jeveration for eight quick drafts.
+- **Format before prompt:** the best size is preselected; portrait for a standing figure, landscape for a vehicle, square for objects. The format decides more than the prompt.
+- **Whole English sentences:** style first, then the subject with material, color and condition, then light and background. Name the time of day, or it turns into dusk. "Expand prompt" makes a full description from a few words.
+- **Arrange, don't count:** "the front truck …, behind it a line of separate trucks, each with its own cab". Without "separate", equal objects melt into one.
+- **Lettering** goes into quotation marks with position and kind ("black stencilled letters on the front read …").
+- **Make 4 images** and judge them at full size, not as thumbnails: eyes, hands, lettering.
+- **A given pose or shape:** "Structure from a template" follows a sketch, a photo or a depth map (Qwen-Image-2512). Leave "How strict" at the preselection.
+- **Fill with a mask:** describe only what belongs in the masked area. A prompt for the whole picture came back as the whole scene in miniature.
+- **Jeveration:** eight drafts in about 2.5 seconds, then "⇧ Finish" on the best one. Lettering only comes with the finish; layout and light stay.
+- **FLUX 3:** name the style first, or it becomes a photo. Switch off "Expand the prompt" when construction or counts must be exact (it added a second fishing line in 4 of 6 images).
+- **Krea 2 and Z-Image Turbo:** name the framing ("medium shot from the waist up, his whole head inside the frame"), or the head may be cut off; Z-Image also needs "with space above it".
+
+</details>
+
+<details><summary><b>Video: quality, time and length</b></summary>
+
+- **The way first:** text only, start image, start and end, loop, layout video or extend; only what fits the way is offered.
+- **Draft first:** the draft shows motion, camera and sound of a 1080p clip after about 85 s, and "⇧ Final" finishes exactly this clip. In the Studio the project setting "Draft" does it for all scenes.
+- **1080p directly, not upscaled:** LTX-2.5 with best quality (DFR) takes about 3.5 minutes for 5 s and a good 6 minutes for 8 s (RTX 5060 Ti). "⤡ Upscale" is still there but not recommended: with fast motion it rounded edges and invented content.
+- **Length:** a 16 GB card holds about 8.5 s of 1080p at the best quality in one go, about 7 s for a Studio scene with a start image, because its lead-in comes on top. Make longer scenes from several clips.
+- **Bodies in fast motion** (dance, sport, acrobatics): Wan 2.2 A14B, 720p, 5 s in about 5 minutes. In a gymnastics test the body stayed anatomically right in every frame, where LTX-2.5 smeared it. Name the number of people ("exactly one dancer").
+- **MiniMax H3 for calm close-ups:** a sharp start image with a large face, "Best picture" and 5 to 10 s in one piece (5 s in about 6.5 minutes, 10 s in about 14 on an RTX 5060 Ti). The prompt decides most: first the start image as it is, then the action with its pace, the camera last ([how to write it](docs/MINIMAX_QUALITY.md#writing-the-prompt)). For lively shots take LTX-2.5. In the EU, the UK, South Korea and the USA only with a license of your own from MiniMax, private use and the results included.
+- **On a Radeon:** LTX-2.5 starts at 1280 × 704; 1080p has not run safely there yet, and Generate warns when you pick it.
+- **Change a finished clip:** "⇄ Swap in the video" gives somebody other clothes or replaces a thing; room, camera and motion stay ([tutorial](docs/tutorials/swap.md)).
+- **Melted print on a product:** "🏷 Restore print" puts the real print from a sharp picture of the same product side back onto the video. For a photo, drag a rectangle over the label. It runs on the processor.
+- **Green screen:** for the likeness, key the whole video: the real performance with its own sound, nothing generated on the person ([Green screen](docs/GREENSCREEN.md)).
+- **Your own photos as an animated film:** choose a style for the project, make a character card from one sharp photo per person, then start images and clips ([step by step](docs/ANIMATED_FILM.md)).
+- **Camera and motion from a blocking:** a grey animation from Blender as the layout video ([example](docs/BLOCKING.md)).
+
+</details>
+
+<details><summary><b>Video: prompt and motion</b></summary>
+
+- **A short prompt:** 4 to 8 sentences in the present tense: shot, place and light, action, people, camera, sound. Name loud sounds explicitly; sounds described as soft come out quiet.
+- **Only what the prompt names moves:** water, smoke, rain, lights in puddles, a slow camera move. A night street with a locked-off camera and nothing named stood still.
+- **Write the action as already going** ("is singing", not "starts to"): after the start image LTX-2.5 stands still for up to 1.2 s. The Studio generates 1.4 s more and starts the clip after that.
+- **Show everything whole in the start image:** what is cut off there, the model invents as soon as it comes into view.
+- **Rain from the first frame:** put rain or snow into the start image first (FLUX 3 edit), then animate without a loop.
+- **How freely the picture moves:** "Start image compression" in the advanced settings is preselected at 33; on three vehicle shots the picture moved 1.3 to 2.7 times as much as with 18. 0 stays closest to the start image.
+- **Stillness in one positive sentence** ("sits perfectly still like a statue"): with a short prompt the figure moved 38 to 49 % less. Don't mention what should not happen, not even negated.
+- **Calm voices:** "shouts" turns into a grimace, "says firmly in a rough, deep voice" stays calm.
+- **Two clips without a seam:** "Chain to" in the Studio or "Extend"; the second clip takes over the last second of the first.
+- **Same person, a new outfit in each clip:** take the frame where you cut a clip, change only the outfit with FLUX 3 and use it as the start image of the next clip. A short crossfade then looks like a morph ([step by step](docs/EYE_CORRECTION.md#guide-one-person-in-five-roles)).
+
+</details>
+
+<details><summary><b>Faces and eyes</b></summary>
+
+- **Faces need pixels:** show people from the knees up or closer. With a whole figure in 1080p the head is only about 100 px, and the eyes come out uneven. NVAI-open measures the distance between the eyes in every new image and warns when it is too small ([why, and what helps](docs/EYE_CORRECTION.md)).
+- **The start image decides:** make it with FLUX 3 from a sharp frontal photo and check eyes, teeth and hands at full size. What is broken there stays broken in the clip.
+- **A camera that must not move:** "Loop" (still camera) or "Start and end"; the price: water and smoke stand still too.
+- **Somebody speaks:** only with the face in the shot, about 2 words per second. Pick from a few variants by ear.
+- **Clear eyes while singing:** keep shaking and bouncing out of the prompt, fix the camera to the vehicle and name the gaze ("His eyes stay wide open and he looks straight into the camera."). This kept the eyes open and sharp in 7 of 7 close-ups.
+- **Repair a clip:** "☺ Recompute face" redraws the face from the photo, for clips without speech; "☺ Recompute face with sound" redraws only the mouth, against mushy teeth.
+- **Double eyes in a crossfade:** right-click the incoming clip in the Studio → "Align heads in the crossfade".
+- **Backlight:** put a light in haze low behind the legs; at head height it glows through hair and helmet.
+
+</details>
+
+<details><summary><b>Studio and sound</b></summary>
+
+- **Cut it yourself:** "Conform" only puts the chosen takes into the edit; trim and arrange them, then export. For clean cross dissolves every outgoing clip needs half a second of its own material.
+- **Subtitles from your own recording:** select the clip, "Subtitles from the sound", choose the language or let Whisper detect it. Correct mishearings on the text track, the corrections stay.
+- **Music video to your own song:** the assistant's way "A music video for your song", or the song on A1 and "♪ To the song" per scene: "Lip sync" only where someone sings with the mouth visible, "Backing only" for band and action ([step by step](docs/MUSIC_VIDEO.md)).
+- **Sound effects:** describe the sound, not the scene ("heavy metal sword clash, single impact, bright metallic ring"), and what touches what ("knuckles on wood"); 3 to 8 seconds are enough. Make several and listen.
+- **Music:** one sentence with genre, instruments, drums and mood, then "BPM: 100."; there are no vocals.
+- **Narrator voice:** describe gender, age, pitch, pace and mood in one sentence. The same description sounds different with every seed, so pick the best take and use it as the recording for all further lines.
+- **Your own voice:** "record it yourself" and read the suggested text aloud to the end (about ten seconds), in the language of your lines if you can. It stays under "My voices" for every project ([tutorial](docs/tutorials/your-voice.md)).
+- **A real person's voice, with their consent:** "from a recording" plus the language. Chatterbox finds the best 10 seconds itself, renders three takes and puts the best first. For a video, speak the line first and give it to LTX-2.5 as its sound: LTX invents a new voice otherwise.
+- **Singing in your voice:** a song with one lead voice; try 30 seconds first. Too quiet or too much echo: change the mix and press "Sing it" again, that takes seconds.
+- **Someone speaks your recording:** for the most exact lips choose LongCat under "Video" (NVIDIA with 16 GB, 4 s in about 6.5 minutes), with a picture from the waist up and clear speech without music; describe posture and gaze in the prompt, not the line. "Photo that speaks" is much quicker and moves only the face.
+
+</details>
+
+<details><summary><b>More</b></summary>
+
+- **Your own LoRA:** the assistant under "Create/Edit LoRA" leads through it; 24 images of the character in different poses and settings, every one checked at full size. 20 epochs take about 2 h 10 min on an RTX 5060 Ti. No images from FLUX 3, its license forbids training other models with them. [How it works](docs/LORAS.md#training-your-own-lora)
+- **3D:** one object on a plain background, without floor or shadow; both would end up in the mesh.
+- **Old photos:** leave it on "Automatic", put known colors into the hints ("his suit is dark brown") and compare both variants at full size.
+- **A face in a new scene on the Mac:** put the photo under "Reference images", not "Start image", say who it is (woman or man, age, hair) and describe the new scene.
+
+</details>
+
+With all measurements: [best settings by task](docs/SETTINGS.md), and written for AI agents [docs/AGENTS_MCP.md](docs/AGENTS_MCP.md#recommended-settings-at-a-glance).
+
+<a name="claude-code-and-other-ai-agents-your-assets-on-request"></a>
+
+### Claude Code, ChatGPT Codex and other AI agents: your assets on request
 
 [Tutorial with video](docs/tutorials/agent.md): an agent builds a small film from one sentence.
 
-NVAI-open comes with an MCP server at `http://127.0.0.1:8100/mcp`. While NVAI-open is running, register it once in Claude Code:
+NVAI-open comes with an MCP server at `http://127.0.0.1:8100/mcp`. While NVAI-open is running, register it once. In Claude Code:
 
 ```
 claude mcp add --scope user --transport http nvai http://127.0.0.1:8100/mcp
 ```
 
-In Codex or the Gemini CLI:
+In ChatGPT Codex (the command line, the extension for VS Code and the ChatGPT desktop app share this entry):
 
 ```
 codex mcp add nvai --url http://127.0.0.1:8100/mcp
+```
+
+In the Gemini CLI:
+
+```
 gemini mcp add --scope user --transport http nvai http://127.0.0.1:8100/mcp
 ```
 
@@ -254,9 +351,9 @@ WorkBuddy, Cursor and other agents that take an address get the same one in thei
 {"mcpServers": {"nvai": {"type": "http", "url": "http://127.0.0.1:8100/mcp"}}}
 ```
 
-Then just ask your agent: "Make a weathered wooden barrel as a 3D model and put it into Assets/Generated/Meshes". Claude, for example, picks a model, asks before a download, generates, and copies the result into your project. "Models → AI agents (MCP)" in the app shows your address with entries to copy. Setup and all tools: [docs/AGENTS_MCP.md](docs/AGENTS_MCP.md)
+Then just ask your agent: "Make a weathered wooden barrel as a 3D model and put it into Assets/Generated/Meshes". It picks a model, asks before a download, generates, and copies the result into your project. "Models → AI agents (MCP)" in the app shows your address with entries to copy. Setup and all tools: [docs/AGENTS_MCP.md](docs/AGENTS_MCP.md)
 
-Good to know: NVAI-open computes everything on your PC, but Claude Code itself runs at Anthropic. Your messages and the pictures it looks at go there. If you want that part to stay at home as well, an AI on your own computer is possible too: [Strata](https://github.com/Niko1221/Strata), for example, runs Qwen 4 locally and connects it to Claude Code, OpenCode and other agents. It then shares the graphics card with NVAI-open.
+Good to know: NVAI-open computes everything on your PC, but the agent itself runs at its maker: Claude Code at Anthropic, Codex at OpenAI, the Gemini CLI at Google. Your messages and the pictures it looks at go there. If you want that part to stay at home as well, an AI on your own computer is possible too: [Strata](https://github.com/Niko1221/Strata), for example, runs Qwen 4 locally and connects it to Claude Code, OpenCode and other agents. It then shares the graphics card with NVAI-open.
 
 ### Graphics cards and uncensored models
 
@@ -577,32 +674,129 @@ Dezember 2026: NVAI-open 1.14.0 für Windows und Mac ([Release-Notizen](https://
 
 </details>
 
-### Augen bei kleinen Gesichtern
+### Tipps
 
-Ist eine Person klein im Bild (ab den Knien oder ganz), malen Videomodelle die Augen als verschwommene Löcher: MiniMax H3 fasst je 32 × 32 Pixel zu einer Einheit zusammen, in 1344 × 768 ist ein Gesicht von rund 105 px nur drei Einheiten hoch und ein Auge kleiner als eine. Die Pupillen fehlten schon ab dem ersten Bild, mit jedem Seed.
+Die besten Einstellungen sind vorgewählt, und in jedem Reiter steht unter **Empfohlene Einstellungen**, was wir gemessen haben. Was darüber hinaus am meisten hilft:
 
-1. **Näher heran:** ab der Hüfte hat das Gesicht 250 px und mehr. NVAI misst in jedem neuen Bild den Augenabstand und warnt unter 40 px: So ein Gesicht zerfiel im Video, sobald sich der Kopf bewegte, ab etwa 70 px hielt es auch beim Singen; ein solches Standbild besser näher neu erzeugen als nachrechnen.
-2. **Augen erst im Finalformat beurteilen:** In 1920 × 1088 blieben die Pupillen im Test. „Entwurf zuerst“ zeigt schnell die Bewegung, „⇧ Final“ macht denselben Clip danach in 1080p; Gesichter werden erst dort scharf.
-3. **Gesicht nachrechnen:** „☺ Gesicht nachrechnen“ unter einem Ergebnis (Generieren) oder unter den Takes einer Szene (Studio) malt das Gesicht mit FLUX 3 aus dem Originalfoto neu und legt es in jedem Bild auf den laufenden Kopf, rund 75 s für 3 s Video. Für Clips ohne Sprechen: Mund und Lider bewegen sich danach nicht. Mit Sprechen zeichnet „☺ Gesicht mit Ton nachrechnen“ nur den Mund nach dem eigenen Ton des Clips neu, gegen breiige Zähne: rund 2,5 min für 5 s.
+<details><summary><b>Loslegen</b></summary>
 
-![Vorher und nachher: ein kleines Gesicht aus einem Video von LTX-2.5 in 1280 × 704, aus dem Foto nachgerechnet (erfundene Person, RTX 5060 Ti)](docs/images/face-recompute-de.jpg)
+- **Mit einem Satz anfangen:** Der [Assistent](docs/de/tutorials/assistent.md) im Studio macht aus einer Idee Szenen, schreibt aus, was sich darin bewegt, und schlägt Stimme und Musik vor. Du entscheidest und änderst.
+- **Dem grünen Knopf folgen:** Unter Generieren und im Studio nennt er den nächsten Schritt und wie lange er auf deiner Karte dauert. Der erste Auftrag nach dem Start lädt zusätzlich das Modell (rund eine Minute), danach zählt nur die Rechenzeit.
+- **Modelle auf eine interne SSD:** Auf einem USB-Laufwerk oder einer Festplatte dauert das Laden eines großen Modells Minuten. „Einrichten …“ im Klappmenü der Speicher-Anzeige oben misst das Laufwerk deiner Modelle und schlägt ein schnelleres vor.
+- **FLUX 3 und LTX-2.5:** die Lizenz auf Hugging Face annehmen und unter „Modelle“ einen Token mit Leserecht eintragen ([Schritt für Schritt](docs/de/HUGGINGFACE.md)).
+- **Die Karte frei halten:** vor einem langen Lauf Spiele schließen und Browser-Tabs, die viele Videos zeigen oder abspielen. Derselbe 1080p-Clip brauchte bei freier Karte 164 s, 328 s, solange der Browser 3 bis 5 GB hielt. NVAI-open fragt vor langen Video-Läufen nach, wenn ein anderes Programm auf der Karte rechnet.
+- **Einen Agenten klicken lassen:** Claude Code, ChatGPT (Codex) oder die Gemini CLI; [eine Zeile verbindet sie](docs/AGENTS_MCP.md#setup) (englisch).
 
-Hochskalieren oder ein anderer Seed helfen nicht. Mehr, mit einem Leitfaden Schritt für Schritt für ein Video, in dem eine Person die Rollen wechselt: [docs/de/AUGENKORREKTUR.md](docs/de/AUGENKORREKTUR.md)
+</details>
 
-### Claude Code und andere KI-Agenten: Assets auf Zuruf
+<details><summary><b>Bilder</b></summary>
+
+- **Welches Modell:** Qwen-Image-2512 für fertige Bilder und Schrift, FLUX 3 zum Bearbeiten und für dieselbe Figur in mehreren Bildern, Krea 2 für einen fotografischen Look, MOSS-Image für Plakate und Schilder, Jeveration für acht schnelle Entwürfe.
+- **Format vor Prompt:** Das beste Format ist vorgewählt; Hochformat für eine stehende Figur, Querformat für ein Fahrzeug, quadratisch für Gegenstände. Das Format entscheidet mehr als der Prompt.
+- **Ganze englische Sätze:** zuerst der Stil, dann das Motiv mit Material, Farbe und Zustand, dann Licht und Hintergrund. Die Tageszeit nennen, sonst wird es Dämmerung. „Prompt ausbauen“ macht aus ein paar Worten eine volle Beschreibung.
+- **Ordnen statt zählen:** „the front truck …, behind it a line of separate trucks, each with its own cab“. Ohne „separate“ verschmelzen gleiche Dinge zu einem.
+- **Schrift** in Anführungszeichen, mit Ort und Art („black stencilled letters on the front read …“).
+- **4 Bilder machen** und in voller Größe beurteilen, nicht als Vorschaubild: Augen, Hände, Schrift.
+- **Eine bestimmte Haltung oder Form:** „Aufbau nach Vorlage“ folgt einer Skizze, einem Foto oder einer Tiefenkarte (Qwen-Image-2512). „Wie streng“ auf der Vorwahl lassen.
+- **Mit einer Maske füllen:** nur beschreiben, was in die Maske gehört. Ein Prompt fürs ganze Bild kam als verkleinerte ganze Szene zurück.
+- **Jeveration:** acht Entwürfe in rund 2,5 Sekunden, dann „⇧ Fertigstellen“ beim besten. Schrift kommt erst beim Fertigstellen; Anordnung und Licht bleiben.
+- **FLUX 3:** zuerst den Stil nennen, sonst wird es ein Foto. „Prompt ausbauen lassen“ abschalten, wenn Bauweise oder Anzahl genau stimmen müssen (sonst kam in 4 von 6 Bildern eine zweite Angelschnur dazu).
+- **Krea 2 und Z-Image Turbo:** den Bildausschnitt nennen („medium shot from the waist up, his whole head inside the frame“), sonst fehlt womöglich der Kopf; Z-Image braucht dazu „with space above it“.
+
+</details>
+
+<details><summary><b>Video: Qualität, Zeit und Länge</b></summary>
+
+- **Zuerst der Weg:** nur Text, Startbild, Start und Ende, Schleife, Layout-Video oder Verlängern; angeboten wird nur, was zum Weg passt.
+- **Entwurf zuerst:** Der Entwurf zeigt Bewegung, Kamera und Ton eines 1080p-Clips nach rund 85 s, und „⇧ Final“ rechnet genau diesen Clip fertig. Im Studio macht das die Projekteinstellung „Entwurf“ für alle Szenen.
+- **1080p direkt, nicht hochskaliert:** LTX-2.5 braucht in höchster Qualität (DFR) rund 3,5 Minuten für 5 s und gut 6 Minuten für 8 s (RTX 5060 Ti). „⤡ Hochskalieren“ gibt es weiter, empfohlen ist es nicht: Bei schneller Bewegung rundete es Kanten und erfand Inhalte.
+- **Länge:** Eine Karte mit 16 GB trägt in 1080p mit höchster Qualität rund 8,5 s am Stück, bei einer Studio-Szene mit Startbild rund 7 s, weil der Vorlauf dazukommt. Längere Szenen aus mehreren Clips bauen.
+- **Körper in schneller Bewegung** (Tanz, Sport, Akrobatik): Wan 2.2 A14B in 720p, 5 s in rund 5 Minuten. Beim Turnen blieb der Körper in jedem Bild anatomisch richtig, wo LTX-2.5 ihn verschmierte. Die Zahl der Personen nennen („exactly one dancer“).
+- **MiniMax H3 für ruhige Nahaufnahmen:** ein scharfes Startbild mit großem Gesicht, „Bestes Bild“ und 5 bis 10 s am Stück (5 s in rund 6,5 Minuten, 10 s in rund 14 auf einer RTX 5060 Ti). Der Prompt entscheidet am meisten: erst das Startbild, wie es ist, dann die Handlung mit Tempo, zuletzt die Kamera ([so schreibst du ihn](docs/de/MINIMAX_QUALITAET.md#den-prompt-schreiben)). Für lebhafte Szenen LTX-2.5 nehmen. In der EU, in Großbritannien, Südkorea und den USA nur mit eigener Lizenz von MiniMax, auch privat und samt der Ergebnisse.
+- **Auf einer Radeon:** LTX-2.5 startet mit 1280 × 704; 1080p lief dort noch nicht sicher durch, Generieren warnt bei dieser Wahl.
+- **Einen fertigen Clip ändern:** „⇄ Im Video tauschen“ zieht jemandem etwas anderes an oder ersetzt einen Gegenstand; Raum, Kamera und Bewegung bleiben ([Tutorial](docs/de/tutorials/tauschen.md)).
+- **Zerlaufener Produktdruck:** „🏷 Druck wiederherstellen“ legt den echten Druck aus einem scharfen Bild derselben Produktseite zurück aufs Video. Bei einem Foto das Etikett als Rechteck aufziehen. Das rechnet der Prozessor.
+- **Greenscreen:** für die Ähnlichkeit das ganze Video freistellen: das echte Spiel mit seinem Ton, an der Person wird nichts erzeugt ([Greenscreen](docs/de/GREENSCREEN.md)).
+- **Eigene Fotos als Trickfilm:** im Projekt einen Stil wählen, je Person aus einem scharfen Foto eine Charakterkarte machen, dann Startbilder und Clips ([Schritt für Schritt](docs/de/TRICKFILM.md)).
+- **Kamera und Bewegung aus einem Blocking:** eine graue Animation aus Blender als Layout-Video ([Beispiel](docs/de/BLOCKING.md)).
+
+</details>
+
+<details><summary><b>Video: Prompt und Bewegung</b></summary>
+
+- **Ein kurzer Prompt:** 4 bis 8 Sätze im Präsens: Einstellung, Ort und Licht, Handlung, Personen, Kamera, Ton. Laute Geräusche ausdrücklich nennen; leise beschriebene kommen leise.
+- **Es bewegt sich nur, was der Prompt nennt:** Wasser, Rauch, Regen, Lichter in Pfützen, eine langsame Kamerafahrt. Eine Nachtstraße mit fester Kamera und ohne einen solchen Satz stand still.
+- **Die Handlung als schon laufend schreiben** („is singing“, nicht „starts to“): Nach dem Startbild steht LTX-2.5 bis 1,2 s. Das Studio erzeugt 1,4 s mehr und steigt im Schnitt danach ein.
+- **Alles ganz ins Startbild:** Was dort angeschnitten ist, erfindet das Modell, sobald es ins Bild kommt.
+- **Regen ab dem ersten Bild:** Regen oder Schnee erst ins Startbild setzen (Bearbeiten mit FLUX 3), dann ohne Schleife animieren.
+- **Wie frei sich das Bild bewegt:** „Startbild-Kompression“ unter „Feineinstellung“ ist mit 33 vorgewählt; an drei Fahrzeug-Einstellungen bewegte sich das Bild 1,3- bis 2,7-mal so stark wie mit 18. 0 hält sich am engsten an das Startbild.
+- **Stillstand in einem positiven Satz** („sits perfectly still like a statue“): Mit kurzem Prompt bewegte sich die Figur 38 bis 49 % weniger. Was nicht passieren soll, gar nicht nennen, auch nicht verneint.
+- **Ruhige Stimmen:** „shouts“ wird zur Grimasse, „says firmly in a rough, deep voice“ bleibt ruhig.
+- **Zwei Clips ohne Naht:** „Anschluss an“ im Studio oder „Verlängern“; der zweite Clip übernimmt die letzte Sekunde des ersten.
+- **Gleiche Person, neue Kleidung je Clip:** das Bild nehmen, an dem ein Clip geschnitten wird, darin mit FLUX 3 nur die Kleidung ändern und es als Startbild des nächsten Clips setzen. Eine kurze Überblendung wirkt dann wie ein Morph ([Schritt für Schritt](docs/de/AUGENKORREKTUR.md#leitfaden-eine-person-in-fünf-rollen)).
+
+</details>
+
+<details><summary><b>Gesichter und Augen</b></summary>
+
+- **Gesichter brauchen Pixel:** Personen ab den Knien oder näher zeigen. Bei einer ganzen Figur in 1080p ist der Kopf nur rund 100 px groß, und die Augen werden ungleich. NVAI-open misst in jedem neuen Bild den Augenabstand und warnt, wenn er zu klein ist ([warum, und was hilft](docs/de/AUGENKORREKTUR.md)).
+- **Das Startbild entscheidet:** mit FLUX 3 aus einem scharfen, frontalen Foto machen und Augen, Zähne und Hände in voller Größe prüfen. Was dort defekt ist, bleibt im Clip defekt.
+- **Eine Kamera, die sich nicht bewegen darf:** „Schleife“ (ruhige Kamera) oder „Start und Ende“; der Preis: Wasser und Rauch stehen dann auch still.
+- **Jemand spricht:** nur mit dem Gesicht im Bild, rund 2 Wörter je Sekunde. Aus ein paar Varianten nach Gehör wählen.
+- **Klare Augen beim Singen:** Rütteln und Hüpfen aus dem Prompt lassen, die Kamera fest ans Fahrzeug und den Blick nennen („His eyes stay wide open and he looks straight into the camera.“). So blieben die Augen in 7 von 7 Nahaufnahmen offen und scharf.
+- **Einen Clip reparieren:** „☺ Gesicht nachrechnen“ zeichnet das Gesicht aus dem Foto neu, für Clips ohne Sprechen; „☺ Gesicht mit Ton nachrechnen“ zeichnet nur den Mund neu, gegen breiige Zähne.
+- **Doppelte Augen in der Überblendung:** im Studio Rechtsklick auf den einlaufenden Clip → „Köpfe in der Überblendung angleichen“.
+- **Gegenlicht:** Licht im Dunst tief hinter die Beine setzen; auf Kopfhöhe leuchtet es durch Haar und Helm.
+
+</details>
+
+<details><summary><b>Studio und Ton</b></summary>
+
+- **Selbst schneiden:** „Übernehmen“ legt nur die gewählten Takes in den Schnitt; kürzen und anordnen, dann exportieren. Für saubere Überblendungen braucht jeder auslaufende Clip eine halbe Sekunde eigenes Material.
+- **Untertitel aus deiner eigenen Aufnahme:** den Clip wählen, „Untertitel aus dem Ton“, die Sprache wählen oder Whisper erkennen lassen. Verhörer auf der Textspur korrigieren, die Korrekturen bleiben.
+- **Musikvideo zu deinem eigenen Song:** im Assistenten der Weg „Musikvideo zu deinem Song“, oder den Song auf A1 und je Szene „♪ Zum Song“: „Lippensynchron“ nur, wo jemand mit sichtbarem Mund singt, „Nur Begleitung“ für Band und Action ([Schritt für Schritt](docs/de/MUSIKVIDEO.md)).
+- **Soundeffekte:** den Klang beschreiben, nicht die Szene („heavy metal sword clash, single impact, bright metallic ring“), und was womit zusammenstößt („knuckles on wood“); 3 bis 8 Sekunden reichen. Mehrere machen und anhören.
+- **Musik:** ein Satz mit Gattung, Instrumenten, Schlagwerk und Stimmung, dann „BPM: 100.“; Gesang gibt es nicht.
+- **Sprecherstimme:** Geschlecht, Alter, Tonlage, Tempo und Stimmung in einem Satz beschreiben. Dieselbe Beschreibung klingt mit jedem Seed anders, also die beste Probe wählen und sie als Aufnahme für alle weiteren Zeilen nehmen.
+- **Deine eigene Stimme:** „selbst aufnehmen“ und den vorgeschlagenen Text bis zum Ende vorlesen (rund zehn Sekunden), wenn möglich in der Sprache deiner Sätze. Sie steht danach in jedem Projekt unter „Meine Stimmen“ ([Tutorial](docs/de/tutorials/eigene-stimme.md)).
+- **Stimme einer echten Person, mit ihrer Zustimmung:** „aus einer Aufnahme“ und die Sprache wählen. Chatterbox sucht die besten 10 Sekunden selbst, rechnet drei Takes und legt den besten nach vorn. Für ein Video den Satz zuerst sprechen und LTX-2.5 als Ton geben: Sonst erfindet LTX eine neue Stimme.
+- **Gesang mit deiner Stimme:** ein Lied mit einer führenden Stimme; erst 30 Sekunden probieren. Zu leise oder zu viel Echo: die Mischung ändern und noch einmal „Singen lassen“, das dauert Sekunden.
+- **Jemand spricht deine Aufnahme:** Für die genauesten Lippen unter „Video“ LongCat wählen (NVIDIA mit 16 GB, 4 s in rund 6,5 Minuten), mit einem Bild ab der Hüfte und klarer Sprache ohne Musik; im Prompt Haltung und Blick beschreiben, nicht den Satz. „Foto, das spricht“ ist viel schneller und bewegt nur das Gesicht.
+
+</details>
+
+<details><summary><b>Weiteres</b></summary>
+
+- **Eigene LoRA:** Der Assistent unter „LoRA erstellen/Bearbeiten“ führt hindurch; 24 Bilder der Figur in verschiedenen Haltungen und Umgebungen, jedes in voller Größe geprüft. 20 Epochen dauern auf einer RTX 5060 Ti rund 2 h 10 min. Keine Bilder aus FLUX 3, dessen Lizenz verbietet, damit andere Modelle zu trainieren. [So geht's](docs/de/LORAS.md#eigene-lora-trainieren)
+- **3D:** ein Objekt vor schlichtem Hintergrund, ohne Boden und Schatten; beides landet sonst im Mesh.
+- **Alte Fotos:** auf „Automatisch“ lassen, bekannte Farben in die Hinweise schreiben („his suit is dark brown“) und die zwei Varianten in voller Größe vergleichen.
+- **Gesicht in neuer Szene auf dem Mac:** das Foto unter „Referenzbilder“ legen, nicht als „Ausgangsbild“, sagen, wer es ist (Frau oder Mann, Alter, Haare), und die neue Szene beschreiben.
+
+</details>
+
+Mit allen Messwerten: [beste Einstellungen je Aufgabe](docs/de/EINSTELLUNGEN.md), und für KI-Agenten geschrieben [docs/AGENTS_MCP.md](docs/AGENTS_MCP.md#recommended-settings-at-a-glance) (englisch).
+
+<a name="claude-code-und-andere-ki-agenten-assets-auf-zuruf"></a>
+
+### Claude Code, ChatGPT Codex und andere KI-Agenten: Assets auf Zuruf
 
 [Tutorial mit Video](docs/de/tutorials/ki-agent.md): Ein Agent baut aus einem Satz einen kleinen Film.
 
-NVAI-open bringt einen MCP-Server unter `http://127.0.0.1:8100/mcp` mit. Während NVAI-open läuft, in Claude Code einmal eintragen:
+NVAI-open bringt einen MCP-Server unter `http://127.0.0.1:8100/mcp` mit. Während NVAI-open läuft, einmal eintragen. In Claude Code:
 
 ```
 claude mcp add --scope user --transport http nvai http://127.0.0.1:8100/mcp
 ```
 
-In Codex oder der Gemini CLI:
+In ChatGPT Codex (die Kommandozeile, die Erweiterung für VS Code und die ChatGPT-Desktop-App teilen sich diesen Eintrag):
 
 ```
 codex mcp add nvai --url http://127.0.0.1:8100/mcp
+```
+
+In der Gemini CLI:
+
+```
 gemini mcp add --scope user --transport http nvai http://127.0.0.1:8100/mcp
 ```
 
@@ -612,9 +806,9 @@ WorkBuddy, Cursor und andere Agenten, die eine Adresse nehmen, bekommen dieselbe
 {"mcpServers": {"nvai": {"type": "http", "url": "http://127.0.0.1:8100/mcp"}}}
 ```
 
-Dann einfach deinem Agenten sagen: „Mach ein verwittertes Holzfass als 3D-Modell und leg es nach Assets/Generated/Meshes“. Claude zum Beispiel wählt ein Modell, fragt vor einem Download, generiert und kopiert das Ergebnis ins Projekt. „Modelle → KI-Agenten (MCP)“ in der App zeigt deine Adresse mit Einträgen zum Kopieren. Einrichtung und alle Werkzeuge: [docs/AGENTS_MCP.md](docs/AGENTS_MCP.md) (englisch)
+Dann einfach deinem Agenten sagen: „Mach ein verwittertes Holzfass als 3D-Modell und leg es nach Assets/Generated/Meshes“. Er wählt ein Modell, fragt vor einem Download, generiert und kopiert das Ergebnis ins Projekt. „Modelle → KI-Agenten (MCP)“ in der App zeigt deine Adresse mit Einträgen zum Kopieren. Einrichtung und alle Werkzeuge: [docs/AGENTS_MCP.md](docs/AGENTS_MCP.md) (englisch)
 
-Gut zu wissen: NVAI-open rechnet alles auf deinem PC, Claude Code selbst läuft aber bei Anthropic. Deine Nachrichten und die Bilder, die es sich ansieht, gehen dorthin. Soll auch das zu Hause bleiben, geht es ebenso mit einer KI auf dem eigenen Rechner: [Strata](https://github.com/Niko1221/Strata) zum Beispiel lässt Qwen 4 lokal laufen und schließt es an Claude Code, OpenCode und andere Agenten an. Die Grafikkarte teilt es sich dann mit NVAI-open.
+Gut zu wissen: NVAI-open rechnet alles auf deinem PC, der Agent selbst läuft aber bei seinem Anbieter: Claude Code bei Anthropic, Codex bei OpenAI, die Gemini CLI bei Google. Deine Nachrichten und die Bilder, die er sich ansieht, gehen dorthin. Soll auch das zu Hause bleiben, geht es ebenso mit einer KI auf dem eigenen Rechner: [Strata](https://github.com/Niko1221/Strata) zum Beispiel lässt Qwen 4 lokal laufen und schließt es an Claude Code, OpenCode und andere Agenten an. Die Grafikkarte teilt es sich dann mit NVAI-open.
 
 ### Grafikkarten und unzensierte Modelle
 

@@ -25,14 +25,14 @@ Gemessen an einem Mann, der auf die Kamera zugeht, Gesicht rund 105 px in 1344 �
 ## Was hilft
 
 1. **Näher heran.** Ab der Hüfte oder näher hat das Gesicht 250 px und mehr; dann hat das Modell genug Einheiten für die
-   Augen. Das ist der sicherste Weg, wenn die Einstellung es zulässt.
-2. **Erst Entwurf, dann Final.** Einen Take schnell als Entwurf prüfen und den besten mit demselben Seed im
-   Finalformat noch einmal rechnen. In NVAI-open: unter einem fertigen Video „⇧ Final rechnen“ (Generieren) oder
-   „⇧ Final“ an der Szene (Studio). MiniMax H3: Entwurf 1344 × 768, Final 1920 × 1056 als „Bestes Bild“ (zwei
-   Durchgänge; 5,2 s in rund 6½ Minuten auf einer Karte mit 16 GB, bis 7,3 s am Stück).
-   LTX-2.5: Entwurf 1280 × 704 im Standardweg (5 s in rund 75 s), Final 1920 × 1088 in höchster Qualität (DFR, 5 s in
-   rund 5½ Minuten). Der finale Take ähnelt dem Entwurf, ist aber nicht bildgleich: Das Rauschen ändert sich mit der
-   Größe.
+   Augen. Das ist der sicherste Weg, wenn die Einstellung es zulässt. NVAI-open misst in jedem neuen Bild den Augenabstand
+   und warnt unter 40 px: So ein Gesicht zerfiel im Video, sobald sich der Kopf bewegte, ab etwa 70 px hielt es auch beim
+   Singen. Ein solches Bild näher neu erzeugen, Nachrechnen hilft dort nicht.
+2. **Erst Entwurf, dann Final.** „Entwurf zuerst“ rechnet nur die erste Stufe eines Clips, so siehst du bald Bewegung,
+   Kamera und Ton. „⇧ Final“ (unter dem Video in Generieren, an der Szene im Studio) rechnet dann genau diesen Clip fertig.
+   Die Augen erst dort beurteilen, Gesichter und feine Details werden erst im Final scharf. Auf einer RTX 5060 Ti mit
+   16 GB: LTX-2.5 in 1920 × 1088 mit höchster Qualität (DFR), 5 s, Entwurf in rund 85 s, Final in unter 4 Minuten;
+   MiniMax H3 „Bestes Bild“ in 1920 × 1056, 5,2 s, Entwurf in 4:30, Final in 3:15 Minuten.
 3. **Gesicht nachrechnen.** Unter einem fertigen Bild oder Video „☺ Gesicht nachrechnen“ (Generieren) oder unter den
    Takes einer Szene (Studio, Feld „Originalfoto der Person“). Ein Bild des Clips wird mit FLUX 3 und dem Originalfoto
    neu gemalt; die Gesichtszüge des Clips werden dabei vorher weichgezeichnet, damit das Gesicht aus dem Foto kommt
@@ -51,6 +51,7 @@ Gemessen an einem Mann, der auf die Kamera zugeht, Gesicht rund 105 px in 1344 �
    Sprache lieber näher heran, „⇧ Final“ oder der nächste Weg.
 
    ![Eine Frau bei 2,5 s: links Augen ohne Pupillen, rechts nachgerechnet aus einem scharfen Porträt von ihr](../images/face-photo-eyes-de.jpg)
+   ![Vorher und nachher: ein kleines Gesicht aus einem Video von LTX-2.5 in 1280 × 704, aus dem Foto nachgerechnet (erfundene Person)](../images/face-recompute-de.jpg)
 4. **Gesicht mit Ton nachrechnen** (seit 1.8.7). Unter einem fertigen Video „☺ Gesicht mit Ton nachrechnen“
    (Generieren) oder im Abschnitt „Gesicht nachrechnen“ der Szene der Weg „Mit Ton“ (Studio). Ein Foto braucht es
    nicht: LTX-2.5 zeichnet den Mund in einem vergrößerten, ruhigen Ausschnitt des Gesichts neu, und der eigene Ton des
