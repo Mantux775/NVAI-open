@@ -54,9 +54,6 @@ url = "http://127.0.0.1:8100/mcp"
 
 `/mcp` in Codex shows the server.
 
-- **Let it read the guide first:** Codex shows its model only the first lines of a server's rules, and it cuts every answer
-  of a tool at about 10,000 tokens (measured with Codex 0.180). Start with "Read `guide('overview')` of nvai", and let it
-  read one topic per call.
 - **Long clips:** Codex gives up on a tool after 5 minutes. Since 1.13.0 NVAI-open hands back the running job shortly before
   that (`pending=true` with the `job_id`); it goes on with `job_status(job_id, wait_s=600)`.
 - **ChatGPT in the browser or on the phone** can't reach a server on your computer. It takes a public HTTPS address or
