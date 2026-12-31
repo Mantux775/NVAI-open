@@ -29,6 +29,8 @@ struct StudioView: View {
     @State private var presetChosenFor: String?
     // Assistent (seit Mac 0.5.6): Frage beim Start und bei neuen Projekten, der Assistent selbst, Hinweise danach
     @State private var showAsk = false
+    /// Die Frage nach dem Assistenten kam nach „Neues Projekt“: Lehnt der Nutzer ab, zeigt das Guide Light aufs Namensfeld
+    @State private var askedForNew = false
     @State private var wizard: OpenWizard?
     @MainActor private static var askedThisSession = false
 
@@ -67,7 +69,11 @@ struct StudioView: View {
                     UserDefaults.standard.set(true, forKey: WizardAsk.neverKey)
                     model.notice = t("Den Assistenten startest du jederzeit oben über „✨ Assistent“ neben „Übernehmen“.", "You can start the assistant any time with \"✨ Assistant\" at the top, next to \"Conform\".")
                 }
-                if start { openWizard() } else { showAsk = false }
+                if start { openWizard() } else {
+                    showAsk = false
+                    if askedForNew { GuideLights.glow("project-name") }
+                }
+                askedForNew = false
             }
             .solidSheet()
         }
@@ -141,6 +147,14 @@ struct StudioView: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: show)
     }
 
+    private func newProject() {
+        Task {
+            await model.newProject()
+            askedForNew = WizardAsk.wanted
+            if askedForNew { showAsk = true } else { GuideLights.glow("project-name") }
+        }
+    }
+
     private var start: some View {
         VStack(spacing: 12) {
             Text("Studio").font(.largeTitle.weight(.semibold))
@@ -148,7 +162,7 @@ struct StudioView: View {
                    "Whole videos from scenes: compose at the top, edit below, generated on this Mac or on your remote GPU."))
                 .foregroundStyle(.secondary)
             HStack {
-                Button(t("+ Neues Projekt", "+ New project")) { Task { await model.newProject(); if WizardAsk.wanted { showAsk = true } } }
+                Button(t("+ Neues Projekt", "+ New project")) { newProject() }
                     .buttonStyle(.borderedProminent).tint(.green)
                 Button(t("Projekt importieren …", "Import project …")) { importPackage() }
             }
@@ -285,7 +299,7 @@ struct StudioView: View {
             .help(model.project?.name ?? t("Projekt wählen", "Choose a project"))
             .simultaneousGesture(TapGesture().onEnded { model.clearSelection() })
             Menu {
-                Button(t("Neues Projekt", "New project")) { Task { await model.newProject(); if WizardAsk.wanted { showAsk = true } } }
+                Button(t("Neues Projekt", "New project")) { newProject() }
                 Menu(t("Projekt exportieren", "Export project")) {
                     if let p = model.project {
                         let info = StudioPackage.info(p)

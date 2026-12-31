@@ -49,6 +49,7 @@ in the EU, the UK and South Korea; the Kandinsky 6 sound VAE: non-commercial). L
 | Quick drafts | **Jeveration** (8 drafts in ~2.5 s, NVIDIA 16 GB, then "⇧ Finish"), FLUX 3 (13–16 s), Krea 2 (~20 s) or `qwen-image-2512-lightning` (~17 s) |
 | Only a few words of prompt | first **✨ Expand prompt**, then any model |
 | Video with sound | **LTX-2.5** |
+| Video with sound for private projects, when you have time | **MAGI-2** (non-commercial only, 134 GB, about 15 minutes for 5 s) |
 | Instrumental music / sound effects | **Stable Audio 3** / **Stable Audio Open** |
 | Narrator voice, dialogue lines | **Qwen3-TTS** (described voice), **Chatterbox** (a real person's voice from a recording, Turkish and 18 more languages) |
 | 3D model from an image | **TripoSG** (shape) or **TRELLIS.2** (with textures) |
@@ -362,10 +363,39 @@ by letter and in their language, and nobody gets words you did not write.
 
 ![Qwen-Image-2512 with "a medieval blacksmith" and with the expanded prompt](images/expand-prompt.jpg)
 
+### More models: the search and your own files
+
+**"Models" → "Search models and LoRAs"** looks on Hugging Face. NVAI-open reads the header of the best file of each hit
+(a few kilobytes) and puts what runs here first, with size and license; the rest is folded away with the reason. A name,
+an `owner/repo` or the address of a Hugging Face page all work.
+
+**"Models" → "Add your own files"** links models and LoRAs that are already on this computer, for example those of
+ComfyUI: choose a folder, NVAI-open says what each file is, one click links it. The files stay where they are, nothing is
+copied, moved or deleted; "Take off the list" removes only the entry.
+
+What runs:
+
+- **A diffusion model on its own** (a fine-tune or a merge). NVAI-open compares its structure with the catalog and
+  computes it like the catalog model built the same way, with that model's text encoder, VAE and settings; missing parts
+  are downloaded with it. That covers Qwen-Image, FLUX 3, Krea 2, MOSS-Image, Z-Image, Chroma, Wan 2.1 and 2.2 and
+  LTX-2.5.
+- **Complete SDXL and SD 1.5 checkpoints** (Pony, Illustrious, Juggernaut …).
+- **LoRAs** for every model that takes them, FLUX 3, Krea 2 and MOSS-Image included.
+- **Wan 2.2 A14B** as a pair: NVAI-open finds the second file (high and low noise) by its name.
+
+What doesn't: GGUF files (those come only from the catalog), the folder layout of diffusers, split files, and structures
+the catalog has no model for.
+
+Two things to check on the model's page: **steps and CFG** (they come from the catalog model; a version with "4steps" or
+"lightning" in its name gets its own, for a "raw" or "base" version enter the values from its page) and the **license**: a
+fine-tune stays bound to the license of the model it was made from.
+
+A linked file runs on a [rented server](REMOTE_GPU.md) too; "Send to the server" on its card copies it there.
+
 ### Your own LoRAs
 
-A LoRA you trained yourself (ai-toolkit, kohya_ss, OneTrainer, musubi-tuner …) or got elsewhere: "Models" → "Add LoRA
-file". NVAI-open reads the file header first, shows which models the LoRA fits and lets you change the assignment
+A LoRA you trained yourself (ai-toolkit, kohya_ss, OneTrainer, musubi-tuner …) or got elsewhere: "Models" → "Add your
+own files". NVAI-open reads the file header first, shows which models the LoRA fits and lets you change the assignment
 later. Which models take LoRAs, the steps, the tested LoRAs and the REST calls: [LORAS.md](LORAS.md).
 
 ### Your hardware
@@ -555,6 +585,54 @@ speaker, 1 = identical:
 
 NVAI-open lets the model hear the sound 100 ms later, because its lips came that much too early; the sound in the video stays where
 it is.
+
+### MAGI-2 (since 1.15.0)
+
+[MAGI-2](https://github.com/SandAI-org/MAGI-2) by Sand.ai makes picture and sound in one pass. It has 482 billion parameters, of
+which about 27 billion compute for each piece of the picture; the rest waits on the SSD and comes onto the card when it is needed.
+That is how a model of 105 GB runs on a card with 16 GB, and why it takes its time. NVAI-open uses the
+[1.5-bit version by Alissonerdx](https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI) with the LoRA for eight steps. First comes a
+small clip (896 × 512, 12.5 frames per second), then the refiner turns it into 1920 × 1088 at 25, all in one job.
+
+- **Where:** Generate → Video, model "MAGI-2", and in any video scene of the Studio. Over MCP
+  `generate_video(model_id="magi2-qtip15-mix", …, wait=False)`.
+- **What goes in:** text alone, a start image, or a sound of yours (speech, music, noise). The sound stays as it is, and the
+  picture is made for it.
+- **Length and size:** 2 to 8 s, 1920 × 1088 or 1088 × 1920. There is no smaller size on purpose: from an even smaller first clip it
+  took about half the time, but bent thin lines such as a railing and a window frame.
+- **Prompt:** whole sentences in this order: style and place, action, camera, sound. Spoken words literally in quotation marks. If
+  nobody should talk, end with "No music or speech."
+- **Your computer:** NVIDIA from RTX 30 with 12 GB of video memory or more (that limit is the node makers'; here a clip of 5 s took
+  14 GB of my card and one of 8 s nearly all 16), 134 GB on a fast SSD, and a lot of system memory: I measured with 64 GB, the
+  makers say 32 GB work but take longer. A clip of 5 s reads about 700 GB from the SSD; reading does not wear it out.
+- **License: non-commercial only, and that includes the videos.** Advertising, games you sell or client work need a written
+  license from Sand.ai (opensource@sand.ai). Real people only with their consent, and the results must not train other AI models.
+  The author of the LoRA that brings the refiner down to one step names no license for it. The ComfyUI nodes stand under the
+  model's license too, so they are not part of NVAI-open; it loads one fixed version from GitHub the first time.
+
+Measured on an RTX 5060 Ti 16 GB with 64 GB of memory and ComfyUI 0.50:
+
+| Clip | Time |
+|---|---|
+| 5.2 s at 1920 × 1088 with a start image and a spoken line | 15:00 min |
+| 5.2 s at 1920 × 1088 with a start image, to a given sound | 14:48 min |
+| 8.1 s at 1088 × 1920 from text | 24:12 min |
+| 2 s at 1920 × 1088 from text | 6:56 min |
+
+In my test clips faces, eyes, teeth and hands stayed clean, also while somebody speaks, hair, steam and sea moved naturally, and a
+given sound came back unchanged. LTX-2.5 with the same start image and prompt was clean as well; MAGI-2 drew eyes and beard a little
+more crisply, but took 15 minutes instead of 4. With a given line the lips close about a tenth of a second ahead of the sound, as with
+LTX-2.5, which is hardly visible; when they have to fit exactly, take LongCat-Video-Avatar.
+
+<details>
+<summary>How NVAI-open makes it faster</summary>
+
+PyTorch for Windows comes without FlashAttention, so the nodes compute the attention the slow way there. NVAI-open gives them the
+dense INT8 attention of comfy-kitchen instead: one step of the 5-second clip takes 70 instead of 190 s, the refiner 166 instead of
+201 s, with the same picture (46 dB between the two). Spark, the approximation that speeds up LTX-2.5 and MiniMax H3, brought
+nothing on top (69 to 71 s per step), so MAGI-2 computes every step in full and has no switch for it.
+
+</details>
 
 ### MiniMax H3 (since 0.5.18)
 
@@ -1033,7 +1111,7 @@ than the 7B. Upscaling a video with RelayVSR needs a rented server on the Mac.
 With a [rented server](REMOTE_GPU.md#on-the-mac) the Mac also offers the models of the server's card (FLUX 3, LTX-2.5, LongCat
 and others). They carry the name of the server in every model list.
 
-Your own LoRA files (since Mac 0.5.5): "Models" → "Add LoRA file" works as on Windows, for LoRAs made for FLUX.2 Klein
+Your own LoRA files (since Mac 0.5.5): "Models" → "Add LoRA file" works much as on Windows, for LoRAs made for FLUX.2 Klein
 4B, the only Mac model that loads LoRAs. LoRAs for the 9B model and the kohya format are refused with a message,
 because they would not take effect ([LORAS.md](LORAS.md#on-the-mac)).
 
@@ -1072,6 +1150,8 @@ Claude Code, use the MCP server ([AGENTS_MCP.md](AGENTS_MCP.md)). Over REST:
 |---|---|
 | `GET /api/health` | status, active models, queue |
 | `GET /api/version` | versions, contract (`api`) and supported extensions (`features`) |
+| `GET /api/models/search?q=krea 2`, `GET /api/models/inspect?repo=…&file=…` | more models on Hugging Face, and whether one of their files runs here |
+| `POST /api/models/own/look`, `POST /api/models/own/add` with `{"path": "…"}` | look at a file or folder on this computer and link a file (only from this computer) |
 | `GET /api/models?kind=image` | models with `features`, `recommended` and `gpu_note` |
 | `POST /api/generate/image` (`/video`, `/audio`, `/speech`) | create a job; the answer has its `id` |
 | `GET /api/jobs/{id}` | `status` (`queued`, `running`, `done`, `error`, `cancelled`), `progress` 0–1, `stage` |

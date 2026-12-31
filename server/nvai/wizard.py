@@ -58,7 +58,7 @@ ROLES = {
 SKIP = catalog.DRAFT_ONLY
 # Videomodelle, die den Ton mit dem Bild erzeugen (MiniMax H3 seit 1.9.12: Stereoton, wie studio.SOUND_FAMILIES)
 SOUND_FAMILIES = {"ltx25", "ltx23", "kandinsky6", "ltx25_gguf", "minimax_h3", "minimax_h3_fast", "minimax_h3_ref2va",
-                  "minimax_h3_tiny"}
+                  "minimax_h3_tiny", "magi2"}
 # Fassungen desselben Modells (NVFP4, INT8 …) stehen nur einmal zur Wahl
 # w4a8 seit 1.8.1: LTX-2.5 W4A8 gehört zur Gruppe von NVFP4 und INT8 (sonst schlug der Assistent auf RTX 30/40 die
 # NVFP4-Fassung vor, weil dort weder NVFP4 noch INT8 empfohlen sind)

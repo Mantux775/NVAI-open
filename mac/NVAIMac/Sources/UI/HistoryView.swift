@@ -13,6 +13,9 @@ struct HistoryView: View {
     @State private var confirmClear = false
     @State private var clearing = false
     @State private var cleared: String?
+    /// Papierkorb statt der Liste (seit 1.15.0), dazu die Zahl der gelöschten Charakterkarten für den Knopf
+    @State private var trashOpen = false
+    @State private var deletedCards = 0
     /// Vergleich über Aufträge hinweg: anderer Seed, andere Einstellung, anderes Modell; in der Reihenfolge des Vormerkens
     @State private var versus: [String] = []
     /// Größe der Vorschaubilder und Breite der Bildvorschau rechts, über Neustarts gemerkt (Nutzerwunsch 25.10.2026).
@@ -40,23 +43,13 @@ struct HistoryView: View {
         VStack(spacing: 0) {
             controls
             Divider()
-            DeletedCardsView()
-            if !versus.isEmpty { versusBar }
-            // HStack statt HSplitView: Die geteilte Ansicht verteilte die Breite selbst und überging den Regler.
-            HStack(spacing: 0) {
-                ScrollView {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: thumbSize), spacing: 8)], spacing: 8) {
-                        ForEach(items) { asset in
-                            tile(asset)
-                        }
-                    }
-                    .padding(10)
-                }
-                .frame(minWidth: 240, maxWidth: .infinity)
-                Divider()
-                detail.frame(width: previewWidth)
+            if trashOpen {
+                TrashView(filter: filter, cards: $deletedCards)
+            } else {
+                list
             }
         }
+        .task(id: state.trash.count) { deletedCards = await CardSource.deleted(.shared).count }
         .sheet(item: $preview) { asset in
             // Nie eine leere Liste: Wird das letzte Bild von außen gelöscht (Claude per REST), griff die Großansicht
             // sonst auf assets[-1] zu und die App stürzte ab
@@ -84,6 +77,26 @@ struct HistoryView: View {
             if let video = state.snapshotPlayVideo {
                 state.snapshotPlayVideo = nil
                 playing = video
+            }
+        }
+    }
+
+    private var list: some View {
+        VStack(spacing: 0) {
+            if !versus.isEmpty { versusBar }
+            // HStack statt HSplitView: Die geteilte Ansicht verteilte die Breite selbst und überging den Regler.
+            HStack(spacing: 0) {
+                ScrollView {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: thumbSize), spacing: 8)], spacing: 8) {
+                        ForEach(items) { asset in
+                            tile(asset)
+                        }
+                    }
+                    .padding(10)
+                }
+                .frame(minWidth: 240, maxWidth: .infinity)
+                Divider()
+                detail.frame(width: previewWidth)
             }
         }
     }
@@ -210,14 +223,31 @@ struct HistoryView: View {
             Text(verbatim: "\(Int(previewWidth)) px").monospacedDigit().foregroundStyle(.secondary).frame(width: 60, alignment: .leading)
             Spacer()
             Text(countText).foregroundStyle(.secondary)
-            Button(clearTitle, role: .destructive) { confirmClear = true }
-                .disabled(items.isEmpty || clearing)
-                .help(t("Löscht die Einträge samt Dateien. Was ein Studio-Projekt nutzt oder einem Projekt gehört, bleibt.",
-                        "Deletes the entries and their files. Anything a Studio project uses or owns stays."))
+            if !trashOpen {
+                Button(clearTitle, role: .destructive) { confirmClear = true }
+                    .disabled(items.isEmpty || clearing)
+                    .help(t("Löscht die Einträge samt Dateien. Was ein Studio-Projekt nutzt oder einem Projekt gehört, bleibt.",
+                            "Deletes the entries and their files. Anything a Studio project uses or owns stays."))
+            }
+            trashButton
         }
         .font(.callout)
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
+    }
+
+    private var trashButton: some View {
+        let n = state.trash.count + deletedCards, bytes = state.trash.reduce(Int64(0)) { $0 + $1.bytes }
+        return Toggle(isOn: $trashOpen) {
+            HStack(spacing: 4) {
+                Image(systemName: "trash")
+                if n > 0 { Text(verbatim: "\(n)").monospacedDigit() }
+            }
+        }
+        .toggleStyle(.button)
+        .help(t("Papierkorb: Gelöschtes bleibt einen Tag lang wiederherstellbar", "Trash: what you delete can be restored for one day")
+              + (bytes > 0 ? " · \(TrashView.size(bytes))" : ""))
+        .accessibilityLabel(n > 0 ? "\(t("Papierkorb", "Trash")) (\(n))" : t("Papierkorb", "Trash"))
     }
 
     private var countText: String {
@@ -254,8 +284,8 @@ struct HistoryView: View {
     }
 
     private var clearQuestion: String {
-        let keep = t(" Was ein Studio-Projekt nutzt oder einem Projekt gehört, bleibt. Das lässt sich nicht rückgängig machen.",
-                     " Anything a Studio project uses or owns stays. This cannot be undone.")
+        let keep = t(" Sie liegen danach noch einen Tag im Papierkorb. Was ein Studio-Projekt nutzt oder einem Projekt gehört, bleibt.",
+                     " They stay in the trash for one day. Anything a Studio project uses or owns stays.")
         if clearKind == nil {
             return t("Alle \(items.count) Einträge samt Dateien löschen, dazu hochgeladene Dateien, die kein Projekt nutzt?",
                      "Delete all \(items.count) entries including their files, and uploaded files no project uses?") + keep
@@ -273,8 +303,8 @@ struct HistoryView: View {
                 let result = try await AssetDeletion.clearHistory(kind: kind)
                 AudioPlayback.shared.stop()
                 selection = nil
-                let mb = FlowFormat.num(result.freedMB, 1)
-                cleared = t("\(result.assets) Dateien gelöscht, \(mb) MB frei.", "\(result.assets) files deleted, \(mb) MB freed.")
+                let size = TrashView.size(result.bytes)
+                cleared = t("\(result.assets) Dateien liegen noch einen Tag im Papierkorb (\(size)).", "\(result.assets) files are in the trash for one day (\(size)).")
             } catch {
                 cleared = (error as? APIError)?.detail ?? error.localizedDescription
             }

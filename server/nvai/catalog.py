@@ -3900,6 +3900,9 @@ ALL_MODELS = ALL_MODELS + _PAN2_MODELS
 # LongCat-Video-Avatar 1.6 (longcat.py, seit 1.12.0): ein Startbild spricht eine Aufnahme; Knoten bei Bedarf von GitHub
 from .longcat import MODELS as _LONGCAT_MODELS  # noqa: E402
 ALL_MODELS = ALL_MODELS + _LONGCAT_MODELS
+# MAGI-2 (magi2.py, seit 1.15.0): Video mit Ton, die Experten kommen von der SSD; Knoten bei Bedarf von GitHub
+from .magi2 import MODELS as _MAGI2_MODELS  # noqa: E402
+ALL_MODELS = ALL_MODELS + _MAGI2_MODELS
 # Sprechendes Foto (talkinghead.py, seit 1.8.0): TalkingHead über audio.cpp und Vulkan, auf jeder Karte
 from .talkinghead import MODELS as _TALKINGHEAD_MODELS  # noqa: E402
 ALL_MODELS = ALL_MODELS + _TALKINGHEAD_MODELS

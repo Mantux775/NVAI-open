@@ -47,6 +47,14 @@ CREATE TABLE IF NOT EXISTS assets (
     meta        TEXT NOT NULL DEFAULT '{}',
     created_at  REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS trash (
+    id          TEXT PRIMARY KEY,
+    deleted_at  REAL NOT NULL,
+    bytes       INTEGER NOT NULL DEFAULT 0,
+    asset       TEXT NOT NULL,
+    job         TEXT,
+    files       TEXT NOT NULL DEFAULT '[]'
+);
 CREATE INDEX IF NOT EXISTS idx_jobs_created ON jobs(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_assets_created ON assets(created_at DESC);
 """
@@ -591,12 +599,21 @@ def owns_file(name: str) -> bool:
     return row is not None
 
 
-def delete_asset(asset_id: str) -> tuple[bool, int]:
-    """Loescht ein einzelnes Asset samt Datei."""
+def _remove(assets: list[Asset], trash: bool) -> int:
+    """Dateien dieser Assets loeschen oder (trash, seit 1.15.0) einen Tag lang in den Papierkorb legen. Gibt ihre Bytes
+    zurueck."""
+    if trash:
+        from . import asset_trash
+        return asset_trash.put(assets)
+    return sum(_unlink(f) for a in assets for f in _asset_files(a))
+
+
+def delete_asset(asset_id: str, trash: bool = False) -> tuple[bool, int]:
+    """Loescht ein einzelnes Asset samt Datei; mit `trash` liegt es noch einen Tag im Papierkorb."""
     asset = get_asset(asset_id)
     if asset is None:
         return False, 0
-    freed = sum(_unlink(f) for f in _asset_files(asset))
+    freed = _remove([asset], trash)
     with _lock:
         _c().execute("DELETE FROM assets WHERE id = ?", (asset_id,))
         _c().commit()
@@ -614,7 +631,7 @@ def _drop_from_job(job_id: str | None, asset_id: str) -> None:
 
 
 def delete_job(job_id: str, keep: set[str] | frozenset[str] = frozenset(),
-               keep_folders: bool = False) -> tuple[bool, int, int]:
+               keep_folders: bool = False, trash: bool = False) -> tuple[bool, int, int]:
     """Loescht einen Job mit allen zugehoerigen Assets und Dateien.
     Gibt (gefunden, Anzahl Assets, freigewordene Bytes) zurueck.
 
@@ -625,7 +642,7 @@ def delete_job(job_id: str, keep: set[str] | frozenset[str] = frozenset(),
         return False, 0, 0
     assets = assets_for_job(job_id)
     gone = [a for a in assets if a.id not in keep and not (keep_folders and a.folder)]
-    freed = sum(_unlink(f) for a in gone for f in _asset_files(a))
+    freed = _remove(gone, trash)
     with _lock:
         _c().executemany("DELETE FROM assets WHERE id = ?", [(a.id,) for a in gone])
         _c().execute("UPDATE assets SET job_id = NULL WHERE job_id = ?", (job_id,))
@@ -650,7 +667,8 @@ def needed_by_jobs() -> set[str]:
     return {asset_id for j in waiting for _, asset_id in input_ids(j.params)}
 
 
-def clear_history(kind: str | None = None, keep: set[str] | frozenset[str] = frozenset()) -> tuple[int, int, int]:
+def clear_history(kind: str | None = None, keep: set[str] | frozenset[str] = frozenset(),
+                  trash: bool = False) -> tuple[int, int, int]:
     """Leert den Verlauf. Ohne `kind` alles, sonst nur Jobs, deren Assets
     diesen Typ haben. Download-Jobs bleiben immer erhalten -- sie sind
     Modellverwaltung, kein Generierungsverlauf. Was in Projektordnern liegt oder in `keep` steht (von einem
@@ -683,7 +701,7 @@ def clear_history(kind: str | None = None, keep: set[str] | frozenset[str] = fro
     keep = set(keep) | needed_by_jobs()
     jobs_deleted = assets_deleted = freed = 0
     for jid in job_ids:
-        found, n, bytes_ = delete_job(jid, keep, keep_folders=True)
+        found, n, bytes_ = delete_job(jid, keep, keep_folders=True, trash=trash)
         if found:
             jobs_deleted += 1
             assets_deleted += n
@@ -701,9 +719,8 @@ def clear_history(kind: str | None = None, keep: set[str] | frozenset[str] = fro
         busy = {str(v) for j in active for k, v in (j.params or {}).items() if k.endswith("asset_id") and v}
         busy |= {str(x) for j in active for x in ((j.params or {}).get("reference_asset_ids") or [])}
         orphans = [a for a in orphans if a.id not in keep and a.id not in busy]
-        for a in orphans:
-            freed += sum(_unlink(f) for f in _asset_files(a))
-            assets_deleted += 1
+        freed += _remove(orphans, trash)
+        assets_deleted += len(orphans)
         with _lock:
             _c().executemany("DELETE FROM assets WHERE id = ?", [(a.id,) for a in orphans])
             _c().commit()

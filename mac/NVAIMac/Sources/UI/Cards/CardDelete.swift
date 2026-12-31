@@ -30,7 +30,7 @@ struct CardDelete: View {
             if used.count == 1 { point(t("Eine Szene verliert sie: \(names).", "One scene loses it: \(names).")) }
             if used.count > 1 { point(t("\(used.count) Szenen verlieren sie: \(names)\(more).", "\(used.count) scenes lose it: \(names)\(more).")) }
             point(t("Ihre Bilder bleiben im Projektordner, Kopien der Karte in anderen Projekten bleiben auch.", "Its pictures stay in the project folder, copies of the card in other projects stay too."))
-            Text(t("Einen Tag lang kannst du sie im Verlauf wiederherstellen, dort auch endgültig löschen.", "For one day you can restore it in the History, or delete it there for good."))
+            Text(t("Einen Tag lang kannst du sie im Verlauf aus dem Papierkorb wiederherstellen, dort auch endgültig löschen.", "For one day you can restore it from the trash in the History, or delete it there for good."))
                 .font(.caption).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
                 Button(t("Löschen", "Delete"), role: .destructive) {
@@ -62,8 +62,10 @@ struct CardDelete: View {
     }
 }
 
-/// Gelöschte Charakterkarten oben im Verlauf: einen Tag lang wiederherstellbar, hier auch endgültig zu löschen
+/// Gelöschte Charakterkarten im Papierkorb des Verlaufs: einen Tag lang wiederherstellbar, hier auch endgültig zu löschen
 struct DeletedCardsView: View {
+    /// Wie viele es sind, für den Knopf im Verlauf
+    @Binding var count: Int
     @ObservedObject private var studio = StudioModel.shared
     @EnvironmentObject private var state: AppState
     @State private var cards: [DeletedCard] = []
@@ -110,6 +112,7 @@ struct DeletedCardsView: View {
 
     private func load() async {
         cards = await CardSource.deleted(.shared)
+        count = cards.count
         if studio.projects.isEmpty, cards.contains(where: { !$0.projectExists }) { await studio.reloadList() }
     }
 }

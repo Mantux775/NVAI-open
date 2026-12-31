@@ -41,8 +41,12 @@ Klein 4B LoRAs, siehe [Auf dem Mac](#auf-dem-mac).
 
 ![Eigene LoRA hinzufügen: NVAI-open liest den Dateikopf, nennt die passenden Modelle und schlägt die Zuordnung vor](../images/lora-file-de.jpg)
 
-1. „Modelle“ → „LoRA-Datei hinzufügen“. Auf der Seite „Generieren“ macht „+ Eigene LoRA-Datei hinzufügen“ in der
-   LoRA-Liste unter dem Modell dasselbe, und die neue LoRA ist gleich angehakt.
+Eine LoRA, die schon auf diesem Rechner liegt, kann dort bleiben: „Modelle“ → „Eigene Dateien einbinden“, ihren Ordner
+wählen, ein Klick bindet sie ein ([MODELLE.md](MODELLE.md#weitere-modelle-die-suche-und-eigene-dateien)). Soll sie in den
+Modellordner, oder willst du Familie, Name und Trigger-Wörter selbst setzen:
+
+1. „Modelle“ → „Eigene Dateien einbinden“, unter dem Ordner. Auf der Seite „Generieren“ macht „+ Eigene LoRA-Datei
+   hinzufügen“ in der LoRA-Liste unter dem Modell dasselbe, und die neue LoRA ist gleich angehakt.
 2. Eine `.safetensors`-Datei hineinziehen oder auswählen. NVAI-open liest nur den Dateikopf, ein paar Kilobyte, und
    zeigt, für welche Familie die LoRA trainiert ist und bei welchen Modellen sie erscheinen wird. Trigger-Wörter, die
    in der Datei stehen, werden eingetragen.

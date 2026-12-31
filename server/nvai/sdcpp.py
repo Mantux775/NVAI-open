@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import time
@@ -156,9 +157,11 @@ def _t5_file(entry: dict[str, Any]) -> Path:
 
 
 def model_file(entry: dict[str, Any], target: str) -> Path:
+    from . import registry   # spät, registry importiert dieses Modul
+
     for f in entry["files"]:
         if f["target"] == target:
-            return config.COMFY_MODEL_DIR / target / workflows.file_name(f)
+            return registry.file_path(f)   # eigene Dateien liegen außerhalb des Modellordners
     raise RuntimeError(t(f"{entry['id']}: keine Datei für {target}", f"{entry['id']}: no file for {target}"))
 
 
@@ -435,6 +438,25 @@ def _outpaint(src: Path, pads: list[int], width: int, height: int, tmp: Path) ->
     return img, mask
 
 
+def _lora_place(loras: list[dict[str, Any]], tmp: Path) -> tuple[Path, list[str]]:
+    """Ordner für --lora-model-dir und die Namen der LoRAs darin. sd.cpp kennt nur einen Ordner, und ein Name darf keinen
+    Doppelpunkt enthalten. Eigene LoRAs (own_models) liegen aber irgendwo: Dann ist der Ordner die Wurzel ihres Laufwerks,
+    und bei verschiedenen Laufwerken kommen sie als Kopie in den Arbeitsordner."""
+    home = config.COMFY_MODEL_DIR / "loras"
+    paths = [Path(lo.get("path") or home / lo["file"]) for lo in loras]
+    if all(p.is_relative_to(home) for p in paths):
+        folder = home
+    elif len({p.anchor.lower() for p in paths}) == 1:
+        folder = Path(paths[0].anchor)
+    else:
+        folder = tmp / "loras"
+        folder.mkdir(parents=True, exist_ok=True)
+        for n, p in enumerate(paths):
+            shutil.copyfile(p, folder / f"{n}_{p.name}")
+        paths = [folder / f"{n}_{p.name}" for n, p in enumerate(paths)]
+    return folder, [p.relative_to(p.anchor if folder == Path(p.anchor) else folder).with_suffix("").as_posix() for p in paths]
+
+
 def image_args(entry: dict[str, Any], p: dict[str, Any], loras: list[dict[str, Any]], out: Path,
                tmp: Path) -> tuple[list[str], dict[str, Any]]:
     """Aufruf fuer SDXL-Checkpoints mit denselben Angaben wie workflows.build_image: Groesse, Schritte, CFG, Sampler und
@@ -454,9 +476,9 @@ def image_args(entry: dict[str, Any], p: dict[str, Any], loras: list[dict[str, A
     sampler = p.get("sampler") or d["sampler"]
     scheduler = p.get("scheduler") or d["scheduler"]
     prompt = p.get("prompt", "")
-    lora_dir = config.COMFY_MODEL_DIR / "loras"
-    for lo in loras:  # Schreibweise von stable-diffusion.cpp: <lora:Name ohne Endung:Staerke>
-        prompt += f" <lora:{Path(lo['file']).with_suffix('').as_posix()}:{float(lo['strength']):g}>"
+    lora_dir, names = _lora_place(loras, tmp) if loras else (None, [])
+    for lo, name in zip(loras, names):  # Schreibweise von stable-diffusion.cpp: <lora:Name ohne Endung:Staerke>
+        prompt += f" <lora:{name}:{float(lo['strength']):g}>"
     args = [str(exe()), "-M", "img_gen", "-m", str(model_file(entry, "checkpoints")),
             "-p", prompt, "-n", p.get("negative_prompt", ""),
             "-W", str(width), "-H", str(height), "--steps", str(steps), "--cfg-scale", f"{cfg:g}",

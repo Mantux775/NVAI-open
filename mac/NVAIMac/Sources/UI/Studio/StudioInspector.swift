@@ -105,6 +105,8 @@ func formatDecimal(_ value: Double, digits: Int = 2) -> String {
 struct CommitField: View {
     let label: String
     let value: String
+    /// Guide Light neben der Beschriftung (GuideLight.swift)
+    var light: String?
     let commit: (String) -> Void
     @State private var text = ""
     @State private var token = UUID()
@@ -112,7 +114,12 @@ struct CommitField: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
-            if !label.isEmpty { Text(label).font(.caption).foregroundStyle(.secondary) }
+            if !label.isEmpty {
+                HStack(spacing: 10) {
+                    Text(label).font(.caption).foregroundStyle(.secondary)
+                    if let light { GuideLight(id: light) }
+                }
+            }
             TextField("", text: $text)
                 .textFieldStyle(.roundedBorder)
                 .focused($focused)
@@ -209,7 +216,7 @@ private struct ProjectInspector: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
             Text(t("Projekt", "Project")).font(.headline)
-            CommitField(label: t("Name", "Name"), value: project.name) { v in
+            CommitField(label: t("Name", "Name"), value: project.name, light: "project-name") { v in
                 if !v.trimmingCharacters(in: .whitespaces).isEmpty { update(["name": .string(v)]) }
             }
             Picker(t("Format", "Format"), selection: Binding(

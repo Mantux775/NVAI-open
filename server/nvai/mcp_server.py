@@ -15,12 +15,15 @@ import math
 import os
 import re
 import time
+from functools import partial
 from pathlib import Path
 from typing import Annotated, Any, get_type_hints
 
 import httpx
 # mcp>=2.0: FastMCP heisst jetzt MCPServer (gleiche Decorator-API).
 from mcp.server.mcpserver import Context, MCPServer
+from mcp.server.mcpserver.resources import FunctionResource
+from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import Field
 
 from . import config
@@ -33,9 +36,9 @@ POLL_INTERVAL = 1.0
 # (gemessen am 23.12.2026; bis 1.9.15 war die Anleitung 33 688 Zeichen lang, alles ab „THE PROMPT DECIDES“ sah kein Agent).
 # Deshalb steht hier nur, was jeder Agent wissen muss, der Rest kommt aus guide("overview") (OVERVIEW unten).
 INSTRUCTIONS = """\
-NVAI-open makes images, video with sound, music, speech and 3D on the user's own graphics card; the studio_* tools build \
-whole films. This is the short version: call guide('overview') once before your first job (models with strengths, prompt \
-rules, measured times, licenses).
+NVAI-open makes images, video with sound, music, speech, 3D and whole films (studio_*) on the user's own graphics card. \
+Call guide('overview') before your first job: models, prompt rules, times, licenses. guide('topics') lists the library, \
+one topic per call.
 
 START
 1. health(): which card computes, is it free? gpu_busy free=false (a game, another AI tool): tell the user and ask, never \
@@ -300,7 +303,7 @@ OVERVIEW = (
         "In a gymnastics test the body stayed anatomically right where LTX-2.5 smeared it.\n"
         "Prefer the higher quality and say so: final videos at 1920x1088 (5 s in ~160 s, about "
         "twice 720p), start images in that size too, and quality='dfr' when the model's "
-        "features.dfr is true (detail stays sharp over the whole clip, about 1.5 times the time: ~240 s; not "
+        "features.dfr is true (detail stays sharp over the whole clip, about 1.4 times the time: ~217 s; not "
         "with an end image or loop). On an AMD Radeon keep what features.recommended says instead (LTX-2.5 "
         "in 1280x704 without dfr: 5 s take about 6 minutes on an RX 9060 XT, a 1080p run crashed Windows "
         "there). If the face has to stay recognizable "
@@ -485,6 +488,9 @@ OVERVIEW = (
         "show the lines to the user and fix them with text.update; corrections survive text.subtitles (rebuild after "
         "moving clips) and go into the SRT. For lip sync to such a recording, give LTX-2.5 the recording as "
         "audio_asset_id (the video follows the given sound, up to 20 s per clip).\n\n"
+        "MODELS NOT IN THE CATALOG: add_model(source) looks at a folder or file on this computer or searches Hugging Face "
+        "('krea 2', 'owner/repo') and says per file whether it runs here; add=True links a local file or downloads one "
+        "(size and license to the user first). Catalog models are set up and tested, so prefer them.\n\n"
         "OWN LORAS: for a LoRA file the user trained or got elsewhere, add_lora(path) checks the .safetensors header "
         "(which model family it was trained on), copies the file into the model folder and assigns it, so it shows "
         "up for every model whose lora_bases contain its family; then pass it as loras=[{\"model_id\": ..., "
@@ -496,7 +502,39 @@ OVERVIEW = (
         "resolution and check that every part is sensibly attached before passing them on."
 )
 
-server = MCPServer("nvai", version="0.2.0", instructions=INSTRUCTIONS)
+def _client_name(ctx: Context | None) -> str:
+    """Wie sich das Programm des Agenten meldet, klein geschrieben: „claude-code“, „codex-mcp-client“ …; sonst leer."""
+    try:
+        params = ctx.session.client_params if ctx else None
+    except (AttributeError, ValueError):
+        params = None
+    info = getattr(params, "client_info", None) or getattr(params, "clientInfo", None)
+    return str(getattr(info, "name", "") or "").lower()
+
+
+class _Server(MCPServer):
+    """Antwortet Codex so, dass sein Modell alles sieht (gemessen am 31.12.2026 mit Codex 0.180): Codex gibt die Regeln eines
+    Servers (INSTRUCTIONS) nicht weiter, nur ihre ersten rund 250 Zeichen stehen in seiner Werkzeugliste. Und es zeigt den Text
+    und structured_content, also jede Antwort doppelt, und kürzt sie dann ab rund 40 000 Bytes in der Mitte. Deshalb kommen die
+    Regeln dort mit der ersten Antwort einer Verbindung, und jede Antwort kommt nur einmal."""
+
+    async def call_tool(self, name: str, arguments: dict[str, Any], context: Context | None = None) -> Any:
+        result = await super().call_tool(name, arguments, context)
+        if "codex" not in _client_name(context) or not isinstance(result, CallToolResult) or result.is_error:
+            return result
+        state = getattr(getattr(context.session, "_connection", None), "state", {})
+        first = not state.get("nvai_rules")
+        state["nvai_rules"] = True
+        content, data = list(result.content), result.structured_content
+        if isinstance(data, dict) and all(isinstance(c, TextContent) for c in content):
+            content = [TextContent(type="text", text="The answer is in structuredContent.")]
+            data = {"read_first": INSTRUCTIONS, **data} if first else data
+        elif first:
+            content.insert(0, TextContent(type="text", text=f"Read first, the rules of this server:\n\n{INSTRUCTIONS}"))
+        return result.model_copy(update={"content": content, "structured_content": data})
+
+
+server = _Server("nvai", version="0.2.0", instructions=INSTRUCTIONS)
 
 
 def _arg_texts(doc: str) -> tuple[str, dict[str, str]]:
@@ -537,17 +575,19 @@ _COMMON_ARGS = {
 }
 
 
-def _tool() -> Any:
+def _tool(reads: bool = False, plain: bool = False) -> Any:
     """Wie server.tool(), nur stehen die Texte unter „Args:“ beim jeweiligen Parameter im Schema statt am Ende der
     Beschreibung (seit 1.9.16): Dort schnitt Claude Code bei generate_video ab, und chain_asset_id, guide_asset_id, wait
-    und fünf weitere Parameter hatten für den Agenten keine Erklärung."""
+    und fünf weitere Parameter hatten für den Agenten keine Erklärung. reads: Das Werkzeug liest nur; ohne diese Angabe fragt
+    Codex vor jedem Aufruf nach. plain: Die Antwort ist Text und kommt nicht noch einmal als structured_content."""
     def register(fn: Any) -> Any:
         text, args = _arg_texts(fn.__doc__ or "")
         hints = get_type_hints(fn)
         for name, help_ in {**_COMMON_ARGS, **args}.items():
             if name in hints:
                 fn.__annotations__[name] = Annotated[hints[name], Field(description=help_)]
-        return server.tool(description=text)(fn)
+        hints_ = ToolAnnotations(read_only_hint=True, open_world_hint=False) if reads else None
+        return server.tool(description=text, annotations=hints_, structured_output=False if plain else None)(fn)
     return register
 
 
@@ -611,17 +651,19 @@ FINISHED = ("done", "error", "cancelled")
 # Manche Agenten geben ein Werkzeug selbst auf: Codex nach 300 s, die Gemini CLI nach 600 s (ihre Vorgaben im Dezember 2026).
 # Kurz davor kommt dort der laufende Auftrag zurueck (_pending) statt eines Abbruchs, auf den hin der Agent neu absetzt.
 CLIENT_LIMIT = (("codex", 270.0), ("gemini", 570.0))
+# So viele Bytes einer Antwort kommen dort sicher ganz an: Codex kürzt ab 10 000 Tokens (rund 40 000 Bytes) in der Mitte, die
+# Gemini CLI ab 40 000 Zeichen (gemessen bzw. nachgelesen am 31.12.2026). Lange Themen von guide() kommen dort in Teilen.
+CLIENT_BYTES = (("codex", 30_000), ("gemini", 34_000))
+
+
+def _limit(ctx: Context | None, table: tuple[tuple[str, float], ...]) -> float:
+    name = _client_name(ctx)
+    return next((limit for key, limit in table if key in name), math.inf)
 
 
 def _patience(ctx: Context | None) -> float:
     """Wie lange das Programm des Agenten auf ein Werkzeug wartet, in Sekunden; inf ohne bekannte Grenze."""
-    try:
-        params = ctx.session.client_params if ctx else None
-    except (AttributeError, ValueError):
-        params = None
-    info = getattr(params, "client_info", None) or getattr(params, "clientInfo", None)
-    name = str(getattr(info, "name", "") or "").lower()
-    return next((limit for key, limit in CLIENT_LIMIT if key in name), math.inf)
+    return _limit(ctx, CLIENT_LIMIT)
 
 
 async def _get_job(c: httpx.AsyncClient, job_id: str) -> dict[str, Any]:
@@ -920,7 +962,7 @@ async def _with_eta(out: dict[str, Any], job: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-@_tool()
+@_tool(reads=True)
 async def health() -> dict[str, Any]:
     """NVAI-open status: is the GPU backend running, which model is active, how full is the queue. 'hardware' names
     the card that computes, how it computes (computes), its speed against the reference card the times were measured
@@ -1019,7 +1061,7 @@ async def compute_engine(engine: str | None = None, sdcpp_backend: str | None = 
         return {"ok": True, **r.json()}
 
 
-@_tool()
+@_tool(reads=True)
 async def job_status(job_id: str, wait_s: int = 0, ctx: Context | None = None) -> dict[str, Any]:
     """State of a job, for generate_video(wait=False) or any tool that came back with pending=true.
 
@@ -1103,7 +1145,7 @@ def _fit_models(rows: list[dict[str, Any]], limit: int = _ANSWER_CHARS) -> list[
     return [r if i in full else short[i] for i, r in enumerate(rows)]
 
 
-@_tool()
+@_tool(reads=True)
 async def list_models(kind: str | None = None, detailed: bool = False, model_id: str = "") -> list[dict[str, Any]]:
     """All known models with installation status, size, VRAM requirement and license. Without kind you get a short overview of
     everything (id, kind, installed, recommended, commercial_ok, typical_s; since 1.12.4); name the kind you need for the full rows.
@@ -1227,6 +1269,109 @@ async def download_model(model_id: str, ctx: Context) -> dict[str, Any]:
     if result["status"] != "done":
         return {"ok": False, "error": result.get("error") or result["status"]}
     return {"ok": True, "model_id": model_id}
+
+
+def _found_row(x: dict[str, Any], source: str) -> dict[str, Any]:
+    """Eine geprüfte Datei für add_model: was sie ist, ob sie hier läuft und womit sie sich hinzufügen lässt"""
+    row = {"source": source, "runs_here": bool(x.get("ok")), "what": x.get("verdict") or "", "kind": x.get("kind"), "size_gb": x.get("size_gb")}
+    if x.get("based_on"):
+        row |= {"workflow_of": x["based_on"], "also_downloads_gb": x.get("missing_gb") or 0}
+    if x.get("added"):
+        row["model_id"] = x["added"]
+    return row
+
+
+@_tool()
+async def add_model(source: str, add: bool = False, loras: bool = False, ctx: Context = None) -> dict[str, Any]:
+    """Finds and adds models or LoRAs that are not in the catalog: files on this computer, or from Hugging Face.
+
+    Without add nothing is loaded or changed; it only reads file headers and says which files run here. A diffusion model on
+    its own (a fine-tune of Qwen-Image, FLUX 3, Krea 2, MOSS-Image, Z-Image, Chroma, Wan, LTX-2.5) runs with the text
+    encoder, VAE and settings of the catalog model built the same way; complete SDXL and SD 1.5 checkpoints run as they are.
+    Prefer the catalog (list_models): those models are set up and tested.
+
+    Args:
+        source: One of
+            - a folder or .safetensors file on this computer (full path): files stay where they are, nothing is copied;
+            - search words, 'owner/repo' or a huggingface.co address: the best file of each repo is checked;
+            - 'owner/repo/file.safetensors' as listed in a result.
+        add: True adds this one file: links a local file, downloads one from Hugging Face. Several GB: tell the user size and
+            license first and wait for a yes.
+        loras: Search for LoRAs instead of models.
+
+    Returns:
+        files (source, runs_here, what, kind, size_gb, workflow_of) and in_catalog (catalog models that match, better than any
+        file here), or with add ok and model_id for generate_*.
+    """
+    s = source.strip().strip('"')
+    local = bool(re.match(r"^([a-zA-Z]:[\\/]|[\\/])", s))
+    async with await _client() as c:
+        if local:
+            r = await c.post("/api/models/own/look", json={"path": s}, timeout=120)
+            if r.status_code >= 400:
+                return {"ok": False, "error": _detail(r)}
+            files = r.json()["files"]
+            if not add:
+                return {"ok": True, "files": [_found_row(x, x["path"]) for x in files]}
+            r = await c.post("/api/models/own/add", json={"path": s}, timeout=120)
+            if r.status_code >= 400:
+                return {"ok": False, "error": _detail(r)}
+            got = r.json()
+            if not got["installed"]:  # Text-Encoder oder VAE fehlen noch
+                return await download_model(got["model_id"], ctx) | {"name": got["name"]}
+            return {"ok": True, "model_id": got["model_id"], "name": got["name"]}
+        parts = s.split("/")
+        if s.lower().endswith(".safetensors") and len(parts) >= 3 and "huggingface.co" not in s:
+            repo, file = "/".join(parts[:2]), "/".join(parts[2:])
+            r = await c.get("/api/models/inspect", params={"repo": repo, "file": file}, timeout=60)
+            if r.status_code >= 400:
+                return {"ok": False, "error": _detail(r)}
+            x = r.json()
+            if not add:
+                return {"ok": True, "files": [_found_row(x, s)]}
+            if not x["ok"]:
+                return {"ok": False, "error": x["verdict"]}
+            info = (await c.get("/api/models/search", params={"q": repo, "limit": 1}, timeout=60)).json()
+            body = {k: x.get(k) for k in ("repo", "file", "family", "workflow", "size_gb", "based_on", "second", "trigger")}
+            body |= {"target": x.get("target") or "checkpoints", "kind": x.get("kind") or "image", "license": (info[0]["license"] if info else "") or None}
+            r = await c.post("/api/models/download", json={k: v for k, v in body.items() if v is not None})
+            if r.status_code >= 400:
+                return {"ok": False, "error": _detail(r)}
+            job = r.json()
+        else:
+            if add:
+                return {"ok": False, "error": "add=True needs one file: 'owner/repo/file.safetensors' or a local path. Call it without add to list them."}
+            r = await c.get("/api/models/search", params={"q": s, "limit": 20, **({"kind": "lora"} if loras else {})}, timeout=60)
+            if r.status_code >= 400:
+                return {"ok": False, "error": _detail(r)}
+            found = [x for x in r.json() if loras or x["kind"] != "lora" or len(r.json()) == 1][:12]
+            gate = asyncio.Semaphore(4)
+
+            async def look(x: dict[str, Any]) -> dict[str, Any]:
+                head = {"repo": x["repo"], "license": x["license"], "downloads": x["downloads"]}
+                if x["catalog"]:
+                    return head | {"in_catalog": [y["id"] for y in x["catalog"]], "runs_here": True}
+                if not x["check"]:
+                    return head | {"runs_here": False, "what": x["note"]}
+                async with gate:
+                    y = await c.get("/api/models/inspect", params={"repo": x["repo"], "file": x["check"]}, timeout=60)
+                if y.status_code >= 400:
+                    return head | {"runs_here": False, "what": _detail(y)}
+                more = [f for f in x["files"] + [p["file"] for p in x["parts"] if p["kind"] in ("diffusion", "lora")] if f != x["check"]]
+                return head | _found_row(y.json(), f"{x['repo']}/{x['check']}") | ({"other_files": more[:8]} if more else {})
+            rows = list(await asyncio.gather(*(look(x) for x in found)))
+            words = [w for w in re.split(r"[^a-z0-9.]+", s.lower()) if w]
+            have = [x for x in (await c.get("/api/models")).json() if (x["kind"] == "lora") == loras and not x.get("custom")
+                    and all(w in f"{x['id']} {x['name']}".lower() for w in words)]
+            return {"ok": True, **({"in_catalog": [{"model_id": x["id"], "installed": x["installed"]} for x in have[:6]]} if have else {}),
+                    "files": sorted(rows, key=lambda x: not x["runs_here"])}
+    result = await _wait_for_job(job["id"], ctx, run_limit=3600.0)
+    mid = (job.get("params") or {}).get("model_id") or ((job.get("params") or {}).get("entry") or {}).get("id")
+    if result["status"] not in FINISHED:
+        return {**_pending(result), "model_id": mid}
+    if result["status"] != "done":
+        return {"ok": False, "error": result.get("error") or result["status"]}
+    return {"ok": True, "model_id": mid}
 
 
 def _lora_row(m: dict[str, Any]) -> dict[str, Any]:
@@ -2623,7 +2768,7 @@ async def generate_video(
         second fish"). LTX exaggerates reactions: "he flinches briefly, his head and shoulders jerk
         back" looked like a sneeze, so describe them small and physical;
       - no extend_asset_id (see there); keep explosions, flying dirt and hands away from the face;
-      - on a 16 GB card at most 8 s (193 frames) in 1920x1088 with quality='dfr' (522 s, since 1.10.0);
+      - on a 16 GB card at most 8 s (193 frames) in 1920x1088 with quality='dfr' (373 s with Spark);
         10 s no longer fit into the graphics memory and crawl. Build longer scenes from parts.
 
     MINIMAX H3: see the instructions (license!). Leave width, height, frames and fps empty: they then come from
@@ -2640,6 +2785,13 @@ async def generate_video(
     bottom (2 of 2 clips, with and without "cinematic"); with a start image in the video format it did not.
     License: the sound may not be used commercially (audio VAE CC BY-NC), the video VAE (Tencent) is not
     licensed in the EU, UK and South Korea.
+
+    MAGI-2 (magi2-qtip15-mix; NVIDIA from RTX 30): picture and sound in one pass at 1920x1088 or 1088x1920 and 25 fps, from
+    text, a start image or a given sound (audio_asset_id: it stays as it is, the picture is made for it), 2-8 s (frames 8n+2,
+    at most 202), fixed 8 steps with CFG 1 (no negative prompt), no Spark, no draft. For a single clip that may take its time; for a series or anything commercial use LTX-2.5. It takes about 15 minutes for
+    5 s and about 24 minutes for 8 s on an RTX 5060 Ti and reads from the SSD all the time: tell the user first, use wait=False.
+    Prompt: style and place, the action in order, camera, sound last; spoken words in quotation marks; without speech end with
+    "No music or speech." NON-COMMERCIAL ONLY, the videos included; real people only with their consent.
 
     Image-to-video: with `image_asset_id`, an existing image is brought to life instead
     of generating one from nothing. The models wan22-i2v-a14b, wan21-i2v-480p-14b and
@@ -2971,7 +3123,7 @@ async def text_to_3d(
     }
 
 
-@_tool()
+@_tool(reads=True)
 async def list_assets(kind: str | None = None, limit: int = 20, folder: str | None = None) -> list[dict[str, Any]]:
     """Most recently generated assets with prompt, path and model.
 
@@ -3016,7 +3168,8 @@ async def list_assets(kind: str | None = None, limit: int = 20, folder: str | No
 
 @_tool()
 async def delete_asset(asset_id: str) -> dict[str, Any]:
-    """Deletes a single asset, including its file, from the history.
+    """Deletes a single asset, including its file, from the history. It stays in the trash for one day: trash('restore')
+    brings it back.
 
     Args:
         asset_id: ID from list_assets().
@@ -3030,19 +3183,41 @@ async def delete_asset(asset_id: str) -> dict[str, Any]:
 
 @_tool()
 async def clear_history(kind: str | None = None, confirm: bool = False) -> dict[str, Any]:
-    """Clears the generation history and deletes the associated files.
+    """Clears the generation history and deletes the associated files. They stay in the trash for one day: trash('restore')
+    brings them back.
 
-    Irreversible. Models are not affected, only generated assets. Studio project folders stay, and so does anything
-    a Studio project uses (clips, takes, start images).
+    Models are not affected, only generated assets. Studio project folders stay, and so does anything a Studio project
+    uses (clips, takes, start images).
 
     Args:
         kind: 'image', 'audio' or 'video'; None = everything.
         confirm: Must be explicitly true, otherwise nothing happens.
     """
     if not confirm:
-        return {"ok": False, "error": "confirm=true required -- the history would be gone for good."}
+        return {"ok": False, "error": "confirm=true required -- this deletes the whole history (one day in the trash)."}
     async with await _client() as c:
         r = await c.delete("/api/history", params={"kind": kind} if kind else None)
+        if r.status_code >= 400:
+            return {"ok": False, "error": r.json().get("detail", r.text)}
+        return r.json()
+
+
+@_tool()
+async def trash(action: str = "list", asset_ids: list[str] | None = None, confirm: bool = False) -> dict[str, Any]:
+    """The trash of the history: what was deleted in the last 24 hours.
+
+    Args:
+        action: 'list', 'restore' (back into the history with prompt and settings) or 'empty' (delete for good, only when the
+            user asks for it).
+        asset_ids: IDs from the list; None = everything in the trash.
+        confirm: Must be explicitly true for 'empty': this cannot be undone.
+    """
+    if action not in ("list", "restore", "empty"):
+        return {"ok": False, "error": "action must be 'list', 'restore' or 'empty'."}
+    if action == "empty" and not confirm:
+        return {"ok": False, "error": "confirm=true required -- the files are gone for good after this."}
+    async with await _client() as c:
+        r = await (c.get("/api/trash") if action == "list" else c.post(f"/api/trash/{action}", json={"ids": asset_ids}))
         if r.status_code >= 400:
             return {"ok": False, "error": r.json().get("detail", r.text)}
         return r.json()
@@ -3080,25 +3255,54 @@ async def copy_asset(asset_id: str, destination: str) -> dict[str, Any]:
 
 # Die ausführliche Anleitung für Agenten (docs/AGENTS_MCP.md, seit 1.5.0 mit dem Setup ausgeliefert, Nutzer 3.12.2026:
 # „stelle sicher dass ein agent auf einem anderem pc das studio anhand von mcp leitfaden und dokumentation bedienen
-# kann“). Thema -> Überschriften (## …), deren Abschnitte samt Unterabschnitten zurückkommen.
-GUIDE_TOPICS: dict[str, tuple[str, ...]] = {
+# kann“). Thema -> Überschriften (## …), deren Abschnitte samt Unterabschnitten zurückkommen, oder eine eigene Seite in docs/.
+GUIDE_TOPICS: dict[str, tuple[str, ...] | str] = {
     "studio": ("Studio: whole videos from scenes",),
     "video": ("Video",),
     "images": ("Images",),
     "settings": ("Recommended settings at a glance",),
-    "workflow": ("Workflow", "Run times"),
+    "best": "SETTINGS.md",
+    "minimax": "MINIMAX_QUALITY.md",  # seit 1.9.14, Nutzer: „dieses dokument soll am ende auch hilfe für die MCP Bots bieten“
+    "music_video": "MUSIC_VIDEO.md",
+    "greenscreen": "GREENSCREEN.md",
     "audio": ("Audio",),
     "photos": ("Old photos: restore, colorize, sharpen",),
     "3d": ("Image to 3D",),
+    "workflow": ("Workflow", "Run times"),
     "hardware": ("VRAM: one card, one model", "Remote GPU: a rented server computes"),
     "remote_gpu": ("Remote GPU: a rented server computes",),
     "licenses": ("Licenses",),
     "errors": ("Reading errors correctly",),
 }
+# Was in einem Thema steht: für guide("topics") und die Liste der MCP-Ressourcen
+GUIDE_ABOUT = {
+    "rules": "the short rules of this server: order of a job, time, quality, what only the user decides",
+    "overview": "every model with its strengths, prompt rules, measured times and licenses on one page",
+    "studio": "whole films in the Studio: from an idea to a project, all commands, takes, edit, export",
+    "video": "video models, prompts, start images, faces and voices over several clips",
+    "images": "image models, prompts, editing, filling and extending pictures",
+    "settings": "the measured settings at a glance, with the evidence",
+    "best": "the best settings by task in short tables: images, video, sound, Studio, hardware",
+    "minimax": "MiniMax H3: what it is good for, its prompt format, measured settings and times",
+    "music_video": "a music video to the user's own song: lip sync, backing track, bar grid, eyes, with the MCP calls",
+    "greenscreen": "keying people filmed in front of green: settings and tips",
+    "audio": "sound effects, music, voices and singing",
+    "photos": "repairing, colorizing and sharpening old photos",
+    "3d": "from an image to a 3D model",
+    "workflow": "the order of a job and the run times",
+    "hardware": "graphics cards, their memory, and rented servers",
+    "remote_gpu": "the rules for jobs on a rented server",
+    "licenses": "licenses and commercial use",
+    "errors": "what the error messages mean",
+}
+GUIDE_NAMES = {"musicvideo": "music_video", "music": "music_video", "green_screen": "greenscreen", "keying": "greenscreen",
+               "minimax_h3": "minimax", "minimax_quality": "minimax", "h3": "minimax", "instructions": "rules"}
+RESOURCE_BYTES = 30_000  # ein Teil einer MCP-Ressource; dort ist das Programm des Agenten nicht bekannt
 
 
-def _guide_text() -> str:
-    for path in (config.ROOT / "docs" / "AGENTS_MCP.md", Path(__file__).resolve().parents[2] / "docs" / "AGENTS_MCP.md"):
+def _doc(name: str) -> str:
+    """Eine Seite aus docs/: im Programmordner der Installation oder im Repo, sonst leer."""
+    for path in (config.ROOT / "docs" / name, Path(__file__).resolve().parents[2] / "docs" / name):
         if path.exists():
             return path.read_text(encoding="utf-8")
     return ""
@@ -3114,63 +3318,80 @@ def _guide_sections(text: str, headings: tuple[str, ...]) -> str:
     return "\n".join(out).strip()
 
 
-@_tool()
-async def guide(topic: str = "studio") -> dict[str, Any]:
-    """The detailed guide for agents, with the rules and measurements behind every recommendation (the same text as
+def _guide_page(topic: str) -> str:
+    """Der ganze Text zu einem Thema, leer, wenn seine Seite in dieser Installation fehlt."""
+    if topic == "rules":
+        return INSTRUCTIONS.strip()
+    if topic == "overview":
+        return OVERVIEW.strip()
+    what = GUIDE_TOPICS[topic]
+    return _doc(what).strip() if isinstance(what, str) else _guide_sections(_doc("AGENTS_MCP.md"), what)
+
+
+def _guide_parts(text: str, limit: float) -> list[str]:
+    """Teilt einen Text in Stücke von höchstens limit Bytes: an einer Überschrift, sonst an einem Absatz oder einer Zeile."""
+    parts = []
+    while len(text.encode("utf-8")) > limit:
+        head = text.encode("utf-8")[:int(limit)].decode("utf-8", "ignore")
+        cut = max(head.rfind(f"\n{'#' * n} ") for n in (2, 3, 4))
+        for mark in ("\n\n", "\n"):
+            if cut < len(head) * 0.6:
+                cut = max(cut, head.rfind(mark))
+        cut = cut if cut > 0 else len(head)
+        parts.append(text[:cut].strip())
+        text = text[cut:].strip()
+    return [*parts, text]
+
+
+def _guide_part(topic: str, part: int, limit: float) -> str:
+    parts = _guide_parts(_guide_page(topic), limit)
+    n = min(max(part, 1), len(parts))
+    if len(parts) == 1:
+        return parts[0]
+    more = (f'The guide goes on: call guide("{topic}", part={n + 1}).' if n < len(parts) else "This was the last part.")
+    return f"[{topic}, part {n} of {len(parts)}]\n\n{parts[n - 1]}\n\n[Part {n} of {len(parts)}. {more}]"
+
+
+@_tool(reads=True, plain=True)
+async def guide(topic: str = "overview", part: int = 1, ctx: Context | None = None) -> str:
+    """The library of NVAI-open for agents: the rules and measurements behind every recommendation (the same text as
     docs/AGENTS_MCP.md on GitHub). Start with guide("overview"): every model with its strengths, the prompt rules,
     measured times and licenses, one page. Read guide("studio") and guide("video") before you build a Studio project from an
     idea, guide("images") before start images or other pictures, guide("settings") for the measured settings at a
     glance, guide("best") for the best settings by task (images, video, sound, Studio, hardware) in short tables,
     guide("minimax") before a MiniMax H3 clip (what it is good for, its prompt format, measured settings and times),
     guide("remote_gpu") before your first job on a rented server (its provider has rules that can cost the user the account).
+    Read one topic per call.
 
     Args:
         topic: overview, studio, music_video, greenscreen, minimax, video, images, settings, best, workflow, audio, photos, 3d,
-            hardware, remote_gpu, licenses, errors; "topics" lists them with their headings. music_video is the whole recipe for a
-            music video to the user's own song (lip sync, backing track, bar grid, eyes), with the MCP calls;
-            greenscreen the settings and tips for keying people filmed in front of green.
+            hardware, remote_gpu, licenses, errors; "topics" lists the library with what is in each, "rules" repeats the short
+            rules of this server. music_video is the whole recipe for a music video to the user's own song (lip sync, backing
+            track, bar grid, eyes), with the MCP calls; greenscreen the settings and tips for keying people filmed in front
+            of green.
+        part: Long topics come in parts for programs that cut long answers; the last line of a part says how to go on.
     """
-    key = (topic or "studio").strip().lower().replace("-", "_").replace(" ", "_")
-    if key == "overview":
-        return {"ok": True, "topic": key, "text": OVERVIEW}
-    if key in ("music_video", "musicvideo", "music"):
-        # docs/MUSIC_VIDEO.md (seit 1.9.3): ganzer Ablauf eines Musikvideos, liegt wie AGENTS_MCP.md im Programmordner
-        for path in (config.ROOT / "docs" / "MUSIC_VIDEO.md", Path(__file__).resolve().parents[2] / "docs" / "MUSIC_VIDEO.md"):
-            if path.exists():
-                return {"ok": True, "topic": "music_video", "text": path.read_text(encoding="utf-8")}
-        return {"ok": False, "error": "The music video guide is missing from this installation (docs/MUSIC_VIDEO.md)."}
-    if key in ("greenscreen", "green_screen", "keying"):
-        # docs/GREENSCREEN.md (seit 1.9.3): Einstellungen und Tipps zum Freistellen, liegt im Programmordner
-        for path in (config.ROOT / "docs" / "GREENSCREEN.md", Path(__file__).resolve().parents[2] / "docs" / "GREENSCREEN.md"):
-            if path.exists():
-                return {"ok": True, "topic": "greenscreen", "text": path.read_text(encoding="utf-8")}
-        return {"ok": False, "error": "The green screen page is missing from this installation (docs/GREENSCREEN.md)."}
-    if key in ("minimax", "minimax_h3", "minimax_quality", "h3"):
-        # docs/MINIMAX_QUALITY.md (seit 1.9.14, Nutzer: „dieses dokument soll am ende auch hilfe für die MCP
-        # Bots bieten. was ist gut für was.“): gemessene Einstellungen, Prompt-Format von MiniMax, Abschnitt für Agenten
-        for path in (config.ROOT / "docs" / "MINIMAX_QUALITY.md",
-                     Path(__file__).resolve().parents[2] / "docs" / "MINIMAX_QUALITY.md"):
-            if path.exists():
-                return {"ok": True, "topic": "minimax", "text": path.read_text(encoding="utf-8")}
-        return {"ok": False, "error": "The MiniMax page is missing from this installation (docs/MINIMAX_QUALITY.md)."}
-    if key == "best":
-        # docs/SETTINGS.md (seit 1.7.0): beste Einstellungen je Aufgabe, liegt wie AGENTS_MCP.md im Programmordner
-        for path in (config.ROOT / "docs" / "SETTINGS.md", Path(__file__).resolve().parents[2] / "docs" / "SETTINGS.md"):
-            if path.exists():
-                return {"ok": True, "topic": key, "text": path.read_text(encoding="utf-8")}
-        return {"ok": False, "error": "The settings page is missing from this installation (docs/SETTINGS.md)."}
-    text = _guide_text()
-    if not text:
-        return {"ok": False, "error": "The guide is missing from this installation (docs/AGENTS_MCP.md)."}
-    if key not in GUIDE_TOPICS:
-        return {"ok": True, "topics": {"overview": ["Models, prompt rules, times and licenses on one page"],
-                                       **{k: list(v) for k, v in GUIDE_TOPICS.items()},
-                                       "greenscreen": ["Keying people filmed in front of green (docs/GREENSCREEN.md)"],
-                                       "best": ["Best settings by task (docs/SETTINGS.md)"],
-                                       "music_video": ["Music video to your own song (docs/MUSIC_VIDEO.md)"],
-                                       "minimax": ["MiniMax H3: what is good for what, prompt format, measured "
-                                                   "settings (docs/MINIMAX_QUALITY.md)"]}}
-    return {"ok": True, "topic": key, "text": _guide_sections(text, GUIDE_TOPICS[key])}
+    key = (topic or "overview").strip().lower().replace("-", "_").replace(" ", "_")
+    key = GUIDE_NAMES.get(key, key)
+    if key not in GUIDE_ABOUT:
+        return "The library of NVAI-open, one topic per call:\n" + "\n".join(f'- guide("{k}"): {v}' for k, v in GUIDE_ABOUT.items())
+    return _guide_part(key, part, _limit(ctx, CLIENT_BYTES)) or f"The page for {key!r} is missing from this installation (folder docs)."
+
+
+def _publish_library() -> None:
+    """Die Themen auch als MCP-Ressourcen: Dort sucht ein Agent, wenn der Nutzer von der Bibliothek oder der Dokumentation
+    spricht. Bis 1.14.0 war die Liste leer, und Codex meldete am 30.12.2026, es gebe keine."""
+    for topic, about in GUIDE_ABOUT.items():
+        count = len(_guide_parts(_guide_page(topic), RESOURCE_BYTES)) if _guide_page(topic) else 0
+        for n in range(1, count + 1):
+            server.add_resource(FunctionResource(
+                uri=f"nvai://guide/{topic}" + (f"/{n}" if n > 1 else ""), mime_type="text/markdown",
+                name=f"guide_{topic}" + (f"_{n}" if n > 1 else ""),
+                title=f"NVAI-open guide: {topic}" + (f", part {n} of {count}" if count > 1 else ""),
+                description=about[0].upper() + about[1:] + ".", fn=partial(_guide_part, topic, n, RESOURCE_BYTES)))
+
+
+_publish_library()
 
 
 @_tool()
@@ -3216,7 +3437,7 @@ async def ask_user_choice(title: str, groups: list[dict[str, Any] | str], intro:
                     "choice_result(round_id, wait_s=600)."}
 
 
-@_tool()
+@_tool(reads=True)
 async def choice_result(round_id: str, wait_s: int = 0, ctx: Context | None = None) -> dict[str, Any]:
     """The user's answer to ask_user_choice (since 1.9.11). status "open" means not answered yet: call again with
     wait_s (at most 600). For each group: picks (asset ids with their file names), note, redo. With "apply" the picks
@@ -3250,7 +3471,7 @@ async def choice_result(round_id: str, wait_s: int = 0, ctx: Context | None = No
     return out
 
 
-@_tool()
+@_tool(reads=True)
 async def view_asset(asset_id: str, frames: int = 3, max_side: int = 1280) -> Any:
     """Shows an image, or frames spread over a video (start, middle, end), as pictures in this reply, so you can
     check a result yourself before you pass it on or build on it: faces and eyes, hands, lettering, whether the
@@ -3359,7 +3580,7 @@ async def _faces_note(asset_id: str) -> str:
     return f" Faces (distance between the eyes at 1080 rows, largest first): {sizes}.{verdict}"
 
 
-@_tool()
+@_tool(reads=True)
 async def system_check() -> dict[str, Any]:
     """Checks this computer the way the setup assistant in the app does (rule-based): graphics card and how it computes
     (NVFP4, INT8, ROCm or Vulkan), driver, PyTorch, system RAM, processor, the drive of the model folder with its bus,
@@ -3379,7 +3600,7 @@ async def system_check() -> dict[str, Any]:
             "models_per_task": {x["task"]: (x.get("model") or {}).get("id") for x in (data.get("plan") or {}).get("tasks", [])}}
 
 
-@_tool()
+@_tool(reads=True)
 async def estimate(kind: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
     """How long a planned call will take on this computer and what quality to expect, before you run it. Works on
     NVIDIA and on AMD Radeon; nothing is computed.
@@ -3505,7 +3726,7 @@ async def estimate(kind: str, params: dict[str, Any] | None = None) -> dict[str,
 
 
 
-@_tool()
+@_tool(reads=True)
 async def recommend(task: str, seconds: float | None = None, max_minutes: float | None = None) -> dict[str, Any]:
     """Orientation before you plan a job (since 1.9.14): for a task, the measured best way on THIS computer with the
     best quality in an acceptable time, the alternatives with the reason they come second, what to avoid, and the time
@@ -3686,7 +3907,7 @@ async def studio_transcribe(project_id: str, clip_id: str, language: str = "auto
                     "Show the text to the user and correct mistakes with text.update."}
 
 
-@_tool()
+@_tool(reads=True)
 async def studio_estimate(project_id: str, scene_ids: list[str] | None = None, final: bool = False) -> dict[str, Any]:
     """Estimated computing time per scene before you generate, built from the same requests as studio_generate:
     measured on this machine once a model has run twice ('history'), otherwise estimated from the hardware catalog
@@ -3712,7 +3933,7 @@ async def studio_estimate(project_id: str, scene_ids: list[str] | None = None, f
     return {"ok": True, "scenes": scenes, "total_s": total, "unknown": len(scenes) - len(known)}
 
 
-@_tool()
+@_tool(reads=True)
 async def studio_projects() -> list[dict[str, Any]]:
     """Studio projects (newest first): id, name, number of scenes and clips, length of the edit in seconds."""
     async with await _client() as c:
@@ -3770,7 +3991,7 @@ async def studio_plan_scenario(scenario: str, seconds: float = 60.0, style: str 
         return {"ok": True, **r.json()}
 
 
-@_tool()
+@_tool(reads=True)
 async def studio_get(project_id: str, conform_plan: bool = False) -> dict[str, Any]:
     """A Studio project in compact form: scenes (status empty/running/done/error, take, error, hints), markers (kind,
     name, comment, params, done), tracks (hidden, muted), clips (track, start_s, end_s, speed, transition) and the

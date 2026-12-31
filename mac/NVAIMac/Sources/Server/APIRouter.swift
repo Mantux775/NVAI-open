@@ -25,7 +25,9 @@ enum APIRouter {
          // auf dem gemieteten Server: im Video tauschen, Produktdruck wiederherstellen, Video verdoppeln
          "video_edit", "text_restore", "video_upscale",
          // seit 1.12.4: Fassung eines Studio-Projekts in anderem Format, Paket für soziale Netzwerke
-         "studio_reformat", "social_package"]
+         "studio_reformat", "social_package",
+         // seit 1.15.0: Papierkorb des Verlaufs (/api/trash, /api/trash/restore, /api/trash/empty)
+         "trash"]
             + (HelperModel.vision.installed ? ["restore_auto"] : [])
     }
 
@@ -242,18 +244,35 @@ enum APIRouter {
                     return .json(try await JobQueue.shared.cancel(c[0]).json)
                 }
                 // Mit den erzeugten Dateien wie unter Windows (seit 0.5.10); was ein Studio-Projekt nutzt, bleibt
-                guard let result = try await AssetDeletion.deleteJob(c[0]) else {
+                let forever = Self.forever(req)
+                guard let result = try await AssetDeletion.deleteJob(c[0], forever: forever) else {
                     throw APIError(404, t("Unbekannter Auftrag: \(c[0])", "Unknown job: \(c[0])"))
                 }
-                return .json(["ok": true, "assets": result.assets, "kept": result.kept,
-                              "freed_mb": (Double(result.bytes) / 1_048_576 * 100).rounded() / 100,
-                              "deleted": true, "id": c[0]])
+                return .json(["ok": true, "assets": result.assets, "kept": result.kept, "deleted": true, "id": c[0]]
+                    .merging(Self.deleted(result.bytes, forever)) { a, _ in a })
             }
             if route("DELETE", "/api/history") != nil {
                 // Verlauf leeren wie unter Windows (seit 0.5.10), `kind` = image, video oder audio
                 let kind = req.query["kind"].flatMap { $0.isEmpty ? nil : $0 }
-                let cleared = try await AssetDeletion.clearHistory(kind: kind)
-                return .json(["ok": true, "jobs": cleared.jobs, "assets": cleared.assets, "freed_mb": cleared.freedMB])
+                let forever = Self.forever(req)
+                let cleared = try await AssetDeletion.clearHistory(kind: kind, forever: forever)
+                return .json(["ok": true, "jobs": cleared.jobs, "assets": cleared.assets].merging(Self.deleted(cleared.bytes, forever)) { a, _ in a })
+            }
+            // Papierkorb des Verlaufs (seit 1.15.0, wie unter Windows)
+            if route("GET", "/api/trash") != nil {
+                let items = await AssetStore.shared.trash()
+                let brief = ["1", "true", "yes", "on"].contains((req.query["count_only"] ?? "").lowercased())
+                return .json(["count": items.count, "bytes": items.reduce(Int64(0)) { $0 + $1.bytes }, "items": brief ? [Any]() : items.map(\.json)])
+            }
+            if route("POST", "/api/trash/restore") != nil {
+                let ids = req.json?["ids"]?.arrayValue?.compactMap(\.stringValue)
+                let back = await AssetStore.shared.restoreTrash(ids)
+                if let ids, !ids.isEmpty, back.isEmpty { throw APIError(404, t("Liegt nicht mehr im Papierkorb", "It is no longer in the trash")) }
+                return .json(["ok": true, "restored": back])
+            }
+            if route("POST", "/api/trash/empty") != nil {
+                let gone = await AssetStore.shared.emptyTrash(req.json?["ids"]?.arrayValue?.compactMap(\.stringValue))
+                return .json(["ok": true, "assets": gone.count, "freed_mb": (Double(gone.bytes) / 1_048_576 * 100).rounded() / 100])
             }
             if let c = route("GET", "/api/jobs/:id/assets") {
                 let known = await JobQueue.shared.job(c[0]) != nil
@@ -277,10 +296,10 @@ enum APIRouter {
             }
             if let c = route("DELETE", "/api/assets/:id") {
                 // Clip im Schnitt eines Projekts: 409 wie unter Windows (seit 0.5.9), Antwort mit ok und freed_mb
-                switch await AssetDeletion.delete(c[0]) {
+                let forever = Self.forever(req)
+                switch await AssetDeletion.delete(c[0], forever: forever) {
                 case .deleted(let bytes):
-                    return .json(["ok": true, "freed_mb": (Double(bytes) / 1_048_576 * 100).rounded() / 100,
-                                  "deleted": true, "id": c[0]])
+                    return .json(["ok": true, "deleted": true, "id": c[0]].merging(Self.deleted(bytes, forever)) { a, _ in a })
                 case .notFound:
                     throw APIError(404, t("Unbekanntes Asset: \(c[0])", "Unknown asset: \(c[0])"))
                 case .inEdit(let project):
@@ -338,7 +357,10 @@ enum APIRouter {
                let response = try await StudioRoutes.handle(req, parts) { return response }
             if parts.count >= 2, parts[0] == "api", parts[1] == "forensic",
                let response = try await ForensicRoutes.handle(req, parts) { return response }
-            if let c = route("GET", "/files/:name") { return try file(c[0]) }
+            if let c = route("GET", "/files/:name") { return try file(AssetStore.shared.fileURL(c[0])) }
+            if let c = route("GET", "/files/\(AssetTrash.folder)/:id/:name") {
+                return try file(AssetTrash.place(Settings.assetsDirectory, c[0]).appendingPathComponent((c[1] as NSString).lastPathComponent))
+            }
             // Ton-Forensik (seit 0.5.7): Prüf-App, Prüfpaket mit Range, Änderungen und Exporte
             if parts.first == "review", let response = try await ReviewRoutes.handle(req, parts) { return response }
             return .error(404, t("Nicht gefunden: \(req.method) \(req.path)", "Not found: \(req.method) \(req.path)"))
@@ -671,7 +693,7 @@ enum APIRouter {
             do {
                 StudioMediaCache.shared.set(asset.id, try await StudioMediaProbe.probe(url: AssetStore.shared.fileURL(asset.filename)))
             } catch {
-                await AssetStore.shared.delete(asset.id)
+                await AssetStore.shared.delete(asset.id, forever: true)
                 throw unreadable
             }
         } else {
@@ -699,8 +721,16 @@ enum APIRouter {
         return .json(asset.json)
     }
 
-    static func file(_ name: String) throws -> HTTPResponse {
-        let url = AssetStore.shared.fileURL(name)
+    /// `?forever=true` an den Löschwegen: nicht in den Papierkorb
+    private static func forever(_ req: HTTPRequest) -> Bool { ["1", "true", "yes", "on"].contains((req.query["forever"] ?? "").lowercased()) }
+
+    /// Frei wird der Platz erst, wenn der Papierkorb geleert ist oder der Tag um ist
+    private static func deleted(_ bytes: Int64, _ forever: Bool) -> [String: Any] {
+        let mb = (Double(bytes) / 1_048_576 * 100).rounded() / 100
+        return ["freed_mb": forever ? mb : 0.0, "trash_mb": forever ? 0.0 : mb]
+    }
+
+    static func file(_ url: URL) throws -> HTTPResponse {
         // Gestreamt statt ganz geladen (seit 0.5.9): Ein ProRes-Export hat schnell einige GB, und die Antwort lag vorher
         // zweimal im Speicher (Datei und Antwort)
         var isDirectory: ObjCBool = false

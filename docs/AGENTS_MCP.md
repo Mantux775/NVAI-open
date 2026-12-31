@@ -54,6 +54,9 @@ url = "http://127.0.0.1:8100/mcp"
 
 `/mcp` in Codex shows the server.
 
+- **Rules and guide:** Codex shows its model only the first lines of a server's rules and cuts every tool answer at about
+  10,000 tokens. Since 1.15.0 NVAI-open therefore sends Codex the rules with the first answer of a session, and the guide
+  comes in parts that fit. Nothing to set up, and no hint for the agent needed.
 - **Long clips:** Codex gives up on a tool after 5 minutes. Since 1.13.0 NVAI-open hands back the running job shortly before
   that (`pending=true` with the `job_id`); it goes on with `job_status(job_id, wait_s=600)`.
 - **ChatGPT in the browser or on the phone** can't reach a server on your computer. It takes a public HTTPS address or
@@ -98,13 +101,14 @@ default `%LOCALAPPDATA%\NV-AI`; a source checkout can leave it out). If NVAI-ope
 | `health` | Always first: backend, active models, queues; `hardware` names the card that computes and how reliable time figures are on it |
 | `estimate` | Time and quality of a planned call on this card before you start it: seconds, where the figure comes from (measured here, scaled from the reference card, or rough), the model's recommended settings and what a deviation costs (since 1.6.1) |
 | `recommend` | Since 1.9.14: the measured best way for a task on this computer (talking close-up, scene with people, fast body motion, long take, images, sound, voice, 3D): model, suggested call, settings, limits, what to avoid, the time on this card, alternatives with the reason they come second, the `guide()` topic. Call it first when you plan a job. |
-| `guide` | `guide("overview")` first (since 1.9.16: the long introduction; the server instructions themselves are only a short summary, because clients cut them off), then this guide by topic (`studio`, `video`, `images`, `settings`, `best` …): read `guide("studio")` and `guide("video")` before building a video from an idea |
+| `guide` | `guide("overview")` first (since 1.9.16: the long introduction; the server instructions themselves are only a short summary, because clients cut them off), then this guide by topic (`studio`, `video`, `images`, `settings`, `best` …): read `guide("studio")` and `guide("video")` before building a video from an idea. A topic too long for your program comes in parts (`part=2`), and every topic is also an MCP resource, `nvai://guide/<topic>` (both since 1.15.0) |
 | `compute_engine` | Read or set what computes images and videos: ComfyUI or stable-diffusion.cpp through CUDA or Vulkan (since 0.5.35), and how much graphics memory the Vulkan engine may use (since 1.9.15) |
 | `ask_user_choice` / `choice_result` | Let the user pick between candidates (start images, takes, drafts, voices) in a window of NVAI-open that also compares them on top of each other, then read the answer (since 1.9.11, see [Letting the user choose](#letting-the-user-choose)) |
 | `free_vram` | Unload ComfyUI and the workers; `restart=True` also ends their processes so the next job starts fresh (since 1.9.11) |
 | `list_models` | Catalog; without `kind=` a short overview of everything, with `kind="image"`, `"video"` … the full rows, `detailed=true` adds pros, cons and `features` (recommended and installed models first; rows with `short: true` were cut so that the answer stays readable), `model_id=` returns one model in full |
 | `download_model` / `delete_model` / `set_active_model` | Model management |
-| `add_lora` / `update_lora` | Add a LoRA file from this computer (e.g. one the user trained) and assign it to its models; change the assignment (since 0.5.24) |
+| `add_model` | Models and LoRAs that are not in the catalog (since 1.15.0): `add_model("krea 2")` searches Hugging Face, `add_model("D:/ComfyUI/models")` looks through a folder on this computer; both say per file whether it runs here and why. `add=True` with one file links it or downloads it (size and license first, then the user's yes). See [More models](MODELS.md#more-models-the-search-and-your-own-files) |
+| `add_lora` / `update_lora` | Copy a LoRA file from this computer (e.g. one the user trained) and assign it to its models; change the assignment (since 0.5.24) |
 | `generate_image` | Image → file paths |
 | `expand_prompt` | A few words → a full prompt; `target` = `image`, `scene` (since 1.9.16: one text for a Studio scene's start image and clip; `people="Ben = a boy around seven; Lena = a girl"` for its cards), `scene_silent`, `video`, `video_sound`, `video_start`, `video_multishot`, `minimax`, `sfx`, `music_sa3`, `3d`, or an image into words: `describe` (a person or object for a character card) and `style` (its art style) (images, sound and 3D need FLUX 3 downloaded; the video targets are written since 1.9.16 by a plain Qwen3.5-9B from MOSS-Image or Qwen3-VL-4B from FLUX 3 or Krea 2 in 2 to 7 s; `minimax` prefers Qwen3.5-9B, the optional file "Prompt preparation" of MiniMax H3, and reads the start image from `reference_asset_ids`) |
 | `generate_audio` | Sound effect or music → file paths |
@@ -130,7 +134,8 @@ default `%LOCALAPPDATA%\NV-AI`; a source checkout can leave it out). If NVAI-ope
 | `studio_social_package` | Versions of a finished Studio edit for TikTok, Instagram and Facebook (since 1.9.1): one export per needed format (1080 × 1920, 1080 × 1350, 1920 × 1080 for `facebook_video`), `fit` blur/fill/fit for a film of another shape, texts inside each platform's safe area, `subtitles` puts the spoken lines on a text track first (`text.subtitles`), a post text with hashtags from the local language model in the chosen language, a package with an approval flag. Never posts; only the user approves |
 | `recompute_face` | Image or video + the person's original photo → the face redrawn from the photo (FLUX 3), in a video tracked onto the head in every frame; for clips without speech. `method="video"` (1.8.7): LTX-2.5 redraws the mouth to the clip's own sound, for clips with speech, no photo |
 | `restore_product_text` | Video + a sharp picture of the product → the melted product print replaced by the real one (CPU only, since 2 Dec 2026) |
-| `list_assets` / `delete_asset` / `clear_history` | History |
+| `list_assets` / `delete_asset` / `clear_history` | History; deleting moves things to the trash for a day (since 1.15.0) |
+| `trash` | List, restore or empty what was deleted from the history within the last 24 hours (since 1.15.0) |
 | `view_asset` | Shows an image or frames of a video as pictures in the reply: check every result yourself |
 | `system_check` | Checks this computer like the setup assistant: card, driver, PyTorch, RAM, model drive with a read test, findings, the model per task (since 1.5.0) |
 | `copy_asset` | Copy an asset into a project, e.g. `Assets/Generated/` |
@@ -271,6 +276,7 @@ English page (since 1.7.0).
 | Quality through editing | leave `master` on (default); YouTube 1080p at 24 Mbit/s | export from the lossless copy 42.3 dB instead of 37.7 from the MP4 |
 | MiniMax H3 (in the EU, the UK, South Korea and the USA only with a license of the user's own, private use and the results included) | the prompt decides most: MiniMax's order (start image as it is, action with its pace, camera last), 200 to 350 words, see `guide("minimax")`; best picture: a start image and `quality="refine"`, preselected where `features.refine` is true: two passes, the second with NVIDIA's refiner, 5.2 s at 1920 × 1056 in about 6:30 min, then `finalize_video` for the approved take (about 4:45 min); without its two extra files one pass at 1344 × 768. 20 steps + `sparse_attention="spark-attn"` + `step_cache=True` + `int8_attention=True` are preselected, no turbo LoRA. Since 1.13.0 ComfyUI 0.50 computes it on an RTX 50 with 40 GB of system RAM or more, in one piece up to 10.1 s; tela on RTX 30/40 and with less memory (with 32 GB or less its INT4 version `tela_int4`, unmeasured); describe the pace of every movement ([MINIMAX_QUALITY.md](MINIMAX_QUALITY.md#best-picture-start-image-and-two-passes)) | two passes, 5.2 s: 386 s in ComfyUI 0.50, 395 s with tela; 10.1 s in 819 s (ComfyUI 0.50); one pass at 1920 × 1088: 682 s, in ComfyUI 0.46 it was 1207 s; the turbo LoRA (8 steps, 269/356 s) lost side action and much of the sound at 1080p; it moves half as much as LTX-2.5 or less, so take LTX-2.5 for lively shots |
 | Is the GPU free? | `health()` and its `gpu_busy` before any GPU work; tell the user about other programs and ask | a browser tab playing video (video decoder 4.7 %, 3D 4 %) was enough to halve LTX-2.5 earlier; a resting AI worker of another project held 0.23 GB during a comparison |
+| MAGI-2 (`magi2-qtip15-mix`, NVIDIA from RTX 30, 134 GB on an SSD) | Single clips in Full HD with sound, when you have time; leave size and steps empty, always `wait=False`; say before the first clip that it is non-commercial only, videos included | 5 s at 1920 × 1088 in about 15 minutes on an RTX 5060 Ti with 64 GB of memory; LTX-2.5 makes the same clip in about 4 |
 | Kandinsky 6 (NVIDIA; sound non-commercial, video VAE not licensed in the EU) | Pro when LTX-2.5 misses the action; picture in the prompt with spoken words as `<S>…<E>`, the sound in `audio_prompt` with loud sources named; a start image in the video format | Pro kept action and face, about 9 min for 5 s at 864 × 480 with the preselected INT8 attention, black bars without a start image; Lite about 5 min, objects fell apart |
 | Sound effects / music | Stable Audio Open / Stable Audio 3 Medium | describe the sound for effects; music as one sentence with BPM, up to 5 minutes, no vocals |
 | A song in the user's own voice | `sing_with_voice(song_asset_id, voice_asset_id, start_s=…, end_s=…)`: 30 s first, then the whole song; one lead voice, a spoken sample of 10–20 s, the pitch of the song (default); loudness and room (`voice_db`, `room`) afterwards | six passes, the cleanest per line: 30 s in ~110 s, 153 s in ~6.5 min on an RTX 5060 Ti; a speech recognizer got as many words out of the mix as out of the original |
@@ -301,11 +307,12 @@ Measured on an RTX 5060 Ti 16 GB (PCIe 4.0 x8) with a Ryzen 7 5700X and 64 GB of
 | A song sung in another voice: 30 s / 153 s (six passes) / 153 s with one pass / only loudness or room changed | SoulX-Singer SVC | ~110 s / ~6.5 min / ~2 min / ~8 s |
 | Video with sound 1280 × 704, 5 s; with a start image (INT8 attention) | LTX-2.5 NVFP4 | ~76 s; ~86 s |
 | Start and end image 5 s / loop 4 s, 1280 × 704 | LTX-2.5 NVFP4 | ~104 s / ~78 s |
-| Video 1920 × 1088, 5 s, standard / DFR (INT8 attention) | LTX-2.5 NVFP4 | ~160 s / ~240 s |
-| 1920 × 1088 from a start image, DFR 8 s | LTX-2.5 NVFP4 | ~520 s |
+| Video 1920 × 1088, 5 s, standard / DFR (INT8 attention, DFR with Spark) | LTX-2.5 NVFP4 | ~160 s / ~217 s |
+| 1920 × 1088 from a start image, DFR 8 s, with Spark | LTX-2.5 NVFP4 | ~373 s |
 | Draft of a 1080p clip, 5 s / "⇧ Final" from it | LTX-2.5 NVFP4 | ~85 s / ~230 s |
 | "Best picture", 5.2 s at 1920 × 1056 / its draft / "⇧ Final" from it | MiniMax H3 INT8 in ComfyUI 0.50 (with tela) | ~386 s / ~270 s / ~195 s (~395 / ~300 / ~160 s) |
 | "Best picture", 10.1 s in one piece at 1920 × 1056 | MiniMax H3 INT8 in ComfyUI 0.50 | ~819 s |
+| Video 1920 × 1088, 5 s from text or a start image / 8 s | MAGI-2 | about 15 minutes / about 24 minutes |
 | Extend a 1920 × 832 clip by 3 s, DFR (before 1.10.0) | LTX-2.5 NVFP4 | ~146–150 s |
 | Video to a given sound, 20 s, 1024 × 576 | LTX-2.5 NVFP4 | ~270 s |
 | Video 1280 × 720, 5 s, Lightning + INT8 attention: from text / from a start image | Wan 2.2 A14B fp8 | ~290 s / ~310 s |
@@ -714,7 +721,7 @@ sound in one pass, MP4. W4A8 keeps 4-bit weights and computes with INT8 kernels:
 LTX-2.x Community License, free below US$10 million annual revenue; label published clips as AI-generated. `fps=24`, sizes from `features.sizes` (multiples of 64;
 1280 × 704 is 720p, 1920 × 1088 is 1080p), frames 8n+1 (97 = 4 s, 121 = 5 s, up to 481 = 20 s). Prefer the higher
 quality and say what it costs: 1920 × 1088 takes about twice as long as 1280 × 704, `quality="dfr"` about one and a half
-times that. On 16 GB a 1080p clip with DFR may be up to about 8.5 s long (8 s took 522 s; 10 s did not fit);
+times that. On 16 GB a 1080p clip with DFR may be up to about 8.5 s long (8 s took 373 s with Spark; 10 s did not fit);
 `features.mp_frames` has the limit for every size, and longer scenes are built from parts.
 
 **Writing the prompt** (Lightricks' order): one paragraph in the present tense, 4–8 sentences: shot → setting and
@@ -1032,6 +1039,13 @@ Measured with one character over many comedy clips and an explainer video:
   the license: the sound is non-commercial (audio VAE CC BY-NC), the video VAE is not licensed in the EU, UK and South
   Korea. Without a start image Pro put black bars at the top and bottom (2 of 2 clips, with and without
   "cinematic"); give it a start image in the video format.
+- **MAGI-2** (since 1.15.0, `magi2-qtip15-mix`, NVIDIA from RTX 30, 134 GB on a fast SSD, 64 GB of memory recommended): picture and
+  sound in one pass at 1920 × 1088 or 1088 × 1920 and 25 fps, from text, a start image or a given sound (`audio_asset_id`: it stays
+  as it is, the picture is made for it), 2 to 8 s (frames 8n+2, up to 202), 8 fixed steps with CFG 1 (no negative prompt), no
+  Spark and no draft. It takes about 15 minutes for 5 s and about 24 minutes for 8 s on an RTX 5060 Ti: tell the user first, use `wait=False`.
+  **Non-commercial only, and that includes the videos**; real people only with their consent. Prompt: style and place, action in
+  order, camera, sound last, spoken words in quotation marks; without speech end with "No music or speech." In the tests faces, teeth and
+  hands stayed clean, a little crisper than LTX-2.5, which makes the same clip in about 4 minutes: take MAGI-2 for a single clip, not for a series.
 - **Wan 2.1 VACE 1.3B** (since 0.5.36, `wan21-vace-1.3b`, Apache-2.0): one `reference_asset_ids` image sets the
   character, the prompt the scene; 832 × 480 at 16 fps, 2 s in 207 s with ComfyUI. It also runs through Vulkan on
   older Radeons and Intel cards (2 s in 276 s on the same card); there it encodes its context in tiles.
@@ -1240,7 +1254,7 @@ the measurements behind them are in the sections below and in [Video](#video).
    longer than the video.
 8. **Generate:** `studio_generate(wait=False)` when it takes more than a few minutes, then poll `studio_get`. When you
    expect to choose between takes, set `project.update {"video_quality": "draft"}` first (since 1.10.0): every clip then
-   computes only its first stage (LTX-2.5, 5 s in 1080p: 84 instead of 240 s; soft, but with the real motion, faces and
+   computes only its first stage (LTX-2.5, 5 s in 1080p: 84 instead of 217 s; soft, but with the real motion, faces and
    sound), and `studio_generate(final=True)` finishes exactly the chosen ones. Check
    every take with `view_asset` (three frames of a video): faces and eyes, hands, lettering, whether the action happened.
    For a miss, set a new seed with `scene.update` and generate that scene again; the old take stays. You cannot hear:
@@ -1744,6 +1758,8 @@ Apache-2.0.
   model, and nobody may be imitated without their consent. Read on 25 December 2026, version of 11 November 2026
   ([text](https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2_x)).
 - **MiniMax H3:** not allowed in the EU, UK, South Korea and USA without a separate license, private use and the results included.
+- **MAGI Model Community License** (MAGI-2): non-commercial only, the model and its results; anything commercial needs a written license
+  from Sand.ai. Real people only with their consent, no pornographic content, the results must not train other AI models.
 - **Hunyuan3D:** not licensed in the EU, UK and South Korea; use TripoSG (MIT).
 - Unproblematic: Qwen-Image-2512, MOSS-Image, SDXL, FLUX schnell, Wan, Chroma, TripoSG, TRELLIS.2, SeedVR2, SoulX-Singer.
 

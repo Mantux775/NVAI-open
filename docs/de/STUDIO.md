@@ -377,7 +377,7 @@ Bildern, LoRAs und Stimme, „+ Figur aus LoRA …“ macht eine aus einer LoRA,
   sind es 2,5). Bei jeder anderen die Beschreibung selbst schreiben und die Farben nennen: Was dort fehlt, rät die
   LoRA. Dieselbe Liste steht in jeder Szene unter „Charakterkarten“ und setzt die neue Figur gleich in diese Szene, und
   unter Generieren → Charakterblätter.
-- **Aussehen:** eine oder mehrere LoRAs (eigene Dateien unter „Modelle“ → „LoRA-Datei hinzufügen“, siehe
+- **Aussehen:** eine oder mehrere LoRAs (eigene unter „Modelle“ → „Eigene Dateien einbinden“, siehe
   [LORAS.md](LORAS.md)). Jede Szene nimmt die, die zu ihrem Modell passen; eine Figur kann also eine LoRA für
   Standbilder (Qwen-Image) und eine für Clips (LTX-2) haben. Die Trigger-Wörter kommen von selbst vorn in den Prompt.
 - **Stimme:** wie bei einer Sprecher-Szene: beschreiben, vom Take einer Sprecher-Szene übernehmen oder aus einer
@@ -830,7 +830,7 @@ Gemessen auf einer RTX 5060 Ti 16 GB:
 
 | | |
 |---|---|
-| LTX-2.5-Clip, 5 s in 1920 × 1088, Standard / höchste Qualität (DFR), mit INT8-Attention | 160 s / 240 s |
+| LTX-2.5-Clip, 5 s in 1920 × 1088, Standard / höchste Qualität (DFR, mit Spark) | 160 s / 217 s |
 | Standbild mit Krea 2 / 20 s Musik mit Stable Audio 3 | 25 s / rund 7 s |
 | Export von 5 s in 1080p für YouTube | 4 s |
 

@@ -297,7 +297,7 @@ enum CardSource {
         var gone = 0, kept = 0, bytes: Int64 = 0
         for r in made(c) {
             if used.contains(r.id) { kept += 1; continue }
-            if case .deleted(let freed) = await AssetDeletion.delete(r.id) { gone += 1; bytes += freed }
+            if case .deleted(let freed) = await AssetDeletion.delete(r.id, forever: true) { gone += 1; bytes += freed }
         }
         return (gone, kept, bytes)
     }

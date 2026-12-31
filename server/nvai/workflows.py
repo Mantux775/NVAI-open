@@ -274,6 +274,10 @@ def _pick(p: dict[str, Any], d: dict[str, Any], key: str) -> Any:
 
 def _fname(f: dict[str, Any]) -> str:
     """Dateiname, wie ComfyUI ihn in models/<target>/ sieht."""
+    if f.get("comfy"):  # Name im Ordner eigener Modelle (own_models); ein Server rechnet unter Linux
+        from . import remote   # spät: remote hängt an weiteren Modulen
+
+        return f["comfy"].replace("\\", "/") if remote.active() else f["comfy"]
     return f.get("as") or Path(f["file"]).name
 
 
@@ -289,7 +293,7 @@ def _file_by_target(entry: dict[str, Any], target: str, contains: str = "") -> s
     """Erste Datei fuer diesen Zielordner. `contains` trennt mehrere Dateien im
     selben Ordner -- Wan 2.2 A14B legt z. B. beide Experten in diffusion_models."""
     for f in entry["files"]:
-        if f["target"] == target and (not contains or contains in f["file"]):
+        if f["target"] == target and (not contains or contains in (f.get("role") or f["file"])):
             return _fname(f)
     where = f"'{target}'" + (
         t(f" mit '{contains}' im Namen", f" with '{contains}' in its name") if contains else "")
@@ -2701,3 +2705,12 @@ DEFAULTS.setdefault(_longcat.WORKFLOW, {"steps": _longcat.STEPS, "cfg": _longcat
 FIXED_SETTINGS[_longcat.WORKFLOW] = _FIXED_ALL
 I2V_WORKFLOWS.add(_longcat.WORKFLOW)
 VIDEO_WORKFLOWS.add(_longcat.WORKFLOW)
+# MAGI-2 (magi2.py): kleine erste Stufe mit 12,5 Bildern je Sekunde, der Refiner verdoppelt; 8n+2 Bilder
+from . import magi2 as _magi2  # noqa: E402
+FRAME_GRID.update(_magi2.FRAME_GRID)
+MODULE_BUILDERS.update(_magi2.BUILDERS)
+DEFAULTS.setdefault(_magi2.WORKFLOW, {"steps": _magi2.STEPS, "cfg": _magi2.CFG, "sampler": "euler",
+                                      "scheduler": "magi2_shifted"})
+FIXED_SETTINGS[_magi2.WORKFLOW] = _FIXED_ALL
+OPTIONAL_START_WORKFLOWS.add(_magi2.WORKFLOW)
+VIDEO_WORKFLOWS.add(_magi2.WORKFLOW)

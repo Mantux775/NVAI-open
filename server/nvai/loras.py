@@ -34,6 +34,9 @@ BASES: dict[str, str] = {
     "wan-14b": "Wan 14B (2.1, 2.2 A14B)",
     "ltx2": "LTX-2 / LTX-2.3",
     "ltxv": "LTX-Video 0.9",
+    "flux3": "FLUX 3 Image Klein",
+    "krea2": "Krea 2",
+    "moss": "MOSS-Image",
 }
 
 # Welche LoRA-Basen ein Katalog-Workflow nimmt. Fehlt ein Workflow, nimmt er keine LoRAs.
@@ -52,6 +55,11 @@ WORKFLOW_BASES: dict[str, tuple[str, ...]] = {
     "ltx23": ("ltx2",),
     "ltx25": ("ltx2",),
     "ltxv_t2v": ("ltxv",),
+    # seit 1.15.0; ComfyUI 0.50 kennt die Namen beider Schreibweisen (comfy/lora.py: Flux3, Krea2, MOSSImage)
+    "flux3_klein": ("flux3",),
+    "flux3_klein_base": ("flux3",),
+    "krea2_turbo": ("krea2",),
+    "moss_image": ("moss",),
 }
 # MiniMax H3 (minimax.py): LoRA-Basen der Startbild- und der Referenz-Fassung (Turbo-LoRAs von lightx2v)
 from .minimax import LORA_BASES as _MINIMAX_BASES, LORA_LABELS as _MINIMAX_LABELS  # noqa: E402
@@ -64,6 +72,7 @@ _HF_BASE_HINTS: list[tuple[str, str]] = [
     ("stable-diffusion-xl", "sdxl"), ("sdxl", "sdxl"), ("pony", "sdxl"), ("illustrious", "sdxl"),
     ("noobai", "sdxl"), ("stable-diffusion-v1-5", "sd15"), ("qwen-image", "qwenimage"),
     ("z-image", "zimage"), ("flux.1", "flux1"), ("chroma", "flux1"), ("flux.2-klein", "flux2"),
+    ("flux.3", "flux3"), ("flux-3", "flux3"), ("krea-2", "krea2"), ("krea2", "krea2"), ("moss-image", "moss"),
     ("wan2.1-t2v-1.3b", "wan-1.3b"), ("wan2.2-ti2v-5b", "wan-5b"), ("wan2.1", "wan-14b"),
     ("wan2.2", "wan-14b"), ("ltx-2", "ltx2"), ("ltx-video", "ltxv"),
 ]
@@ -107,11 +116,24 @@ def is_lora(keys: list[str]) -> bool:
     low = [k.lower() for k in keys]
     return any(".lora_a." in k or ".lora_b." in k or "lora_down" in k or "lora_up" in k
                or ".lora.down." in k or k.startswith("lora_unet_") or k.startswith("lora_te")
+               # LoKr, LoHa und reine Differenzen lädt ComfyUI wie eine LoRA (Krea 2 und MOSS-Image gibt es oft als LoKr)
+               or ".lokr_w" in k or ".hada_w" in k or k.endswith((".diff", ".diff_b", ".lora_a", ".lora_b"))
                for k in low)
 
 
-def detect(header: dict[str, Any]) -> tuple[str | None, str]:
-    """(LoRA-Basis oder None, Erklaerung) aus einem safetensors-Kopf."""
+def _minimax_base(name: str) -> str:
+    """H3-Image, Referenz- oder Startbild-Fassung: Die Köpfe sind gleich, nur der Name verrät es (änderbar unter „Meine LoRAs“)"""
+    from . import minimax
+
+    low = name.lower()
+    if "image" in low:
+        return minimax.LORA_IMAGE
+    return minimax.LORA_REF2VA if re.search(r"ref2v|r2v|swap|reference", low) and not re.search(r"fl2v|t2v|i2v", low) else minimax.LORA_FL2VA
+
+
+def detect(header: dict[str, Any], name: str = "") -> tuple[str | None, str]:
+    """(LoRA-Basis oder None, Erklaerung) aus einem safetensors-Kopf. `name` (Repo und Datei) entscheidet nur, wo der
+    Kopf mehrere Modelle zulaesst (MiniMax H3)."""
     keys = [k for k in header if k != "__metadata__"]
     if not is_lora(keys):
         return None, t("Keine LoRA.", "Not a LoRA.")
@@ -121,6 +143,20 @@ def detect(header: dict[str, Any]) -> tuple[str | None, str]:
     def has(rx: str) -> bool:
         return re.search(rx, joined, re.M) is not None
 
+    # Modelle mit eigenen Modulnamen zuerst (seit 1.15.0, an echten LoRAs von Hugging Face geprueft): FLUX 3 und MiniMax
+    # liefen sonst als FLUX.1 bzw. Qwen-Image durch
+    if has(r"(^|_)(content_)?mode_blocks_(image|text|video|audio)"):
+        dim = _in_dim(header, r"mode_blocks_image_\d+_(attn_to_k|attn_out|k_proj|q_proj|qkv)")
+        if dim in (3072, None):
+            return "flux3", t("FLUX-3-Klein-LoRA", "FLUX 3 Klein LoRA")
+        return None, t(f"FLUX-3-LoRA für eine andere Größe (Breite {dim}).", f"FLUX 3 LoRA for another size (width {dim}).")
+    if has(r"(^|_)blocks_\d+_attn_(gate|w[qkvo])_") or has(r"(^|_)transformer_blocks_\d+_attn_to_gate_"):
+        return "krea2", t("Krea-2-LoRA", "Krea 2 LoRA")
+    if has(r"(^|_)layers_\d+_proj_(ffn_(down|up_gate)|qkv|[qkvo]|out)_"):
+        return "moss", t("MOSS-Image-LoRA", "MOSS-Image LoRA")
+    if has(r"(^|_)blocks_\d+_(attn_(out|qkv)_proj|adaln_proj_linear)_") or has(r"(^|_)token_refiner_(refiner_)?blocks_\d+_attn_"):
+        base = _minimax_base(name)
+        return base, t(f"LoRA für {BASES[base]}", f"LoRA for {BASES[base]}")
     # SD-Familie: kohya-Namen oder Diffusers-UNet
     if any(k.lower().startswith(("lora_unet_", "lora_te")) for k in keys) or has(r"(^|_)(input|down)_blocks_"):
         if has(r"^lora_te2_|^te2_") or has(r"input_blocks_[78]_1_transformer_blocks_[1-9]"):

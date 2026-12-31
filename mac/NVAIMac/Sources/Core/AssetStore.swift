@@ -66,6 +66,7 @@ actor AssetStore {
             }
         }
         loaded = true
+        _ = freshTrash()  // was länger als einen Tag im Papierkorb liegt, geht jetzt
         AssetSnapshot.shared.set(assets)
     }
 
@@ -402,7 +403,7 @@ actor AssetStore {
     func removeVoice(_ id: String, keepFile: Bool) throws -> Int64 {
         load()
         guard let i = assets.firstIndex(where: { $0.id == id }), VoiceLibrary.isVoice(assets[i]) else { throw Self.noVoice }
-        guard keepFile else { return remove([id]).bytes }
+        guard keepFile else { return remove([id], forever: true).bytes }
         assets[i].meta[VoiceLibrary.marker] = nil
         save()
         return 0
@@ -490,16 +491,11 @@ actor AssetStore {
     static let imageSuffixes = ["png", "jpg", "jpeg", "webp", "tif", "tiff", "heic"]
     static let mediaSuffixes = ["mp4", "mov", "m4v", "wav", "mp3", "m4a", "aac", "aif", "aiff", "flac", "caf"]
 
+    /// Einen Eintrag samt Datei löschen: Er liegt noch einen Tag im Papierkorb, mit `forever` nicht.
     @discardableResult
-    func delete(_ id: String) -> Bool {
+    func delete(_ id: String, forever: Bool) -> Bool {
         load()
-        guard let index = assets.firstIndex(where: { $0.id == id }) else { return false }
-        try? FileManager.default.removeItem(at: fileURL(assets[index].filename))
-        removeSubtitles(assets[index])
-        assets.remove(at: index)
-        save()
-        AssetSnapshot.shared.markDeleted(id)
-        return true
+        return remove([id], forever: forever).count > 0
     }
 
     /// Was daneben liegt (Untertitel, verlustfreie Kopie), geht mit
@@ -507,32 +503,130 @@ actor AssetStore {
         for name in Self.besides(r) { try? FileManager.default.removeItem(at: fileURL(name)) }
     }
 
-    /// Mehrere Assets samt Dateien löschen, ein Speichern für alle. Gibt Anzahl und freigewordene Bytes zurück.
-    private func remove(_ ids: Set<String>) -> (count: Int, bytes: Int64) {
+    /// Mehrere Assets samt Dateien löschen, ein Speichern für alle: in den Papierkorb, mit `forever` endgültig. Gibt Anzahl und
+    /// Bytes der Dateien zurück.
+    private func remove(_ ids: Set<String>, forever: Bool) -> (count: Int, bytes: Int64) {
         guard !ids.isEmpty else { return (0, 0) }
         let fm = FileManager.default
         var removed: [String] = []
+        var discarded: [AssetTrash.Item] = []
         var bytes: Int64 = 0
         assets.removeAll { r in
             guard ids.contains(r.id) else { return false }
-            let url = fileURL(r.filename)
-            bytes += ((try? fm.attributesOfItem(atPath: url.path))?[.size] as? NSNumber)?.int64Value ?? 0
-            try? fm.removeItem(at: url)
-            removeSubtitles(r)
+            let size = ([r.filename] + Self.besides(r)).reduce(Int64(0)) { $0 + Self.size(fileURL($1)) }
+            bytes += size
+            if !forever, discard(r) {
+                discarded.append(.init(record: r, deletedAt: Date().timeIntervalSince1970, bytes: size))
+            } else {
+                try? fm.removeItem(at: fileURL(r.filename))
+                removeSubtitles(r)
+            }
             removed.append(r.id)
             return true
         }
         guard !removed.isEmpty else { return (0, 0) }
+        if !discarded.isEmpty {
+            let new = Set(discarded.map(\.id))
+            AssetTrash.write(freshTrash().filter { !new.contains($0.id) } + discarded, directory)
+        }
         save()
         for id in removed { AssetSnapshot.shared.markDeleted(id) }
         return (removed.count, bytes)
+    }
+
+    private static func size(_ url: URL) -> Int64 {
+        ((try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? NSNumber)?.int64Value ?? 0
+    }
+
+    // MARK: Papierkorb (seit 1.15.0, AssetTrash)
+
+    /// Die Dateien eines Eintrags in den Papierkorb legen. false: Es gibt keine Datei mehr, oder sie ließ sich nicht verschieben.
+    private func discard(_ r: AssetRecord) -> Bool {
+        let fm = FileManager.default, place = AssetTrash.place(directory, r.id)
+        guard fm.fileExists(atPath: fileURL(r.filename).path) else { return false }
+        try? fm.removeItem(at: place)  // dieselbe Kennung lag schon einmal darin (Paket erneut importiert und gelöscht)
+        do {
+            try fm.createDirectory(at: place, withIntermediateDirectories: true)
+            try fm.moveItem(at: fileURL(r.filename), to: place.appendingPathComponent(r.filename))
+        } catch {
+            AppLog.error("Not moved to the trash, deleted instead: \(error.localizedDescription)")
+            try? fm.removeItem(at: place)
+            return false
+        }
+        for name in Self.besides(r) { try? fm.moveItem(at: fileURL(name), to: place.appendingPathComponent(name)) }
+        return true
+    }
+
+    /// Was noch keinen Tag im Papierkorb liegt; Älteres verschwindet dabei vom Datenträger
+    private func freshTrash() -> [AssetTrash.Item] {
+        let items = AssetTrash.read(directory), now = Date().timeIntervalSince1970
+        let old = items.filter { $0.expiresAt < now }
+        guard !old.isEmpty else { return items }
+        for i in old { try? FileManager.default.removeItem(at: AssetTrash.place(directory, i.id)) }
+        let fresh = items.filter { $0.expiresAt >= now }
+        AssetTrash.write(fresh, directory)
+        return fresh
+    }
+
+    /// Das zuletzt Gelöschte zuerst
+    func trash() -> [AssetTrash.Item] {
+        load()
+        guard loaded else { return [] }
+        return freshTrash().sorted { $0.deletedAt > $1.deletedAt }
+    }
+
+    /// Zurück in den Verlauf, ohne `ids` alles. Ist ein Dateiname inzwischen vergeben, bekommt die Datei einen freien.
+    func restoreTrash(_ ids: [String]?) -> [String] {
+        load()
+        guard loaded else { return [] }
+        let items = freshTrash(), wanted = ids.map(Set.init), fm = FileManager.default
+        var back: [String] = []
+        for item in items where wanted?.contains(item.id) ?? true {
+            let place = AssetTrash.place(directory, item.id)
+            var r = item.record
+            for name in [r.filename] + Self.besides(r) {
+                let from = place.appendingPathComponent(name)
+                guard fm.fileExists(atPath: from.path) else { continue }
+                var free = name
+                let stem = (name as NSString).deletingPathExtension, ext = (name as NSString).pathExtension
+                while fm.fileExists(atPath: fileURL(free).path) { free = "\(stem)-\(Self.newID("bck").dropFirst(4).prefix(8)).\(ext)" }
+                guard (try? fm.moveItem(at: from, to: fileURL(free))) != nil else { continue }
+                if free != name {
+                    if r.filename == name { r.filename = free }
+                    r.meta = r.meta.mapValues { $0.stringValue == name ? .string(free) : $0 }
+                }
+            }
+            guard fm.fileExists(atPath: fileURL(r.filename).path) else { continue }
+            if !assets.contains(where: { $0.id == r.id }) { assets.append(r) }
+            try? fm.removeItem(at: place)
+            back.append(r.id)
+        }
+        guard !back.isEmpty else { return [] }
+        AssetTrash.write(items.filter { !back.contains($0.id) }, directory)
+        assets.sort { $0.createdAt < $1.createdAt }
+        save()
+        return back
+    }
+
+    /// Endgültig löschen, ohne `ids` den ganzen Papierkorb
+    func emptyTrash(_ ids: [String]?) -> (count: Int, bytes: Int64) {
+        load()
+        guard loaded else { return (0, 0) }
+        let items = freshTrash(), wanted = ids.map(Set.init)
+        let gone = items.filter { wanted?.contains($0.id) ?? true }
+        guard !gone.isEmpty else { return (0, 0) }
+        for i in gone { try? FileManager.default.removeItem(at: AssetTrash.place(directory, i.id)) }
+        let ids = Set(gone.map(\.id))
+        AssetTrash.write(items.filter { !ids.contains($0.id) }, directory)
+        onChange?()
+        return (gone.count, gone.reduce(Int64(0)) { $0 + $1.bytes })
     }
 
     /// Verlauf leeren wie DELETE /api/history unter Windows (seit 0.5.10): ohne `kind` alles, sonst nur diese Art
     /// (image, video, audio). Es bleiben: was einem Studio-Projekt gehört (`studio_project`, unter Windows der
     /// Projektordner), was ein Projekt nutzt (`keep`) und was ein wartender oder laufender Auftrag als Quelle nennt
     /// (`busy`). Uploads gehen nur beim Leeren von allem mit, wie die Uploads ohne Auftrag unter Windows.
-    func clearHistory(kind: String?, keep: Set<String>, busy: Set<String>) -> (count: Int, bytes: Int64, jobs: Set<String>) {
+    func clearHistory(kind: String?, keep: Set<String>, busy: Set<String>, forever: Bool) -> (count: Int, bytes: Int64, jobs: Set<String>) {
         load()
         guard loaded else { return (0, 0, []) }  // Verlauf nicht gelesen (Laufwerk fehlt): nichts anfassen
         let doomed = assets.filter { r in
@@ -541,17 +635,17 @@ actor AssetStore {
             if let kind { return r.kind == kind && r.jobID != nil }
             return true
         }
-        let result = remove(Set(doomed.map(\.id)))
+        let result = remove(Set(doomed.map(\.id)), forever: forever)
         return (result.count, result.bytes, Set(doomed.compactMap(\.jobID)))
     }
 
     /// Die Ergebnisse eines Auftrags löschen, außer was ein Studio-Projekt nutzt (wie DELETE /api/jobs/{id} unter
     /// Windows, seit 0.5.10; vorher blieben die Dateien). Gibt Anzahl, Bytes und die Zahl der behaltenen zurück.
-    func deleteResults(ofJob jobID: String, keep: Set<String>) -> (count: Int, bytes: Int64, kept: Int) {
+    func deleteResults(ofJob jobID: String, keep: Set<String>, forever: Bool) -> (count: Int, bytes: Int64, kept: Int) {
         load()
         let results = assets.filter { $0.jobID == jobID }
         let doomed = Set(results.map(\.id)).subtracting(keep)
-        let result = remove(doomed)
+        let result = remove(doomed, forever: forever)
         return (result.count, result.bytes, results.count - doomed.count)
     }
 
@@ -614,6 +708,18 @@ actor AssetStore {
                     stayed.append(record)
                     result.failed += 1
                 }
+            }
+            // Der Papierkorb zieht mit um; was dort nicht mitgeht, bleibt bis zu seinem Ablauf im alten Ordner
+            let there = AssetTrash.read(new), taken = Set(there.map(\.id))
+            let moving = AssetTrash.read(old).filter { i in
+                guard !taken.contains(i.id) else { return false }
+                try? fm.createDirectory(at: AssetTrash.root(new), withIntermediateDirectories: true)
+                return (try? fm.moveItem(at: AssetTrash.place(old, i.id), to: AssetTrash.place(new, i.id))) != nil
+            }
+            if !moving.isEmpty {
+                let ids = Set(moving.map(\.id))
+                AssetTrash.write(there + moving, new)
+                AssetTrash.write(AssetTrash.read(old).filter { !ids.contains($0.id) }, old)
             }
             let oldIndex = old.appendingPathComponent("index.json")
             if stayed.isEmpty {

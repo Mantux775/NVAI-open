@@ -18,7 +18,7 @@ from typing import Any, Callable
 
 from huggingface_hub import hf_hub_download, snapshot_download
 
-from . import catalog, config, content, gpu, i18n, loras, memo, workflows
+from . import catalog, config, content, gpu, i18n, loras, memo, own_models, workflows
 from . import remote, remote_models
 from . import components as parts
 from .catalog import ALL_MODELS
@@ -125,7 +125,38 @@ _CATALOG_IDS = {e["id"] for e in ALL_MODELS}
 def all_entries() -> list[dict[str, Any]]:
     # Ein Nutzereintrag mit der ID eines festen Eintrags (etwa eine empfohlene LoRA, die vorher
     # ueber die Suche geladen wurde) tritt hinter den festen zurueck -- sonst stuende sie doppelt da.
-    return ALL_MODELS + [e for e in _load_user_catalog() if e["id"] not in _CATALOG_IDS]
+    return ALL_MODELS + [_with_base(e) for e in _load_user_catalog() if e["id"] not in _CATALOG_IDS]
+
+
+def _same_license(tag: str | None, license_: str | None) -> bool:
+    """Meint die Lizenzangabe eines Repos („krea-2-community-license“) die Lizenz des Katalogmodells („Krea 2 Community License“)?"""
+    def words(x: str | None) -> set[str]:
+        return {w for w in re.split(r"[^a-z0-9]+", (x or "").lower()) if w and w != "license" and not re.fullmatch(r"v?\d+", w)}
+    return len(words(tag)) >= 2 and words(tag) <= words(license_)
+
+
+def _with_base(e: dict[str, Any]) -> dict[str, Any]:
+    """Eigenes Modell mit fremder Diffusionsdatei (seit 1.15.0): Gespeichert ist nur, was anders ist. Text-Encoder, VAE, Ablauf
+    und Vorgaben kommen jedes Mal frisch vom Katalogmodell `based_on`, Verbesserungen dort gelten damit auch hier."""
+    if not e.get("based_on"):
+        return e
+    base = next((x for x in ALL_MODELS if x["id"] == e["based_on"]), None)
+    if base is None:  # aus dem Katalog genommen: Der Eintrag bleibt sichtbar und löschbar, rechnet aber nicht mehr
+        return {**e, "workflow": None}
+    kept = [f for f in base["files"] if f["target"] != "diffusion_models" or f.get("optional")]
+    parts = max(0.0, float(base.get("size_gb") or 0) - float(base.get("model_gb") or 0)) if base.get("model_gb") else 0.0
+    own = float(e.get("model_gb") or 0)
+    vram = float(base.get("vram_gb") or 0)
+    if own and base.get("model_gb"):
+        vram = max(4.0, round(vram + own - float(base["model_gb"])))
+    features = {**(base.get("features") or {}), **(e.get("own_features") or {})}
+    if base.get("features", {}).get("recommended") or (e.get("own_features") or {}).get("recommended"):
+        features["recommended"] = {**(base.get("features", {}).get("recommended") or {}), **((e.get("own_features") or {}).get("recommended") or {})}
+    # Kommerziell nur, wenn beide es erlauben: Eine Feinabstimmung bleibt an die Lizenz ihres Grundmodells gebunden. Nennt das
+    # Repo dieselbe Lizenz („krea-2-community-license“), gilt das Urteil über das Grundmodell
+    return {**base, **e, "kind": base["kind"], "family": base["family"], "workflow": base["workflow"], "files": e["files"] + kept,
+            "commercial_ok": bool(base.get("commercial_ok")) and (bool(e.get("commercial_ok")) or _same_license(e.get("license"), base.get("license"))),
+            "features": features, "vram_gb": vram, "size_gb": round(own + parts, 2), "pros": [], "cons": []}
 
 
 def get_entry(model_id: str) -> dict[str, Any] | None:
@@ -143,7 +174,11 @@ def file_path(f: dict[str, Any]) -> Path:
 
     Snapshot-Modus (`"snapshot": True`): das ganze Repo landet als Ordner unter
     data/models/<target>/ -- noetig fuer Worker, die from_pretrained() nutzen.
+
+    "local" (seit 1.15.0): Datei des Nutzers irgendwo auf diesem PC (own_models), nie verschieben oder loeschen.
     """
+    if f.get("local"):
+        return Path(f["local"])
     if f.get("snapshot"):
         return config.MODELS_DIR / f["target"]
     name = f.get("as") or Path(f["file"]).name
@@ -160,6 +195,8 @@ LOCAL_KINDS = {"3d", "speech", "singing", "talking_photo"}
 
 def can_remote(entry: dict[str, Any]) -> bool:
     """Lässt sich dieses Modell auf eine Remote-GPU laden? Nur, was über ComfyUI läuft."""
+    if entry.get("family") == "magi2":
+        return False  # auf einem gemieteten Server nicht gemessen; 134 GB müssten erst dorthin
     return entry.get("kind") not in LOCAL_KINDS and all(remote_models.rel(f) for f in entry["files"])
 
 
@@ -260,7 +297,7 @@ def entry_files(entry: dict[str, Any]) -> list[ModelFile]:
         if f.get("optional") and not installed and not file_relevant(f):
             continue  # gilt hier nicht (seit 1.9.12): sonst bot „Zusätze laden“ eine Datei an, die hier nie lädt
         out.append(ModelFile(
-            repo=f["repo"], file=f.get("file") or f"{f['target']}/ (ganzes Repo)",
+            repo=f["repo"], file=f.get("local") or f.get("file") or f"{f['target']}/ (ganzes Repo)",
             target=f["target"],
             installed=installed, local_path=str(p) if installed and far is None else None,
             size_gb=(round(far / 1024**3, 2) if far is not None else _size_gb(p)) if installed else None,
@@ -563,6 +600,8 @@ def _custom_texts(entry: dict[str, Any]) -> dict[str, Any]:
     """Texte eines selbst hinzugefuegten Modells -- erst bei der Ausgabe in der Sprache der
     Anfrage erzeugt, damit sie nicht in der Sprache der Registrierung haengen bleiben."""
     repo = entry["files"][0]["repo"]
+    if entry.get("based_on") or repo == own_models.LOCAL:
+        return _own_texts(entry)
     manual = entry.get("best_for") == "manuell hinzugefügt"
     texts: dict[str, Any] = {
         "best_for": t("manuell hinzugefügt", "added manually") if manual
@@ -610,6 +649,35 @@ def _custom_texts(entry: dict[str, Any]) -> dict[str, Any]:
             "SD 1.5 ist auf 512 × 512 trainiert; größere Formate erzeugen doppelte Motive.",
             "SD 1.5 is trained on 512 × 512; larger sizes produce duplicated subjects.")}
     return texts
+
+
+def _own_texts(entry: dict[str, Any]) -> dict[str, Any]:
+    """Texte eines eigenen Modells (own_models): Datei auf diesem PC oder Diffusionsmodell aus einem Repo"""
+    f = entry["files"][0]
+    here = f["repo"] == own_models.LOCAL
+    base = next((e for e in ALL_MODELS if e["id"] == entry.get("based_on")), None)
+    shown = localized(base) if base else {}
+    where = t(f"Datei auf diesem PC: {f.get('local')}. NVAI-open liest sie dort und verschiebt oder löscht sie nie.",
+              f"File on this PC: {f.get('local')}. NVAI-open reads it there and never moves or deletes it.") if here else t(
+        f"Von https://huggingface.co/{f['repo']}", f"From https://huggingface.co/{f['repo']}")
+    label = shown.get("name", "")
+    out: dict[str, Any] = {
+        "best_for": (t(f"Eigenes Modell, Aufbau wie {label}", f"Own model, built like {label}") if base else
+                     t("Eigenes Modell auf diesem PC", "Own model on this PC")),
+        "description": where + (t(f"\n\nText-Encoder, VAE, Ablauf und Voreinstellungen kommen von „{label}“. Passen Schritte oder CFG nicht, "
+                                  "stehen die richtigen Werte meist auf der Modellseite.",
+                                  f"\n\nThe text encoder, VAE, workflow and presets come from “{label}”. If steps or CFG don't fit, the "
+                                  "right values are mostly on the model's page.") if base else ""),
+        "cons": [t("Nicht von NVAI-open getestet; Lizenz bitte an der Quelle prüfen", "Not tested by NVAI-open; please check the license at its source")],
+        "license": t("Lizenz an der Quelle prüfen", "check the license at its source") if entry.get("license") in ("siehe Repo", "siehe Quelle", "", None) else entry["license"],
+    }
+    if entry.get("kind") == "lora":
+        out["best_for"] = t(f"Eigene LoRA für {loras.BASES.get(entry['family'], entry['family'])}", f"Own LoRA for {loras.BASES.get(entry['family'], entry['family'])}")
+    if base:
+        feats = {**(shown.get("features") or {}), **(entry.get("own_features") or {})}
+        out |= {"features": feats | {"recommended": entry["features"]["recommended"]} if entry["features"].get("recommended") else feats}
+        out |= {k: shown[k] for k in ("warning", "license_badge", "output_badge") if shown.get(k)}
+    return out
 
 
 def display_name(entry: dict[str, Any]) -> str:
@@ -744,6 +812,8 @@ def _to_info(entry: dict[str, Any], favorites: set[str] | None, shared: set[Path
         components=parts.for_entry(entry),  # Lizenzen der mitgeladenen Teile (seit 1.8.3, components.py)
         custom=bool(entry.get("custom")) and entry["id"] not in _CATALOG_IDS,
         uploaded=bool(entry.get("uploaded")),
+        local=any(f.get("local") for f in entry["files"]),
+        based_on=entry.get("based_on"),
         trained=entry.get("trained"),
         expert=lora_expert(entry),
         **gpu_advice(entry),
@@ -832,6 +902,8 @@ def _precision(entry: dict[str, Any]) -> str | None:
     # sonst zu „NVFP4“, und RTX 30/40 bekamen den falschen Hinweis „keine FP4-Einheiten“.
     names = " ".join(f["file"].lower() for f in entry.get("files", [])
                      if f.get("target") in ("diffusion_models", "checkpoints") and not f.get("optional"))
+    if entry.get("precision"):  # eigene Modelle: aus dem Dateikopf (arch.precision), Namen sind dort frei gewählt
+        return entry["precision"] if entry["precision"] in ("nvfp4", "fp8", "int8") else None
     for fmt in ("nvfp4", "fp8", "int8"):
         if fmt in names:
             return fmt
@@ -994,6 +1066,9 @@ def gpu_advice(entry: dict[str, Any]) -> dict[str, Any]:
                  "lädt ComfyUI Teile nach, das dauert länger. Hier ist LTX-2.5 mit der Aufnahme als Ton empfohlen.",
                  f"Not measured with {info.get('vram_total_gb')} GB: from 16 GB LongCat computes without losing time, with less "
                  "ComfyUI loads parts as needed, which takes longer. Here LTX-2.5 with the recording as its sound is recommended.")
+    elif entry.get("family") == "magi2":
+        picks = [i for i in picks if i != entry["id"]]
+        note = _magi2_note(info)
     from . import tela
     # MiniMax: INT4 auf RTX 30/40 mit höchstens 32 GB Arbeitsspeicher (seit 1.9.12), „Bestes Bild“ (seit 1.9.15)
     for hint in (tela.int4_note(entry), tela.refine_note(entry)):
@@ -1095,6 +1170,12 @@ def _amd_advice(entry: dict[str, Any], info: dict[str, Any]) -> dict[str, Any]:
             "Kandinsky 6 braucht derzeit eine NVIDIA-Karte ab RTX 20: Das Knotenpaket rechnet INT8 mit CUDA-Tensor-Cores.",
             "Kandinsky 6 currently needs an NVIDIA card, RTX 20 or newer: its node package computes INT8 with CUDA tensor "
             "cores.")}
+    if entry.get("family") == "magi2":
+        return {"recommended": False, "usable": False, "gpu_note": t(
+            "MAGI-2 braucht hier eine NVIDIA-Karte: Auf Radeons ist es laut den Machern der Knoten ein Versuch, und NVAI-open hat es "
+            "dort nicht gemessen.",
+            "MAGI-2 needs an NVIDIA card here: on Radeon cards it is an experiment according to the makers of the nodes, and "
+            "NVAI-open has not measured it there.")}
     if entry.get("family") == "longcat_avatar":
         # GitHub ComfyUI #18055 (RX 7800 XT 16 GB, Windows): der erste Lauf eines frischen Programms brach oft ab, der zweite
         # lief fast immer; eine große Auslagerungsdatei nahm den Fehler weitgehend weg. Für NVAI-open noch nicht gemessen.
@@ -1176,6 +1257,20 @@ def _ram_short(eid: str) -> str:
         return ""
     return t(f"Dieser Rechner hat {have:.0f} GB Arbeitsspeicher, empfohlen sind ab {need} GB.",
              f"This computer has {have:.0f} GB of system RAM; {need} GB or more are recommended.")
+
+
+def _magi2_note(info: dict[str, Any]) -> str:
+    """Was MAGI-2 auf dieser NVIDIA-Karte erwartet: Grafik- und Arbeitsspeicher unter dem Gemessenen (16 und 64 GB)."""
+    vram, ram = float(info.get("vram_total_gb") or 0), gpu.ram_gb() or 0
+    if vram and vram < 11.5:
+        return t(f"Laut den Machern der Knoten ab 12 GB Grafikspeicher, diese Karte hat {_dec(vram)} GB.",
+                 f"According to the makers of the nodes it needs 12 GB of video memory or more; this card has {vram:g} GB.")
+    if ram and ram < 60:
+        return t(f"Gemessen mit 64 GB Arbeitsspeicher. Mit {ram:.0f} GB kommt fast alles bei jedem Schritt von der SSD: Es geht laut "
+                 "den Machern ab 32 GB, dauert aber je nach SSD länger.",
+                 f"Measured with 64 GB of system RAM. With {ram:.0f} GB almost everything comes from the SSD at every step: "
+                 "according to the makers it works from 32 GB, but takes longer depending on the SSD.")
+    return ""
 
 
 def _no_rocm_advice(entry: dict[str, Any], mode: dict[str, Any]) -> dict[str, Any]:
@@ -1476,6 +1571,8 @@ def clean_partial(entry: dict[str, Any], protect_ids: list[str] | None = None) -
     busy = {(file_path(of).parent, of.get("repo")) for e in all_entries() if e["id"] in set(protect_ids or [])
             for of in e["files"]}
     for f in entry["files"]:
+        if f.get("local"):
+            continue
         dest = file_path(f)
         if dest.exists() and not _shared_with_other_installed(entry["id"], f, keep=keep):
             try:
@@ -1573,13 +1670,18 @@ def download(
         clean_partial(entry)
 
     files = entry["files"]
-    span = 1.0 / max(len(files), 1)
+    sizes = [f.get("size") for f in files]
+    if not all(sizes):
+        sizes = [1] * len(files)
+    whole, begun = sum(sizes) or 1, 0  # Anteil am Balken: nach Größe, wenn das Modell sie nennt, sonst jede Datei gleich viel
     paths: list[Path] = []
     failed: list[str] = []  # Zusätze, die nicht an der Freigabe scheiterten
 
     for i, f in enumerate(files):
         if should_stop and should_stop():
             raise DownloadCancelled()
+        base, span = begun / whole, sizes[i] / whole
+        begun += sizes[i]
         dest = file_path(f)
         label = f"{i + 1}/{len(files)} " + (
             f["target"] if f.get("snapshot") else Path(f["file"]).name
@@ -1587,24 +1689,24 @@ def download(
 
         if _file_installed(f):
             if on_progress:
-                on_progress((i + 1) * span, f"{label}: bereits vorhanden")
+                on_progress(base + span, i18n.t(f"{label}: bereits vorhanden", f"{label}: already there"))
             paths.append(dest)
             continue
 
         if on_progress:
-            on_progress(i * span, f"{label}: startet")
+            on_progress(base, i18n.t(f"{label}: startet", f"{label}: starting"))
 
         if f.get("optional") and not file_relevant(f):
             # Gilt auf diesem Rechner nicht (min_compute seit 1.9.11; max_compute, max_ram_gb, max_vram_gb seit 1.9.12)
             if on_progress:
-                on_progress((i + 1) * span, i18n.t(f"{label}: gilt auf diesem Rechner nicht, übersprungen",
+                on_progress(base + span, i18n.t(f"{label}: gilt auf diesem Rechner nicht, übersprungen",
                                                    f"{label}: does not apply to this computer, skipped"))
             continue
         if f.get("optional"):
             # Optionale Dateien (eigene Freigabe auf Hugging Face, etwa das Detail-IC-LoRA von
             # LTX-2.5) duerfen fehlen: der Rest des Modells laeuft, die Funktion bleibt aus.
             try:
-                paths.extend(_download_file(f, dest, label, i * span, span, on_progress, should_stop))
+                paths.extend(_download_file(f, dest, label, base, span, on_progress, should_stop))
             except DownloadCancelled:
                 raise
             except Exception as exc:  # noqa: BLE001 - Freigabe fehlt, Netz, Repo verschoben
@@ -1614,12 +1716,12 @@ def download(
                     failed.append(f"{f.get('file')}: {exc}")
                     continue
                 if on_progress:
-                    on_progress((i + 1) * span, i18n.t(
+                    on_progress(base + span, i18n.t(
                         f"{label}: übersprungen – Freigabe auf https://huggingface.co/{f['repo']} fehlt",
                         f"{label}: skipped – access to https://huggingface.co/{f['repo']} is missing"))
             continue
 
-        paths.extend(_download_file(f, dest, label, i * span, span, on_progress, should_stop))
+        paths.extend(_download_file(f, dest, label, base, span, on_progress, should_stop))
 
     if failed:
         raise RuntimeError(i18n.t(
@@ -1743,6 +1845,8 @@ def delete(entry: dict[str, Any], protect_ids: list[str] | None = None) -> dict[
     if runs_remote(entry):
         return _delete_remote(entry, keep)
     for f in entry["files"]:
+        if f.get("local"):  # gehört dem Nutzer und bleibt, wo es ist; der Endpunkt nimmt nur den Eintrag aus der Liste
+            continue
         p = file_path(f)
         if not p.exists():
             continue
@@ -1778,7 +1882,7 @@ def delete(entry: dict[str, Any], protect_ids: list[str] | None = None) -> dict[
     # Cache von huggingface_hub im Zielordner mit aufraeumen
     for f in entry["files"]:
         cache = file_path(f).parent / ".cache" / "huggingface"
-        if cache.exists():
+        if cache.exists() and not f.get("local"):
             import shutil
             shutil.rmtree(cache, ignore_errors=True)
 
@@ -1923,6 +2027,43 @@ def register_custom(
     return entry
 
 
+def register_own(files: list[dict[str, Any]], name: str, kind: str, family: str, workflow: str | None, based_on: str | None = None,
+                 model_gb: float = 0.0, precision: str = "", license_: str | None = None, source_url: str = "", trigger: str = "",
+                 settings: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Eigenes Modell in den Nutzer-Katalog (own_models, seit 1.15.0): Datei auf diesem PC oder Diffusionsmodell aus einem Repo,
+    das mit Text-Encoder, VAE und Ablauf des Katalogmodells `based_on` rechnet."""
+    here = files[0]["repo"] == own_models.LOCAL
+    head = ("lora" if kind == "lora" else "own") if here else "custom"
+    stem = Path(files[0]["file"]).stem
+    base_id = f"{head}-{_slug(stem)}" if here else f"{head}-{_slug(files[0]['repo'].split('/')[-1])}-{_slug(stem)}"
+    with _state_lock:
+        entries = _load_user_catalog()
+        key = [(f["repo"], f.get("local") or f["file"]) for f in files]
+        same = next((e for e in entries if [(f["repo"], f.get("local") or f["file"]) for f in e["files"]] == key), None)
+        if same is not None:
+            return _with_base(same)
+        taken = _CATALOG_IDS | {e["id"] for e in entries}
+        model_id, i = base_id, 2
+        while model_id in taken:
+            model_id, i = f"{base_id}-{i}", i + 1
+        entry: dict[str, Any] = {
+            "id": model_id, "name": _clean_name(name) or stem, "kind": kind, "family": family, "workflow": workflow, "files": files,
+            "size_gb": model_gb, "model_gb": model_gb, "vram_gb": {"sdxl": 8, "sd15": 4}.get(family, 0) if kind != "lora" else 0,
+            "license": license_ or "siehe Quelle", "commercial_ok": commercial_from_license(license_), "best_for": "", "description": "",
+            "pros": [], "cons": [], "trigger": (trigger or "").strip()[:300], "source_url": source_url, "precision": precision,
+            "custom": True, "added": own_models.date()}
+        if based_on:
+            entry["based_on"] = based_on
+        if settings:
+            entry["own_features"] = {k: v for k, v in settings.items() if k in ("steps", "cfg")}
+        if family == "sd15" and kind != "lora":
+            from .hfsearch import SD15_SIZES
+            entry["features"] = {"sizes": SD15_SIZES}
+        entries.append(entry)
+        _save_user_catalog(entries)
+    return _with_base(entry)
+
+
 def remove_custom(model_id: str) -> bool:
     entries = _load_user_catalog()
     rest = [e for e in entries if e["id"] != model_id]
@@ -1982,7 +2123,7 @@ def inspect_lora(header: dict[str, Any], file_name: str = "") -> dict[str, Any]:
     if not loras.is_lora(keys):
         _, what = classify(keys)
         return out | {"verdict": t(f"Keine LoRA. Die Datei ist: {what}", f"Not a LoRA. The file is: {what}")}
-    base, why = loras.detect(header)
+    base, why = loras.detect(header, stem)
     targets = lora_models(base)
     hint = None if base else loras.metadata_base_hint(header)
     if base and targets:

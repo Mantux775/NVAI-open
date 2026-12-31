@@ -22,6 +22,8 @@ final class AppState: ObservableObject {
     @Published var speechInstalled = SpeechCatalog.installed
     /// Videos (seit 0.4.8, LTX-Video 2B) und ob das Modell geladen ist; dazu der Bild-Encoder fürs Startbild.
     @Published var videos: [AssetRecord] = []
+    /// Papierkorb des Verlaufs (seit 1.15.0)
+    @Published var trash: [AssetTrash.Item] = []
     @Published var videoInstalled = VideoCatalog.anyInstalled
     @Published var videoEncoderInstalled = VideoCatalog.active.encoderInstalled
     /// Geladene Videomodelle (2B, 13B in 4 oder 8 Bit) für Auswahl und Karten.
@@ -291,6 +293,8 @@ final class AppState: ObservableObject {
         mediaUploads = allUploads.filter { AssetStore.mediaSuffixes.contains(($0.filename as NSString).pathExtension.lowercased()) }
         audios = await AssetStore.shared.list(kind: "audio", limit: 500)
         videos = await AssetStore.shared.list(kind: "video", limit: 500)
+        let discarded = await AssetStore.shared.trash()
+        if discarded != trash { trash = discarded }
         await MyVoices.shared.refresh()
         // Ein beendeter Download ändert den Modellstatus.
         refreshModels()

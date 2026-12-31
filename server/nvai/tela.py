@@ -267,10 +267,18 @@ def _checkpoint(entry: dict[str, Any]) -> Path:
     return nvfp4_file(entry) or int4_file(entry) or sdcpp.model_file(entry, "diffusion_models")
 
 
+def _foreign_lora(p: dict[str, Any]) -> bool:
+    """Ist eine eigene LoRA dabei, die nicht im LoRA-Ordner liegt (own_models)? tela liest nur diesen, ComfyUI jeden."""
+    from . import registry
+    return any(f.get("local") for ref in p.get("loras") or [] for f in (registry.get_entry(ref["model_id"]) or {"files": []})["files"])
+
+
 def handles(entry: dict[str, Any], kind: str, p: dict[str, Any] | None = None) -> bool:
     """Nimmt tela diesen Auftrag? MiniMax FL2VA und Ref2VA, wenn tela aktiv ist und der Auftrag nichts braucht, was tela
     fehlt; sonst rechnet ComfyUI wie bisher. H3-Image bleibt vorerst bei ComfyUI: tela 0.5.25 liest dessen
     ComfyUI-NVFP4-Datei nicht (siehe unten)."""
+    if p and _foreign_lora(p):
+        return False
     wf = WORKFLOWS.get(str(entry.get("workflow") or ""))
     if not wf or not active():
         return False

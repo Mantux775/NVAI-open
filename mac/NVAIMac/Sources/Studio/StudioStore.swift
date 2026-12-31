@@ -268,14 +268,15 @@ actor StudioStore {
 enum AssetDeletion {
     enum Outcome { case deleted(freedBytes: Int64), notFound, inEdit(project: String) }
 
-    static func delete(_ id: String) async -> Outcome {
+    /// Ohne `forever` liegt die Datei noch einen Tag im Papierkorb (seit 1.15.0)
+    static func delete(_ id: String, forever: Bool = false) async -> Outcome {
         if let owner = await StudioStore.shared.clipOwner(id) { return .inEdit(project: owner) }
         var bytes: Int64 = 0
         if let record = AssetSnapshot.shared.get(id) {
             let path = AssetStore.shared.fileURL(record.filename).path
             bytes = ((try? FileManager.default.attributesOfItem(atPath: path))?[.size] as? NSNumber)?.int64Value ?? 0
         }
-        return await AssetStore.shared.delete(id) ? .deleted(freedBytes: bytes) : .notFound
+        return await AssetStore.shared.delete(id, forever: forever) ? .deleted(freedBytes: bytes) : .notFound
     }
 
     static func inEditMessage(_ project: String) -> String {
@@ -298,23 +299,23 @@ enum AssetDeletion {
 
     /// „Verlauf leeren“ (Oberfläche und DELETE /api/history, seit 0.5.10), alles oder nur eine Art. Solange ein
     /// Rechenauftrag läuft, 409 wie unter Windows; Downloads, Projektmaterial und Quellen wartender Aufträge bleiben.
-    static func clearHistory(kind: String?) async throws -> Cleared {
+    static func clearHistory(kind: String?, forever: Bool = false) async throws -> Cleared {
         if await JobQueue.shared.generating {
             throw APIError(409, t("Es läuft gerade eine Generierung – bitte abwarten.", "A generation is running – please wait."))
         }
         let keep = await StudioStore.shared.usedAssetIDs()
         let busy = await JobQueue.shared.busyAssetIDs()
-        let result = await AssetStore.shared.clearHistory(kind: kind, keep: keep, busy: busy)
+        let result = await AssetStore.shared.clearHistory(kind: kind, keep: keep, busy: busy, forever: forever)
         let forgotten = await JobQueue.shared.forget(result.jobs, all: kind == nil)
         return Cleared(jobs: result.jobs.union(forgotten).count, assets: result.count, bytes: result.bytes)
     }
 
     /// Einen Auftrag samt Ergebnissen löschen (DELETE /api/jobs/{id}, seit 0.5.10 wie unter Windows mit den Dateien);
     /// was ein Projekt nutzt, bleibt. nil = weder Auftrag noch Ergebnisse bekannt.
-    static func deleteJob(_ id: String) async throws -> (assets: Int, bytes: Int64, kept: Int)? {
+    static func deleteJob(_ id: String, forever: Bool = false) async throws -> (assets: Int, bytes: Int64, kept: Int)? {
         let known = try await JobQueue.shared.delete(id)
         let keep = await StudioStore.shared.usedAssetIDs()
-        let result = await AssetStore.shared.deleteResults(ofJob: id, keep: keep)
+        let result = await AssetStore.shared.deleteResults(ofJob: id, keep: keep, forever: forever)
         guard known || result.count + result.kept > 0 else { return nil }
         return (result.count, result.bytes, result.kept)
     }

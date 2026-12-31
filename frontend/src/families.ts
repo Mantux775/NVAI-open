@@ -18,7 +18,7 @@ export const byPreference = (purpose?: Purpose) => (a: ModelInfo, b: ModelInfo):
   rankOf(a, purpose) - rankOf(b, purpose)
 
 /** Videomodelle, die den Ton mit dem Bild erzeugen (Zwilling: studio.SOUND_FAMILIES und wizard.SOUND_FAMILIES) */
-export const SOUND_FAMILIES = new Set(['ltx25', 'ltx25_gguf', 'ltx23', 'kandinsky6', 'minimax_h3', 'minimax_h3_fast', 'minimax_h3_ref2va', 'minimax_h3_tiny'])
+export const SOUND_FAMILIES = new Set(['ltx25', 'ltx25_gguf', 'ltx23', 'kandinsky6', 'minimax_h3', 'minimax_h3_fast', 'minimax_h3_ref2va', 'minimax_h3_tiny', 'magi2'])
 export const makesSound = (m?: ModelInfo | null): boolean => !!m && SOUND_FAMILIES.has(m.family)
 
 /** Das Modell für „jemand im Bild spricht eine Aufnahme“ (LongCat-Video-Avatar, seit 1.12.0), wenn NVAI-open es für diese Karte empfiehlt */

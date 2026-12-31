@@ -3,6 +3,7 @@
 // Löschen); mehrere Objekte zeigen, was für alle gilt; ohne Auswahl das Projekt (Format, Bildrate). Eingaben gelten
 // beim Verlassen des Feldes oder mit Enter; jede Änderung am Projekt ist ein Befehl und lässt sich rückgängig machen.
 
+import { sparkHint } from '../components/sparkHint'
 import { Fragment, useEffect, useRef, useState, type DragEvent as RDragEvent } from 'react'
 import {
   api,
@@ -1934,8 +1935,7 @@ function SceneFine({ p, s, model, models, update }: {
             </label>
           )}
           {f?.sparse_attention?.includes('spark-attn') && (
-            <label className="st-check" title={t('Spark rechnet in der zweiten Stufe nur die wichtigsten Teile der Attention. Gemessen in 1080p mit mehr Detail (DFR): 5 s in 3:37 statt 4:09 min, 8 s in 6:13 min (ohne Spark reichen 16 GB dafür nicht, dann 24 min), das Bild in sechs Vergleichen gleichwertig. Je länger der Clip, desto mehr spart es. Bei Endbild und Schleife ohne Wirkung.',
-              'Spark computes only the most important parts of the attention in the second stage. Measured at 1080p with more detail (DFR): 5 s in 3:37 instead of 4:09 min, 8 s in 6:13 min (without Spark 16 GB are not enough for that, then 24 min), with an equivalent picture in six comparisons. The longer the clip, the more it saves. No effect with an end image or a loop.')}>
+            <label className="st-check" title={sparkHint(model)}>
               <input type="checkbox" checked={(params.sparse_attention ?? f.recommended?.sparse_attention) === 'spark-attn'}
                 onChange={(e) => set({ sparse_attention: e.target.checked === (f.recommended?.sparse_attention === 'spark-attn') ? null
                   : e.target.checked ? 'spark-attn' : 'off' })} />

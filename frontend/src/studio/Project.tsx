@@ -58,7 +58,7 @@ export function ProjectProps({ p, models, active, onCommand, onSelect, onShowMod
   return (
     <div className="st-inspector st-project">
       <h3>{t('Projekt', 'Project')} <RemoteTag model={models.find((m) => m.remote)} /></h3>
-      <Field label={t('Name', 'Name')} value={p.name} required onCommit={(v) => onCommand('project.update', { name: v.trim() })} />
+      <Field label={t('Name', 'Name')} value={p.name} required light="project-name" onCommit={(v) => onCommand('project.update', { name: v.trim() })} />
       {/* Musikvideo (seit 1.9.3): oben, sobald ein Song auf einer Tonspur liegt */}
       <SongPanel p={p} onCommand={onCommand} />
       <div className="st-grid2">

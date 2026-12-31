@@ -345,7 +345,7 @@ struct StudioMaterial: View {
                         StudioMediaCache.shared.set(asset.id, try await StudioMediaProbe.probe(url: AssetStore.shared.fileURL(asset.filename)))
                         added.append(asset.id)
                     } catch {
-                        await AssetStore.shared.delete(asset.id)
+                        await AssetStore.shared.delete(asset.id, forever: true)
                         model.problem = t("Diese Datei kann NVAI-open für Mac nicht lesen: \(name)", "NVAI-open for Mac cannot read this file: \(name)")
                     }
                 } else {

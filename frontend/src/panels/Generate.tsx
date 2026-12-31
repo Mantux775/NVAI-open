@@ -1,4 +1,5 @@
 import { LinkText } from '../components/LinkText'
+import { sparkHint } from '../components/sparkHint'
 import { Fragment, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react'
 
 /** Bildraster mit eigenem Scrollbereich: Ist es am Ende, scrollt das Mausrad die Seite weiter. Sonst hält Chrome die
@@ -4704,14 +4705,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
             <span className="muted small">{t('Beschleuniger', 'Speed-up')}</span>
             {(vfeat?.sparse_attention?.length ?? 0) > 0 && (
               <select value={sparse} onChange={(e) => setSparse(e.target.value as SparseAttention | '')}
-                title={isLtx25
-                  ? t('Spark rechnet in der zweiten Stufe nur die wichtigsten Teile der Attention. Gemessen in 1080p mit mehr Detail (DFR): 5 s in 3:37 statt 4:09 min, 8 s in 6:13 min (ohne Spark reichen 16 GB dafür nicht, dann 24 min), das Bild in sechs Vergleichen gleichwertig. Je länger der Clip, desto mehr spart es. Bei Endbild und Schleife ohne Wirkung.',
-                    'Spark computes only the most important parts of the attention in the second stage. Measured at 1080p with more detail (DFR): 5 s in 3:37 instead of 4:09 min, 8 s in 6:13 min (without Spark 16 GB are not enough for that, then 24 min), with an equivalent picture in six comparisons. The longer the clip, the more it saves. No effect with an end image or a loop.')
-                  : selected?.family === 'longcat_avatar'
-                  ? t('Spark rechnet nur die wichtigsten Teile der Attention genau. Gemessen mit LongCat in 1280 × 704: ein Drittel weniger Zeit, das Gesicht gleichwertig (zwei Personen).',
-                    'Spark computes only the most important parts of the attention exactly. Measured with LongCat at 1280 × 704: a third less time, with an equivalent face (two people).')
-                  : t('Sparse Attention lässt unwichtige Teile der Attention aus',
-                    'Sparse attention skips unimportant parts of the attention')}>
+                title={sparkHint(selected)}>
                 <option value="">{t('Sparse Attention aus', 'Sparse attention off')}</option>
                 {vfeat?.sparse_attention?.map((m) => (
                   <option key={m} value={m}>{m === 'veda' ? t('Veda (springt evtl. am Ende)', 'Veda (may jump near the end)') : m === 'spark-attn' ? 'Spark' : m}</option>

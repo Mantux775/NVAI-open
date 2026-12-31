@@ -37,6 +37,8 @@ def rel(f: dict[str, Any]) -> str | None:
     """Pfad einer Katalogdatei im Modellordner des Servers; None, wenn sie nur auf diesem PC gebraucht wird."""
     if f.get("snapshot") or str(f.get("target") or "").split("/")[0] not in FOLDERS:
         return None
+    if f.get("local"):  # eigene Datei von diesem PC (own_models): liegt dort unter dem Namen, den auch ComfyUI hier sieht
+        return f"{f['target']}/{f['comfy'].replace(chr(92), '/')}"
     return f"{f['target']}/{f.get('as') or Path(f['file']).name}"
 
 
@@ -260,6 +262,8 @@ async def _download(server_id: str, entry: dict[str, Any], say: Callable[[float,
         if str(rel(f)) in there(server_id) or f.get("optional") and not registry.file_relevant(f):
             return 0
         try:
+            if f.get("local"):
+                return Path(f["local"]).stat().st_size
             return (await asyncio.to_thread(_hf_link, f))[1] if f.get("repo") and not entry.get("uploaded") else 1
         except Exception:  # noqa: BLE001 - kein Zugang oder kein Netz: das meldet gleich der Download selbst
             return 1
@@ -293,7 +297,7 @@ async def _download(server_id: str, entry: dict[str, Any], say: Callable[[float,
         try:
             if f.get("url"):
                 await _fetch(server_id, path, lambda f=f: _civitai_link(f["url"]), tick, should_stop)
-            elif f.get("repo") and not entry.get("uploaded"):
+            elif f.get("repo") and not entry.get("uploaded") and not f.get("local"):
                 await _fetch(server_id, path, lambda f=f: _hf_link(f), tick, should_stop)
             elif here.exists():
                 await _upload(server_id, here, path, tick)

@@ -1358,6 +1358,9 @@ const TIP_BY_FAMILY: Record<string, TipText> = {
     'Startbild halbnah, dazu klare Sprache ohne Musik. Im Prompt Haltung, Gestik und Licht beschreiben, nicht den Satz.',
     'A start image from the waist up, plus clear speech without music. In the prompt describe posture, gestures and light, not '
       + 'the line.'),
+  magi2: t(
+    'Nur nicht kommerziell, auch die Videos. 5 s dauern auf einer RTX 5060 Ti rund 15 Minuten. Ganze Sätze: Stil und Ort, Handlung, Kamera, Ton.',
+    'Non-commercial only, videos included. 5 s take about 15 minutes on an RTX 5060 Ti. Whole sentences: style and place, action, camera, sound.'),
   ltx25_gguf: (m) => `${presetSize(m) ? t(`Vorgewählt: ${presetSize(m)}, kurze Clips.`, `Preselected: ${presetSize(m)}, short clips.`) : ''} ${t(
     'Mit Ton, aus Text oder mit Startbild; ohne DFR, Endbild und Anschluss. Laute Geräusche und die Bewegung im Hintergrund '
       + 'ausdrücklich nennen.',

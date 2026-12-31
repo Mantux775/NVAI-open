@@ -165,7 +165,7 @@ Quelle steht im Tooltip.
 „Modelle“ → „Modelle und LoRAs suchen“ findet auch LoRAs, auf Hugging Face und auf Civitai. Vor dem Download liest
 NVAI-open den Dateikopf und sagt, zu welchem Modell eine LoRA passt. Civitai verlangt für die meisten Downloads einen
 eigenen API-Schlüssel (civitai.com → Settings → API Keys). Eine selbst trainierte LoRA-Datei kommt über „Modelle“ →
-„LoRA-Datei hinzufügen“ dazu.
+„Eigene Dateien einbinden“ dazu.
 
 Auf der Seite „Generieren“ steht jede passende LoRA unter dem gewählten Modell: anhaken, Stärke wählen (0,6–1,0 ist
 üblich) und die Trigger-Wörter mit „+ Trigger“ in den Prompt holen. LoRAs für Wan 2.2 A14B kommen meist als High- und

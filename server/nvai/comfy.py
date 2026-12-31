@@ -219,6 +219,7 @@ class Backend:
         # Welche Modelle dieser Prozess seit seinem Start gerechnet hat (seit 1.9.11): vram_guard startet ComfyUI vor
         # einem langen Video frisch, wenn andere darunter sind
         self.ran: set[str] = set()
+        self.own_paths: str | None = None  # Ordner eigener Modelle beim Start (own_models.stamp)
         self._runs: set[str] = set()  # eigene Läufe in der Warteschlange dort; alle übrigen gehören jemand anderem
         # Womit NVAI-open ihn zuletzt gestartet hat (Argumente, geänderte Umgebung), für „Problem melden“
         self.launch: dict[str, Any] | None = None
@@ -282,6 +283,10 @@ class Backend:
                 "--feature-flag", "local_web_sso=false", "--feature-flag", "partner_node_token=false"]
         if config.MODEL_DIR_OVERRIDE:
             args += ["--models-directory", str(config.COMFY_MODEL_DIR)]
+        from . import own_models
+        if extra_paths := own_models.write_paths():  # Ordner eigener Modelle (seit 1.15.0)
+            args += ["--extra-model-paths-config", str(extra_paths)]
+        self.own_paths = own_models.stamp()
         env = None
         if mode:
             # Keine Karte, auf der PyTorch rechnet (gpu.cpu_mode, GitHub-Issue #3): ComfyUI rechnet auf dem Prozessor
@@ -380,13 +385,24 @@ class Backend:
     async def ensure(self) -> None:
         """Laeuft er nicht, starten und warten. Wirft mit dem Log-Ende, wenn er nicht kommt."""
         if await self.is_running():
-            return
+            if self.remote or not await self._paths_changed():
+                return
+            await self.shutdown()  # ein Ordner mit eigenen Modellen kam dazu: ComfyUI liest sie nur beim Start
         from . import card_change
         if reason := await asyncio.to_thread(card_change.blocker):  # andere Karte als bei der Einrichtung (seit 1.9.15)
             raise RuntimeError(reason)
         self.start()
         if not await self.wait_until_ready():
             raise self.not_started()
+
+    async def _paths_changed(self) -> bool:
+        """Kam seit dem Start ein Ordner mit eigenen Modellen dazu? Nur für ein von hier gestartetes ComfyUI: Ein fremdes oder
+        übrig gebliebenes kann NVAI-open nicht beenden, das meldet dann selbst, dass es die Datei nicht kennt."""
+        from . import own_models
+        if self._proc is None:
+            return False
+        now, known = await asyncio.to_thread(own_models.roots), json.loads(self.own_paths or "{}")
+        return any(not targets <= set(known.get(root, [])) for root, targets in now.items())
 
     def not_started(self) -> RuntimeError:
         from . import failure
@@ -645,7 +661,12 @@ async def run_text_workflow(workflow: dict[str, Any], timeout: float = 600.0) ->
 
 
 # Knoten, die Schritte rechnen und dabei Fortschritt melden (je einer eine Stufe des Balkens)
-STEP_NODES = ("KSampler", "KSamplerAdvanced", "SamplerCustom", "SamplerCustomAdvanced", "Kandinsky6Sampler")
+STEP_NODES = ("KSampler", "KSamplerAdvanced", "SamplerCustom", "SamplerCustomAdvanced", "Kandinsky6Sampler", "MAGI2Sampler",
+              "MAGI2Refiner")
+MAGI_LAYERS = 40  # MAGI-2 meldet je Schicht statt je Schritt
+# Knoten ohne eigenen Fortschritt, die eine Weile brauchen: was sie tun
+QUIET_NODES = {"MAGI2W4A8TextEncode": ("liest den Prompt", "reading the prompt"),
+               "MAGI2Decode": ("dekodiert Bild und Ton", "decoding picture and sound")}
 # Dekodieren in Kacheln meldet eigene Schritte. Bis 1.12.0 zählten sie als neuer Durchgang: Der Balken sprang bei jedem
 # LTX-Clip in 1080p nach dem letzten Schritt von 98 auf 53 % zurück und lief noch einmal hoch.
 DECODE_NODES = ("NVAILTXDecode", "VAEDecodeTiled")
@@ -658,6 +679,8 @@ def _shares(workflow: dict[str, Any], stages: int) -> tuple[list[float], float]:
     kinds = {str(n.get("class_type", "")) for n in workflow.values()}
     ltx = any(k.startswith(("LTXV", "NVAILTX")) for k in kinds)
     decode = (0.25 if ltx else 0.05) if kinds & set(DECODE_NODES) else 0.0
+    if "MAGI2Refiner" in kinds:  # MAGI-2 (1.15.0), 5 s in 1920 × 1088: acht Schritte 593 s, Refiner 166 s, Dekodieren 100 s
+        return [0.69, 0.2], 0.89
     # „Bestes Bild“ von MiniMax H3 (seit 1.13.0): Durchgang 1 175 s, Durchgang 2 119 s
     weights = [1.0] + [2.5 if "LTXVLatentUpsampler" in kinds else 0.7 if "MiniMaxH3LatentUpscaleWithModel" in kinds else 1.0] * (stages - 1)
     return [w * (1 - decode) / sum(weights) for w in weights], 1 - decode
@@ -823,6 +846,13 @@ async def _execute(
                     val = data.get("value", 0)
                     node = str(data.get("node"))
                     stage = t(f"Schritt {val}/{mx}", f"Step {val}/{mx}")
+                    kind = str((workflow.get(node) or {}).get("class_type", ""))
+                    if kind == "MAGI2Sampler":
+                        steps = max(1, mx // MAGI_LAYERS)
+                        now_at = min(steps, val // MAGI_LAYERS + 1)
+                        stage = t(f"Schritt {now_at}/{steps}", f"Step {now_at}/{steps}")
+                    elif kind == "MAGI2Refiner":
+                        stage = t(f"Refiner {100 * val // mx} %", f"refiner {100 * val // mx}%")
                     if sampled and node not in sampler_ids and str(
                             (workflow.get(node) or {}).get("class_type", "")) in DECODE_NODES:
                         reached = max(reached, decode_from + (1 - decode_from) * val / mx)
@@ -837,6 +867,10 @@ async def _execute(
                                   f"Pass {idx + 1}/{stages} · {stage}")
                     reached = max(reached, sum(shares[:idx]) + shares[idx] * val / mx)
                     on_progress(reached, stage)
+                elif mtype == "executing" and on_progress and (
+                        doing := QUIET_NODES.get(str((workflow.get(str(data.get("node"))) or {}).get("class_type", "")))):
+                    reached = max(reached, decode_from if sampled else 0.0)
+                    on_progress(reached, t(*doing))
                 elif mtype == "executed":
                     outputs.extend(_files_from_output(data.get("output") or {}))
                     texts.extend(_texts_from_output(data.get("output") or {}))

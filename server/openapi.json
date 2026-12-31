@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "NVAI-open",
-  "version": "1.14.0",
+  "version": "1.15.0",
   "x-api-version": 1
  },
  "paths": {
@@ -5425,6 +5425,88 @@
     }
    }
   },
+  "/api/models/own/look": {
+   "post": {
+    "summary": "Look At Own Models",
+    "description": "Datei oder Ordner auf diesem PC ansehen: Was ist jede Modelldatei, und rechnet sie hier? Liest nur Dateiköpfe.",
+    "operationId": "look_at_own_models_api_models_own_look_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/OwnModelRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "type": "object",
+         "title": "Response Look At Own Models Api Models Own Look Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/models/own/add": {
+   "post": {
+    "summary": "Add Own Model",
+    "description": "Eine Datei auf diesem PC einbinden; sie bleibt, wo sie ist. Fehlen Text-Encoder oder VAE, lädt POST /api/models/download\nmit der model_id sie dazu.",
+    "operationId": "add_own_model_api_models_own_add_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/OwnModelRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "type": "object",
+         "title": "Response Add Own Model Api Models Own Add Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/models/download": {
    "post": {
     "summary": "Download Model",
@@ -7447,7 +7529,7 @@
    },
    "delete": {
     "summary": "Delete Job",
-    "description": "Loescht einen Verlaufseintrag mit allen erzeugten Dateien.",
+    "description": "Loescht einen Verlaufseintrag mit allen erzeugten Dateien. Sie liegen noch einen Tag im Papierkorb (GET /api/trash),\nmit `forever` nicht.",
     "operationId": "delete_job_api_jobs__job_id__delete",
     "parameters": [
      {
@@ -7457,6 +7539,16 @@
       "schema": {
        "type": "string",
        "title": "Job Id"
+      }
+     },
+     {
+      "name": "forever",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "boolean",
+       "default": false,
+       "title": "Forever"
       }
      }
     ],
@@ -7775,7 +7867,7 @@
    },
    "delete": {
     "summary": "Delete Asset",
-    "description": "Loescht ein einzelnes Asset samt Datei. Was als Clip im Schnitt eines Studio-Projekts liegt, nicht (erst den Clip\nloeschen, wie in der Medienleiste des Studios): Sonst fehlte der Clip, etwa nach „Alle loeschen“ bei den Quellbildern.\nEbenso nicht, was eine Szene oder Figur als Vorlage nutzt (Start- oder Endbild, Referenz, Ton, Layout, Stimme): Der\nnaechste Lauf scheiterte sonst an einer fehlenden Datei. Takes darf man loeschen, die Szene verliert sie dann.",
+    "description": "Loescht ein einzelnes Asset samt Datei. Es liegt noch einen Tag im Papierkorb (GET /api/trash), mit `forever` nicht.\nWas als Clip im Schnitt eines Studio-Projekts liegt, nicht (erst den Clip\nloeschen, wie in der Medienleiste des Studios): Sonst fehlte der Clip, etwa nach „Alle loeschen“ bei den Quellbildern.\nEbenso nicht, was eine Szene oder Figur als Vorlage nutzt (Start- oder Endbild, Referenz, Ton, Layout, Stimme): Der\nnaechste Lauf scheiterte sonst an einer fehlenden Datei. Takes darf man loeschen, die Szene verliert sie dann.",
     "operationId": "delete_asset_api_assets__asset_id__delete",
     "parameters": [
      {
@@ -7785,6 +7877,16 @@
       "schema": {
        "type": "string",
        "title": "Asset Id"
+      }
+     },
+     {
+      "name": "forever",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "boolean",
+       "default": false,
+       "title": "Forever"
       }
      }
     ],
@@ -7817,7 +7919,7 @@
   "/api/history": {
    "delete": {
     "summary": "Clear History",
-    "description": "Leert den Verlauf -- alles oder nur einen Asset-Typ.\nDownload-Jobs bleiben erhalten, die gehoeren zur Modellverwaltung.",
+    "description": "Leert den Verlauf -- alles oder nur einen Asset-Typ. Die Dateien liegen noch einen Tag im Papierkorb (GET /api/trash),\nmit `forever` nicht. Download-Jobs bleiben erhalten, die gehoeren zur Modellverwaltung.",
     "operationId": "clear_history_api_history_delete",
     "parameters": [
      {
@@ -7835,6 +7937,16 @@
        ],
        "title": "Kind"
       }
+     },
+     {
+      "name": "forever",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "boolean",
+       "default": false,
+       "title": "Forever"
+      }
      }
     ],
     "responses": {
@@ -7846,6 +7958,131 @@
          "type": "object",
          "additionalProperties": true,
          "title": "Response Clear History Api History Delete"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/trash": {
+   "get": {
+    "summary": "Trash List",
+    "description": "Papierkorb des Verlaufs (seit 1.15.0): was in den letzten 24 Stunden gelöscht wurde. `count_only` nennt nur Anzahl und\nGröße. Gelöschte Charakterkarten: GET /api/studio/cards/deleted.",
+    "operationId": "trash_list_api_trash_get",
+    "parameters": [
+     {
+      "name": "count_only",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "boolean",
+       "default": false,
+       "title": "Count Only"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Trash List Api Trash Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/trash/restore": {
+   "post": {
+    "summary": "Trash Restore",
+    "description": "Aus dem Papierkorb zurück in den Verlauf, samt Prompt und Einstellungen; ohne `ids` alles.",
+    "operationId": "trash_restore_api_trash_restore_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/TrashRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "type": "object",
+         "title": "Response Trash Restore Api Trash Restore Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/trash/empty": {
+   "post": {
+    "summary": "Trash Empty",
+    "description": "Endgültig löschen, ohne `ids` den ganzen Papierkorb. Das lässt sich nicht rückgängig machen.",
+    "operationId": "trash_empty_api_trash_empty_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/TrashRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "type": "object",
+         "title": "Response Trash Empty Api Trash Empty Post"
         }
        }
       }
@@ -11855,6 +12092,30 @@
       "title": "Url",
       "description": "Direkter Download (Civitai) statt repo+file"
      },
+     "based_on": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Based On",
+      "description": "Katalogmodell mit demselben Aufbau: stellt Text-Encoder, VAE und Ablauf"
+     },
+     "second": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Second",
+      "description": "Zweite Datei desselben Repos (Wan 2.2 A14B: der andere Experte)"
+     },
      "clean": {
       "type": "boolean",
       "title": "Clean",
@@ -14448,6 +14709,22 @@
       "title": "Uploaded",
       "default": false
      },
+     "local": {
+      "type": "boolean",
+      "title": "Local",
+      "default": false
+     },
+     "based_on": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Based On"
+     },
      "trained": {
       "anyOf": [
        {
@@ -14578,6 +14855,20 @@
      "kind"
     ],
     "title": "OpRequest"
+   },
+   "OwnModelRequest": {
+    "properties": {
+     "path": {
+      "type": "string",
+      "title": "Path",
+      "description": "Datei oder Ordner auf diesem PC, vollständiger Pfad"
+     }
+    },
+    "type": "object",
+    "required": [
+     "path"
+    ],
+    "title": "OwnModelRequest"
    },
    "PackageRequest": {
     "properties": {
@@ -16060,6 +16351,27 @@
     },
     "type": "object",
     "title": "TranscriptDoc"
+   },
+   "TrashRequest": {
+    "properties": {
+     "ids": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ids",
+      "description": "Asset-IDs aus GET /api/trash; ohne alle"
+     }
+    },
+    "type": "object",
+    "title": "TrashRequest"
    },
    "UpscaleVideoRequest": {
     "properties": {

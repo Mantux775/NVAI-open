@@ -196,6 +196,10 @@ export interface ModelInfo {
   custom?: boolean
   /** LoRA vom Rechner hinzugefügt: lässt sich nicht herunterladen, nur neu hinzufügen. */
   uploaded?: boolean
+  /** Seit 1.15.0: eigene Datei auf diesem PC, sie bleibt an ihrem Platz; Löschen nimmt nur den Eintrag heraus. */
+  local?: boolean
+  /** Eigenes Modell: Katalogmodell, das Text-Encoder, VAE, Ablauf und Einstellungen stellt. */
+  based_on?: string | null
   /** LoRAs für Wan 14B: an welchen Experten sie gehen ('high' | 'low' | 'both'); sonst leer. */
   expert?: string
   /** Seit 0.5.29: im Bereich „LoRA erstellen/Bearbeiten“ trainiert (Lauf, Zwischenstand, Epoche, Bilder, Datensatz) */
@@ -597,6 +601,10 @@ export interface HfResult {
   base_model: string
   /** Warum keine Datei in Frage kommt (Diffusers, GGUF …) */
   note: string
+  /** Seit 1.15.0: die Datei, die sich für diese Karte zuerst zu prüfen lohnt; leer = keine */
+  check: string
+  /** Katalogmodelle, die aus diesem Repo laden */
+  catalog: { id: string; name: string }[]
   /** LoRA-Repos: Basis laut Tags (loras.BASES) und Trigger-Wörter aus der Modellkarte */
   lora_base?: string | null
   trigger?: string
@@ -615,9 +623,41 @@ export interface HfCheck {
   verdict: string
   /** Katalogmodelle mit derselben Architektur */
   catalog?: string[]
-  /** LoRAs: kind 'lora', family = LoRA-Basis, Trigger-Wörter */
-  kind?: 'lora'
+  /** LoRAs: kind 'lora', family = LoRA-Basis, Trigger-Wörter; sonst die Art des Modells */
+  kind?: ModelKind | null
   trigger?: string
+  /** Seit 1.15.0: Diffusionsmodell, das mit den Teilen dieses Katalogmodells rechnet */
+  target?: string | null
+  based_on?: string | null
+  based_on_name?: string
+  /** So viel fehlt noch an Text-Encoder und VAE */
+  missing_gb?: number
+  /** Wan 2.2 A14B: die zweite Datei des Paares */
+  second?: string
+}
+
+/** Eine Datei auf diesem PC (POST /api/models/own/look, seit 1.15.0). */
+export interface OwnFile {
+  path: string
+  name: string
+  size_gb: number
+  ok: boolean
+  verdict: string
+  /** ID des Eintrags, wenn die Datei schon dabei ist */
+  added: string
+  kind?: ModelKind | null
+  family?: string | null
+  based_on?: string | null
+  based_on_name?: string
+  missing_gb?: number
+  second?: string
+}
+
+export interface OwnFiles {
+  path: string
+  files: OwnFile[]
+  /** mehr Dateien, als gezeigt werden */
+  more: boolean
 }
 
 /** Ein Treffer der Civitai-Suche (GET /api/civitai/search), je Modell die neueste Version. */
@@ -1843,19 +1883,26 @@ export const api = {
       body: JSON.stringify({
         repo: c.repo,
         file: c.file,
-        target: 'checkpoints',
-        kind: 'image',
+        target: c.target || 'checkpoints',
+        kind: c.kind || 'image',
         family: c.family,
         workflow: c.workflow,
         license: license || null,
         size_gb: c.size_gb,
+        based_on: c.based_on || null,
+        second: c.second || null,
         ...(c.kind === 'lora'
           ? { kind: 'lora', target: 'loras', workflow: null, trigger: c.trigger ?? '' }
           : {}),
       }),
     }),
-  deleteModel: (model_id: string) =>
-    req<DeleteResult>(`/api/models/${model_id}`, { method: 'DELETE' }),
+  /** Eigene Dateien auf diesem PC (seit 1.15.0): ansehen und einbinden, nur vom selben PC aus. */
+  lookOwnModels: (path: string) => req<OwnFiles>('/api/models/own/look', { method: 'POST', body: JSON.stringify({ path }) }),
+  addOwnModel: (path: string) => req<{ model_id: string; name: string; kind: ModelKind; installed: boolean }>(
+    '/api/models/own/add', { method: 'POST', body: JSON.stringify({ path }) }),
+  /** forget: auch den Eintrag aus der Suche oder von Hand herausnehmen, nicht nur die Dateien */
+  deleteModel: (model_id: string, forget = false) =>
+    req<DeleteResult>(`/api/models/${model_id}${forget ? '?forget=true' : ''}`, { method: 'DELETE' }),
   /** Prüft eine LoRA-Datei vor dem Hochladen. An den Server geht nur ihr Anfang: 8 Byte Kopflänge und der
    * safetensors-Kopf (meist wenige KB), nicht die ganze Datei. */
   inspectLora: async (file: File) => {
@@ -2387,12 +2434,18 @@ export const api = {
 
   /** H.264-Vorschau für ein Video, das der Browser nicht abspielt (MKV, MOV …); fertig meldet assets.changed */
   assetPreview: (id: string) => req<{ ok: boolean }>(`/api/assets/${id}/preview`, { method: 'POST' }),
+  /** Gelöschtes liegt noch einen Tag im Papierkorb (trash_mb), deshalb wird erst beim Leeren etwas frei */
   deleteAsset: (id: string) =>
-    req<{ ok: boolean; freed_mb: number }>(`/api/assets/${id}`, { method: 'DELETE' }),
+    req<{ ok: boolean; freed_mb: number; trash_mb: number }>(`/api/assets/${id}`, { method: 'DELETE' }),
   deleteJob: (id: string) =>
-    req<{ ok: boolean; assets: number; freed_mb: number }>(`/api/jobs/${id}`, { method: 'DELETE' }),
+    req<{ ok: boolean; assets: number; freed_mb: number; trash_mb: number }>(`/api/jobs/${id}`, { method: 'DELETE' }),
+  trash: (countOnly = false) => req<{ count: number; bytes: number; items: TrashItem[] }>(`/api/trash${countOnly ? '?count_only=true' : ''}`),
+  trashRestore: (ids: string[]) =>
+    req<{ ok: boolean; restored: string[] }>('/api/trash/restore', { method: 'POST', body: JSON.stringify({ ids }) }),
+  trashEmpty: (ids: string[]) =>
+    req<{ ok: boolean; assets: number; freed_mb: number }>('/api/trash/empty', { method: 'POST', body: JSON.stringify({ ids }) }),
   clearHistory: (kind?: string) =>
-    req<{ ok: boolean; jobs: number; assets: number; freed_mb: number }>(
+    req<{ ok: boolean; jobs: number; assets: number; freed_mb: number; trash_mb: number }>(
       `/api/history${kind ? `?kind=${kind}` : ''}`,
       { method: 'DELETE' },
     ),
@@ -2532,6 +2585,9 @@ export const LORA_BASE_LABEL: Record<string, string> = {
   'wan-14b': 'Wan 14B (2.1, 2.2 A14B)',
   ltx2: 'LTX-2 / 2.3 / 2.5',
   ltxv: 'LTX-Video 0.9',
+  flux3: 'FLUX 3 Image Klein',
+  krea2: 'Krea 2',
+  moss: 'MOSS-Image',
   minimax_h3_fl2va: 'MiniMax H3 FL2VA',
   minimax_h3_ref2va: 'MiniMax H3 Ref2VA',
 }
@@ -2985,6 +3041,19 @@ export interface StudioCardOrigin { id: string; name: string; kind: CastKind; as
 export type CastKind = 'person' | 'vehicle' | 'prop' | 'group'
 
 /** Karte aus einem beliebigen Projekt (seit 1.10.0, GET /api/studio/cards) */
+/** Etwas im Papierkorb des Verlaufs */
+export interface TrashItem {
+  id: string
+  kind: string
+  name: string
+  folder: string
+  prompt: string
+  url: string | null
+  bytes: number
+  deleted_at: number
+  expires_at: number
+}
+
 export interface StudioDeletedCard {
   project: string
   project_name: string

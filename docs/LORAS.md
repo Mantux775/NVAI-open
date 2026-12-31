@@ -40,8 +40,12 @@ LoRAs, see [On the Mac](#on-the-mac).
 
 ![Add your own LoRA: NVAI-open reads the file header, names the models it runs with and suggests the assignment](images/lora-file.jpg)
 
-1. "Models" → "Add LoRA file". On the Generate page, "+ Add your own LoRA file" in the LoRA list under the model does
-   the same, and the new LoRA is ticked right away.
+A LoRA that already lies on this computer can stay where it is: "Models" → "Add your own files", choose its folder, one
+click links it ([MODELS.md](MODELS.md#more-models-the-search-and-your-own-files)). To copy one into the models folder or
+to set family, name and trigger words yourself:
+
+1. "Models" → "Add your own files", below the folder. On the Generate page, "+ Add your own LoRA file" in the LoRA list
+   under the model does the same, and the new LoRA is ticked right away.
 2. Drop in or pick a `.safetensors` file. NVAI-open reads only the header, a few kilobytes, and shows the family the
    LoRA was trained for and the models it will appear with. Trigger words stored in the file are filled in.
 3. Under "Belongs to", confirm or change the family, then set the name and the trigger words. For Wan 2.2 A14B also

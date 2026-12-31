@@ -44,7 +44,7 @@ export function DeleteCard({ p, card, place, onDelete }: {
         )}
         <li>{t('Ihre Bilder bleiben im Projektordner, Kopien der Karte in anderen Projekten bleiben auch.', 'Its pictures stay in the project folder, copies of the card in other projects stay too.')}</li>
       </ul>
-      <p>{t('Einen Tag lang kannst du sie im Verlauf wiederherstellen, dort auch endgültig löschen.', 'For one day you can restore it in the History, or delete it there for good.')}</p>
+      <p>{t('Einen Tag lang kannst du sie im Verlauf aus dem Papierkorb wiederherstellen, dort auch endgültig löschen.', 'For one day you can restore it from the trash in the History, or delete it there for good.')}</p>
       <div className="st-actions">
         <button type="button" className="btn small danger" disabled={busy} autoFocus onClick={async () => { setBusy(true); try { await onDelete() } finally { setBusy(false) } }}>
           {t('Löschen', 'Delete')}

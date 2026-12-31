@@ -21,6 +21,7 @@ import { CivitaiSearch } from './CivitaiSearch'
 import { HfToken } from './HfToken'
 import { GatedNotice } from '../components/GatedNotice'
 import { LoraAssign, LoraUpload } from '../components/LoraFile'
+import { onThisPc, OwnModels } from '../components/OwnModels'
 
 interface Props {
   event: ServerEvent | null
@@ -203,7 +204,10 @@ export function ModelsPanel({ event: _event, onChanged, downloads: dls, modelsVe
     if (modelsVersion) load()
   }, [modelsVersion, load])
 
+  /** Ein Modell in der Liste aufklappen und hinscrollen; ein gesetzter Filter könnte es verbergen */
   const showModel = (id: string) => {
+    setFilter('all')
+    setQuery('')
     setExpanded((s) => new Set(s).add(id))
     setTimeout(() => document.getElementById(`model-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 80)
   }
@@ -246,14 +250,16 @@ export function ModelsPanel({ event: _event, onChanged, downloads: dls, modelsVe
     }
   }
 
-  const remove = async (m: ModelInfo) => {
+  const remove = async (m: ModelInfo, forget = false) => {
     setConfirmDelete(null)
     setBusyDelete(m.id)
     setError(null)
     setMessage(null)
     try {
-      const res = await api.deleteModel(m.id)
+      const res = await api.deleteModel(m.id, forget)
       const parts = []
+      if (m.local) parts.push(t(`„${m.name}“ ist aus der Liste, die Datei liegt noch an ihrem Platz`, `“${m.name}” is off the list, the file is still where it was`))
+      else if (forget) parts.push(t(`„${m.name}“ ist aus der Liste`, `“${m.name}” is off the list`))
       if (res.removed.length) {
         parts.push(
           t(
@@ -426,11 +432,11 @@ export function ModelsPanel({ event: _event, onChanged, downloads: dls, modelsVe
           </button>
           <button
             className={uploadOpen ? 'btn small' : 'btn small ghost'}
-            title={t('Eine LoRA-Datei von diesem Rechner, etwa selbst trainiert, einem Modell zuordnen',
-              'Assign a LoRA file from this computer, for example one you trained, to a model')}
+            title={t('Modelle und LoRAs einbinden, die schon auf diesem PC liegen',
+              'Link models and LoRAs you already have on this PC')}
             onClick={() => setUploadOpen((o) => !o)}
           >
-            {uploadOpen ? t('Hinzufügen schließen', 'Close adding') : t('LoRA-Datei hinzufügen', 'Add LoRA file')}
+            {uploadOpen ? t('Eigene Dateien schließen', 'Close own files') : t('Eigene Dateien einbinden', 'Add your own files')}
           </button>
           {busyDownloads > 0 && (
             <button className="btn small ghost danger-text" onClick={cancelDownloads}>
@@ -502,16 +508,26 @@ export function ModelsPanel({ event: _event, onChanged, downloads: dls, modelsVe
         </p>
         <p>
           {t(
-            'Eigene LoRAs (selbst trainiert oder von anderswo): „LoRA-Datei hinzufügen“. NVAI-open erkennt am '
-              + 'Dateikopf, zu welchem Modell sie gehört; unter „Zuordnung“ an der LoRA lässt sich das ändern, auch '
+            'Eigene Modelle und LoRAs (selbst trainiert oder von anderswo): „Eigene Dateien einbinden“. NVAI-open erkennt am '
+              + 'Dateikopf, zu welchem Modell eine LoRA gehört; unter „Zuordnung“ an der LoRA lässt sich das ändern, auch '
               + 'Name, Trigger-Wörter und bei Wan 2.2 der Experte (High- oder Low-Noise).',
-            'Your own LoRAs (trained yourself or from elsewhere): “Add LoRA file”. NVAI-open detects from the file '
-              + 'header which model it belongs to; “Assignment” on the LoRA changes that, as well as the name, the '
+            'Your own models and LoRAs (trained yourself or from elsewhere): “Add your own files”. NVAI-open detects from the file '
+              + 'header which model a LoRA belongs to; “Assignment” on the LoRA changes that, as well as the name, the '
               + 'trigger words and, for Wan 2.2, the expert (high or low noise).',
           )}
         </p>
       </details>
 
+      {uploadOpen && onThisPc() && (
+        <OwnModels
+          onShowModel={showModel}
+          onAdded={(ids, text) => {
+            setMessage(text)
+            void load()
+            for (const x of ids) if (x.load) void dls.start(x.model_id).catch((e) => setError(e instanceof Error ? e.message : String(e)))
+          }}
+        />
+      )}
       {uploadOpen && <LoraUpload catalog={models} onDone={loraAdded} />}
 
       <HfToken />
@@ -519,12 +535,7 @@ export function ModelsPanel({ event: _event, onChanged, downloads: dls, modelsVe
       {hfOpen && (
         <HfSearch
           catalog={models}
-          onShowModel={(id) => {
-            setFilter('all')
-            setQuery('')
-            setExpanded((s) => new Set(s).add(id))
-            setTimeout(() => document.getElementById(`model-${id}`)?.scrollIntoView({ behavior: 'smooth' }), 50)
-          }}
+          onShowModel={showModel}
           onQueued={(text) => {
             setMessage(text)
             load()
@@ -663,6 +674,9 @@ export function ModelsPanel({ event: _event, onChanged, downloads: dls, modelsVe
                 <p className="muted small">
                   {m.uploaded
                     ? t(`${decimal(String(m.disk_gb))} GB · vom Rechner hinzugefügt`, `${decimal(String(m.disk_gb))} GB · added from this computer`)
+                    : m.local
+                      ? t(`${decimal(String(m.size_gb))} GB · eigene Datei auf diesem PC`, `${decimal(String(m.size_gb))} GB · your own file on this PC`)
+                        + (m.vram_gb ? ` · ~${decimal(String(m.vram_gb))} GB VRAM` : '')
                     : m.files.length === 1
                       ? t(`${decimal(String(m.size_gb))} GB Download · ~${decimal(String(m.vram_gb))} GB VRAM · 1 Datei`,
                         `${decimal(String(m.size_gb))} GB download · ~${decimal(String(m.vram_gb))} GB VRAM · 1 file`)
@@ -670,7 +684,7 @@ export function ModelsPanel({ event: _event, onChanged, downloads: dls, modelsVe
                         `${decimal(String(m.size_gb))} GB download · ~${decimal(String(m.vram_gb))} GB VRAM · ${m.files.length} files`)} ·{' '}
                   <span className={m.commercial_ok ? 'ok-text' : 'warn-text'} title={partsTitle(m)}>
                     {m.license}
-                    {m.commercial_ok ? '' : t(' · nicht kommerziell', ' · non-commercial')}
+                    {m.commercial_ok || (m.local && !m.based_on) ? '' : t(' · nicht kommerziell', ' · non-commercial')}
                   </span>
                 </p>
                 <PartLicenses model={m} />
@@ -732,7 +746,8 @@ export function ModelsPanel({ event: _event, onChanged, downloads: dls, modelsVe
                     {confirmDelete === m.id ? (
                       <span className="confirm">
                         <span className="muted small">
-                          {t(`${decimal(String(m.disk_gb))} GB löschen?`, `Delete ${decimal(String(m.disk_gb))} GB?`)}
+                          {m.local && !m.remote ? t('Aus der Liste nehmen? Die Datei bleibt.', 'Take off the list? The file stays.')
+                            : t(`${decimal(String(m.disk_gb))} GB löschen?`, `Delete ${decimal(String(m.disk_gb))} GB?`)}
                         </span>
                         <button className="btn small danger" onClick={() => remove(m)}>
                           {t('Ja', 'Yes')}
@@ -747,11 +762,11 @@ export function ModelsPanel({ event: _event, onChanged, downloads: dls, modelsVe
                         onClick={() => setConfirmDelete(m.id)}
                         disabled={busyDelete === m.id}
                       >
-                        {busyDelete === m.id ? t('löscht…', 'deleting…') : t('Löschen', 'Delete')}
+                        {busyDelete === m.id ? t('löscht…', 'deleting…') : m.local && !m.remote ? t('Aus der Liste', 'Take off the list') : t('Löschen', 'Delete')}
                       </button>
                     )}
                   </>
-                ) : m.uploaded ? (
+                ) : !m.remote && (m.uploaded || (m.local && m.files.some((f) => f.repo === 'local' && !f.installed))) ? (
                   // Vom Rechner hinzugefügt, die Datei ist aber weg: neu hinzufügen statt herunterladen
                   <>
                     <span className="warn-text small">{t('Datei fehlt', 'File missing')}</span>
@@ -782,7 +797,15 @@ export function ModelsPanel({ event: _event, onChanged, downloads: dls, modelsVe
                   </>
                 ) : (
                   <button className="btn small primary" onClick={() => download(m)}>
-                    {t('Herunterladen', 'Download')}
+                    {m.remote && (m.local || m.uploaded) ? t('Auf den Server laden', 'Send to the server')
+                      : m.local ? t('Fehlendes laden', 'Download what is missing') : t('Herunterladen', 'Download')}
+                  </button>
+                )}
+                {/* Aus der Suche und nicht (mehr) geladen: der Eintrag darf auch ganz weg (seit 1.15.0) */}
+                {!dl && !m.installed && m.custom && !m.uploaded && !m.local && (
+                  <button className="btn small ghost danger-text" onClick={() => remove(m, true)} disabled={busyDelete === m.id}
+                    title={t('Den Eintrag und unfertige Teile entfernen', 'Remove the entry and unfinished parts')}>
+                    {t('Aus der Liste', 'Take off the list')}
                   </button>
                 )}
                 <button className="btn small ghost" onClick={() => toggle(m.id)}>
@@ -811,14 +834,14 @@ export function ModelsPanel({ event: _event, onChanged, downloads: dls, modelsVe
                 {m.warning && !m.license_badge && <p className="warn-banner"><LinkText text={m.warning} /></p>}
                 <p className="description">{m.description}</p>
                 <div className="proscons">
-                  <div>
+                  {m.pros.length > 0 && <div>
                     <h4 className="pro">{t('Spricht dafür', 'Pros')}</h4>
                     <ul>
                       {m.pros.map((p) => (
                         <li key={p}>{p}</li>
                       ))}
                     </ul>
-                  </div>
+                  </div>}
                   <div>
                     <h4 className="con">{t('Spricht dagegen', 'Cons')}</h4>
                     <ul>
@@ -838,8 +861,10 @@ export function ModelsPanel({ event: _event, onChanged, downloads: dls, modelsVe
                         <span className={f.installed ? 'ok-text' : 'muted'}>
                           {f.installed ? '✓' : '○'}
                         </span>{' '}
-                        {m.uploaded ? t('vom Rechner', 'from this computer') : <code>{f.repo}</code>} →{' '}
-                        {f.target}/{f.file.split('/').pop()}
+                        {f.repo === 'local' ? <code>{f.file}</code> : <>
+                          {m.uploaded ? t('vom Rechner', 'from this computer') : <code>{f.repo}</code>} →{' '}
+                          {f.target}/{f.file.split('/').pop()}
+                        </>}
                         {f.size_gb ? ` (${decimal(String(f.size_gb))} GB)` : ''}
                       </li>
                     ))}

@@ -29,8 +29,8 @@ from starlette.routing import Route
 import httpx
 
 from . import __version__, civitai, comfy, config, db, folders, hfsearch, i18n, imagesize, jobs, loras, mesh_workers, registry, report, studio, wizard, hardware
-from . import card_facts, cast, clip_info, failure, scene_values, styles, video_stills
-from . import estimate
+from . import asset_trash, card_facts, cast, clip_info, failure, scene_values, styles, video_stills
+from . import arch, estimate, own_models
 from . import setup_assistant
 from . import scenario
 from .i18n import t
@@ -42,6 +42,8 @@ from .schemas import (
     CastDraftRequest,
     Asset,
     DeleteResult,
+    OwnModelRequest,
+    TrashRequest,
     DownloadRequest,
     ExpandPromptRequest,
     ScenarioPlanRequest,
@@ -99,6 +101,7 @@ async def lifespan(app: FastAPI):
     remote_watch.start()
     try:
         db.delete_later_files()  # beim Löschen noch offene Dateien (Video lief gerade in der Oberfläche)
+        await asyncio.to_thread(asset_trash.drop, None, time.time() - asset_trash.KEEP_S)  # Papierkorb: älter als ein Tag
     except Exception:  # noqa: BLE001 - Aufräumen darf den Start nicht verhindern
         traceback.print_exc()
     # Einmal je Projekt (vor 0.5.15 angelegt): Ordner anlegen, was nur dieses Projekt nutzt, hineinlegen
@@ -206,6 +209,8 @@ API_FEATURES = [
     "card_facts",      # Angaben je Kartenart (Geschlecht, Alter, Typ …): character.add/update {facts}, GET /api/studio/cast → facts (1.10.0)
     "card_variants",   # neue Karte aus einer Karte: andere Kleidung, verändertes Stück, passende neue Figur (seit 1.10.0)
     "studio_cards",    # Karten aller Projekte: GET /api/studio/cards, übernehmen mit character.add from_card (seit 1.10.0)
+    "trash",           # Papierkorb des Verlaufs: GET /api/trash, /api/trash/restore, /api/trash/empty (1.15.0)
+    "own_models",      # Modelle auf diesem PC einbinden: POST /api/models/own/look, /own/add; Suche nennt based_on (1.15.0)
     "card_trash",      # gelöschte Karten bis einen Tag danach: GET/DELETE /api/studio/cards/deleted, character.restore (1.11.0)
     "audio_prompt",    # GenerateVideoRequest.audio_prompt: eigene Tonbeschreibung fuer Modelle mit
                        # features.audio_prompt (Kandinsky 6, seit 0.5.25); andere lehnen sie mit Hinweis ab
@@ -1331,6 +1336,63 @@ async def inspect_model(repo: str, file: str) -> dict[str, Any]:
     return await hfsearch.inspect(repo, file)
 
 
+def _own_from_repo(req: DownloadRequest) -> dict[str, Any]:
+    """Diffusionsmodell aus einem Repo, das mit Text-Encoder, VAE und Ablauf eines Katalogmodells rechnet (seit 1.15.0)"""
+    base = registry.get_entry(req.based_on or "")
+    if base is None or base.get("workflow") not in arch.WORKFLOWS or base.get("custom"):
+        raise HTTPException(400, t(f"Unbekanntes Modell: {req.based_on}", f"Unknown model: {req.based_on}"))
+    pair = base["workflow"] in ("wan22_t2v", "wan22_i2v")
+    if pair and not req.second:
+        raise HTTPException(400, t("Wan 2.2 A14B braucht beide Dateien (High- und Low-Noise).", "Wan 2.2 A14B needs both files (high and low noise)."))
+    files = []
+    for name in [req.file, req.second] if pair else [req.file]:
+        # Eigener Zielname: Viele Repos nennen ihre Datei gleich („model.safetensors“), im Modellordner lägen sie sonst übereinander
+        short = Path(str(name)).name
+        clash = config.COMFY_MODEL_DIR / "diffusion_models" / short
+        generic = len(Path(short).stem) < 12 or clash.exists()
+        f: dict[str, Any] = {"repo": req.repo, "file": name, "target": "diffusion_models"}
+        if generic:
+            f["as"] = f"{registry._slug(str(req.repo).split('/')[-1])}-{short}"
+        if pair:
+            f["role"] = own_models.noise(short)
+        files.append(f)
+    return registry.register_own(
+        files, name=Path(str(req.file)).stem, kind=base["kind"], family=base["family"], workflow=base["workflow"], based_on=base["id"],
+        model_gb=req.size_gb or 0.0, license_=req.license, source_url=f"https://huggingface.co/{req.repo}", precision=arch.by_name(str(req.file)),
+        settings=own_models.fast_settings(str(req.file)))
+
+
+# ------------------------------------------------- eigene Modelle auf diesem PC (seit 1.15.0, own_models.py)
+
+@app.post("/api/models/own/look")
+async def look_at_own_models(req: OwnModelRequest, request: Request) -> dict[str, Any]:
+    """Datei oder Ordner auf diesem PC ansehen: Was ist jede Modelldatei, und rechnet sie hier? Liest nur Dateiköpfe."""
+    if not _is_local(request.headers, request.client):
+        raise HTTPException(403, t("Nur auf diesem PC möglich.", "Only possible on this PC."))
+    try:
+        with remote.here():  # was auf diesem PC liegt, auch wenn gerade ein Server gewählt ist
+            return await asyncio.to_thread(own_models.look, req.path)
+    except (ValueError, OSError) as e:
+        raise HTTPException(400, str(e)) from e
+
+
+@app.post("/api/models/own/add")
+async def add_own_model(req: OwnModelRequest, request: Request) -> dict[str, Any]:
+    """Eine Datei auf diesem PC einbinden; sie bleibt, wo sie ist. Fehlen Text-Encoder oder VAE, lädt POST /api/models/download
+    mit der model_id sie dazu."""
+    if not _is_local(request.headers, request.client):
+        raise HTTPException(403, t("Nur auf diesem PC möglich.", "Only possible on this PC."))
+    try:
+        with remote.here():
+            entry = await asyncio.to_thread(own_models.add, req.path)
+            there = registry.is_installed(entry)
+    except (ValueError, OSError) as e:
+        raise HTTPException(400, str(e)) from e
+    jobs.publish({"type": "models.changed"})
+    # Mit gewähltem Server lädt niemand von selbst mehrere GB hinüber: Das bietet die Karte des Modells an
+    return {"model_id": entry["id"], "name": registry.display_name(entry), "kind": entry["kind"], "installed": there or bool(remote.active_id())}
+
+
 @app.post("/api/models/download", response_model=Job)
 async def download_model(req: DownloadRequest) -> Job:
     if req.model_id:
@@ -1344,20 +1406,26 @@ async def download_model(req: DownloadRequest) -> Job:
         # nur ein Unterordner des Modellordners (checkpoints, diffusion_models …), kein Pfad nach draußen
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", target or ""):
             raise HTTPException(400, t(f"Ungültiger Zielordner: {target}", f"Invalid target folder: {target}"))
-        entry = registry.register_custom(
-            req.repo, req.file, target, req.kind, req.family,
-            None if req.kind == "lora" else req.workflow,
-            license_=req.license, size_gb=req.size_gb,
-            trigger=req.trigger, source_url=req.source_url, url=req.url,
-        )
+        if req.based_on and req.kind != "lora":
+            entry = _own_from_repo(req)
+        else:
+            entry = registry.register_custom(
+                req.repo, req.file, target, req.kind, req.family,
+                None if req.kind == "lora" else req.workflow,
+                license_=req.license, size_gb=req.size_gb,
+                trigger=req.trigger, source_url=req.source_url, url=req.url,
+            )
     else:
         raise HTTPException(400, t("model_id oder repo+file erforderlich", "model_id or repo+file required"))
+    gone = next((f for f in entry["files"] if f.get("local") and not Path(f["local"]).exists()), None)
+    if gone is not None:
+        raise HTTPException(400, t(f"Die Datei liegt nicht mehr hier: {gone['local']}", f"The file is no longer here: {gone['local']}"))
     if entry.get("uploaded") and not (req.server_id or remote.active_id()):  # auf eine Remote-GPU geht sie von hier hinüber
         raise HTTPException(400, t(
             "Diese LoRA kam vom Rechner und lässt sich nicht herunterladen. Fehlt die Datei, sie bitte erneut "
-            "hinzufügen („LoRA-Datei hinzufügen“ unter „Modelle“).",
+            "hinzufügen („Modelle“, „Eigene Dateien einbinden“).",
             "This LoRA came from this computer and cannot be downloaded. If the file is missing, please add it "
-            "again (“Add LoRA file” under “Models”)."))
+            "again (“Models”, “Add your own files”)."))
     if req.server_id:  # auf eine Remote-GPU, auch wenn gerade dieser PC oder eine andere rechnet
         await _remote(_ready_server(req.server_id))
         if entry.get("kind") in registry.LOCAL_KINDS or not all(remote_models.rel(f) for f in entry["files"]):
@@ -1383,11 +1451,15 @@ async def delete_model(model_id: str, forget: bool = False) -> DeleteResult:
         raise HTTPException(409, t(f"Modell wird gerade von Job {blocking} benutzt.", f"Model is in use by job {blocking}."))
 
     # Dateien, die ein laufender Download gerade braucht, bleiben unangetastet.
+    on_server = registry.runs_remote(entry)
     result = await asyncio.to_thread(registry.delete, entry, protect_ids=jobs.models_downloading())
     # Eine LoRA vom Rechner laesst sich nicht neu laden: ist ihre Datei weg, geht auch der Eintrag.
-    if entry.get("custom") and (forget or (entry.get("uploaded") and not result["failed"])):
+    # Ein eigenes Modell bleibt auf der Platte (registry.delete rührt es nicht an), hier geht nur der Eintrag.
+    local = any(f.get("local") for f in entry["files"])
+    # Auf einer Remote-GPU geht nur ihre Kopie: Die Datei auf diesem PC bleibt, also auch der Eintrag.
+    if entry.get("custom") and (forget or (not on_server and (local or (entry.get("uploaded") and not result["failed"])))):
         registry.remove_custom(model_id)
-    if entry.get("kind") == "lora":
+    if entry.get("kind") == "lora" or local:
         jobs.publish({"type": "models.changed"})
     return DeleteResult(model_id=model_id, **result)
 
@@ -2303,8 +2375,9 @@ async def get_asset(asset_id: str) -> Asset:
 
 
 @app.delete("/api/assets/{asset_id}")
-async def delete_asset(asset_id: str) -> dict[str, Any]:
-    """Loescht ein einzelnes Asset samt Datei. Was als Clip im Schnitt eines Studio-Projekts liegt, nicht (erst den Clip
+async def delete_asset(asset_id: str, forever: bool = False) -> dict[str, Any]:
+    """Loescht ein einzelnes Asset samt Datei. Es liegt noch einen Tag im Papierkorb (GET /api/trash), mit `forever` nicht.
+    Was als Clip im Schnitt eines Studio-Projekts liegt, nicht (erst den Clip
     loeschen, wie in der Medienleiste des Studios): Sonst fehlte der Clip, etwa nach „Alle loeschen“ bei den Quellbildern.
     Ebenso nicht, was eine Szene oder Figur als Vorlage nutzt (Start- oder Endbild, Referenz, Ton, Layout, Stimme): Der
     naechste Lauf scheiterte sonst an einer fehlenden Datei. Takes darf man loeschen, die Szene verliert sie dann."""
@@ -2323,16 +2396,23 @@ async def delete_asset(asset_id: str) -> dict[str, Any]:
         raise HTTPException(409, t("Ein wartender oder laufender Auftrag braucht es noch. Erst den Auftrag abwarten oder "
                                    "abbrechen.", "A waiting or running job still needs it. Wait for the job or cancel it "
                                    "first."))
-    ok, freed = db.delete_asset(asset_id)
+    ok, size = await asyncio.to_thread(db.delete_asset, asset_id, not forever)
     if not ok:
         raise HTTPException(404, t("Asset nicht gefunden", "Asset not found"))
     jobs.publish({"type": "assets.changed"})  # Material im Studio, Verlauf
-    return {"ok": True, "freed_mb": round(freed / 1024 / 1024, 2)}
+    return {"ok": True, **_deleted(size, forever)}
+
+
+def _deleted(size: int, forever: bool) -> dict[str, float]:
+    """Was das Löschen brachte: endgültig freie MB oder die MB im Papierkorb, der sie einen Tag lang behält."""
+    mb = round(size / 1024 / 1024, 2)
+    return {"freed_mb": mb if forever else 0.0, "trash_mb": 0.0 if forever else mb}
 
 
 @app.delete("/api/jobs/{job_id}")
-async def delete_job(job_id: str) -> dict[str, Any]:
-    """Loescht einen Verlaufseintrag mit allen erzeugten Dateien."""
+async def delete_job(job_id: str, forever: bool = False) -> dict[str, Any]:
+    """Loescht einen Verlaufseintrag mit allen erzeugten Dateien. Sie liegen noch einen Tag im Papierkorb (GET /api/trash),
+    mit `forever` nicht."""
     job = db.get_job(job_id)
     # Auch Exporte und VHS-Aufbereitung (eigene Warteschlange) und Downloads: Ein laufender Auftrag liefe weiter und
     # legte am Ende ein Asset ohne Verlaufseintrag an. Wartende darf man löschen, sie werden dann übersprungen.
@@ -2342,17 +2422,17 @@ async def delete_job(job_id: str) -> dict[str, Any]:
     # Was ein Studio-Projekt benutzt, bleibt (als Asset ohne Auftrag), sonst fehlte dort der Clip; sonst wird auch im
     # Projektordner gelöscht, der Verlauf zeigt die Ordner seit 0.5.15 mit
     keep = await asyncio.to_thread(studio.used_asset_ids) | await asyncio.to_thread(db.needed_by_jobs)
-    ok, count, freed = db.delete_job(job_id, keep)
+    ok, count, size = await asyncio.to_thread(db.delete_job, job_id, keep, False, not forever)
     if not ok:
         raise HTTPException(404, t("Job nicht gefunden", "Job not found"))
     jobs.publish({"type": "assets.changed"})
-    return {"ok": True, "assets": count, "freed_mb": round(freed / 1024 / 1024, 2)}
+    return {"ok": True, "assets": count, **_deleted(size, forever)}
 
 
 @app.delete("/api/history")
-async def clear_history(kind: str | None = None) -> dict[str, Any]:
-    """Leert den Verlauf -- alles oder nur einen Asset-Typ.
-    Download-Jobs bleiben erhalten, die gehoeren zur Modellverwaltung."""
+async def clear_history(kind: str | None = None, forever: bool = False) -> dict[str, Any]:
+    """Leert den Verlauf -- alles oder nur einen Asset-Typ. Die Dateien liegen noch einen Tag im Papierkorb (GET /api/trash),
+    mit `forever` nicht. Download-Jobs bleiben erhalten, die gehoeren zur Modellverwaltung."""
     # Nur eine laufende Generierung blockiert -- ein Modell-Download hat mit dem
     # Verlauf nichts zu tun und wird von clear_history ohnehin ausgespart.
     current = jobs.current_job_id()
@@ -2360,12 +2440,38 @@ async def clear_history(kind: str | None = None) -> dict[str, Any]:
         running = db.get_job(current)
         if running and running.kind != "download":
             raise HTTPException(409, t("Es läuft gerade eine Generierung – bitte abwarten.", "A generation is running – please wait."))
-    n_jobs, n_assets, freed = db.clear_history(kind, await asyncio.to_thread(studio.used_asset_ids, True))
+    used = await asyncio.to_thread(studio.used_asset_ids, True)
+    n_jobs, n_assets, size = await asyncio.to_thread(db.clear_history, kind, used, not forever)
     jobs.publish({"type": "assets.changed"})
-    return {
-        "ok": True, "jobs": n_jobs, "assets": n_assets,
-        "freed_mb": round(freed / 1024 / 1024, 2),
-    }
+    return {"ok": True, "jobs": n_jobs, "assets": n_assets, **_deleted(size, forever)}
+
+
+@app.get("/api/trash")
+async def trash_list(count_only: bool = False) -> dict[str, Any]:
+    """Papierkorb des Verlaufs (seit 1.15.0): was in den letzten 24 Stunden gelöscht wurde. `count_only` nennt nur Anzahl und
+    Größe. Gelöschte Charakterkarten: GET /api/studio/cards/deleted."""
+    if count_only:
+        return {**await asyncio.to_thread(asset_trash.size), "items": []}
+    items = await asyncio.to_thread(asset_trash.listing)
+    return {"count": len(items), "bytes": sum(i["bytes"] for i in items), "items": items}
+
+
+@app.post("/api/trash/restore")
+async def trash_restore(req: TrashRequest) -> dict[str, Any]:
+    """Aus dem Papierkorb zurück in den Verlauf, samt Prompt und Einstellungen; ohne `ids` alles."""
+    back = await asyncio.to_thread(asset_trash.restore, req.ids)
+    if req.ids and not back:
+        raise HTTPException(404, t("Liegt nicht mehr im Papierkorb", "It is no longer in the trash"))
+    jobs.publish({"type": "assets.changed"})
+    return {"ok": True, "restored": back}
+
+
+@app.post("/api/trash/empty")
+async def trash_empty(req: TrashRequest) -> dict[str, Any]:
+    """Endgültig löschen, ohne `ids` den ganzen Papierkorb. Das lässt sich nicht rückgängig machen."""
+    n, freed = await asyncio.to_thread(asset_trash.drop, req.ids)
+    jobs.publish({"type": "assets.changed"})
+    return {"ok": True, "assets": n, "freed_mb": round(freed / 1024 / 1024, 2)}
 
 
 async def _measured(asset: Asset) -> Asset:

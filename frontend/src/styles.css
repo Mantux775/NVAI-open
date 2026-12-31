@@ -2734,3 +2734,31 @@ body:has(.flow-dock) .wz-coach { right: 408px; }
 /* ☺ Gesicht nachrechnen mit mehreren Personen (seit 1.9.16): erst wählen, wessen und welches */
 .gen-face { align-items: flex-start; }
 .gen-face .st-field select { width: auto; }
+
+/* Guide Light (seit 1.15.0): weicher weißer Punkt, 20 px und diffus, dann 7 px, bleibt kurz, blendet langsam aus */
+.guide-light { position: relative; display: inline-block; width: 7px; height: 7px; margin-left: 10px; vertical-align: 1px; pointer-events: none; }
+.guide-light::before { content: ''; position: absolute; inset: 0; border-radius: 50%; background: #fff; box-shadow: 0 0 5px 1px rgba(255, 255, 255, 0.5); opacity: 0; animation: guide-light 4.6s ease-in-out both; }
+@keyframes guide-light {
+  0% { opacity: 0; transform: scale(3.1); filter: blur(2.2px); }
+  9% { opacity: 0.55; transform: scale(2.86); filter: blur(1.8px); }
+  32% { opacity: 1; transform: scale(1); filter: blur(0.6px); }
+  60% { opacity: 1; transform: scale(1); filter: blur(0.6px); }
+  100% { opacity: 0; transform: scale(1); filter: blur(0.6px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .guide-light::before { animation-name: guide-light-still; }
+  @keyframes guide-light-still { 0% { opacity: 0; } 15%, 60% { opacity: 1; } 100% { opacity: 0; } }
+}
+
+/* Modellsuche und eigene Dateien (seit 1.15.0) */
+.hf-count { margin: 8px 0 2px; }
+.hf-search .seg .btn:not(.ghost) { border-color: var(--accent); }
+.hf-more { margin: 4px 0 0 12px; }
+.hf-more > summary, .hf-bad > summary { cursor: pointer; }
+.hf-bad { border-top: 1px solid var(--border, #2a2f36); margin-top: 6px; padding-top: 8px; }
+.hf-bad .hf-result:first-of-type { border-top: 0; }
+.hf-bad p { margin: 2px 0 0; }
+.hf-file code, .hf-file strong { overflow-wrap: anywhere; }
+.own-models { margin-bottom: 14px; }
+.own-models h3 { margin-top: 0; }
+.own-linked { margin-left: 0; padding: 4px 0; }

@@ -1,4 +1,4 @@
-// Gelöschte Charakterkarten oben im Verlauf (seit 1.11.0; Nutzer 25.12.2026: „es muss wiederherstellbar sein. aber nur einen tag lang.
+// Gelöschte Charakterkarten im Papierkorb des Verlaufs (seit 1.11.0; Nutzer 25.12.2026: „es muss wiederherstellbar sein. aber nur einen tag lang.
 // am besten im verlauf. dort kann ich es dann final löschen“). Der Server hält sie einen Tag lang bereit (server/nvai/card_trash.py).
 import { useCallback, useEffect, useState } from 'react'
 import { api, type StudioDeletedCard, type StudioProjectInfo } from '../api'
@@ -9,17 +9,20 @@ const left = (seconds: number) => (seconds >= 5400
   ? t(`noch ${Math.round(seconds / 3600)} Std.`, `${Math.round(seconds / 3600)} h left`)
   : t(`noch ${Math.max(1, Math.round(seconds / 60))} Min.`, `${Math.max(1, Math.round(seconds / 60))} min left`))
 
-export function DeletedCards({ folder, onDone, onError }: {
+export function DeletedCards({ folder, onDone, onError, onCount }: {
   /** Ordner im Verlauf: 'all' oder der eines Projekts */
   folder: string
   /** Meldung für die Leiste; files: Dateien im Verlauf haben sich geändert */
   onDone: (message: string, files: boolean) => void
   onError: (message: string) => void
+  /** Wie viele hier stehen */
+  onCount?: (n: number) => void
 }) {
   const [cards, setCards] = useState<StudioDeletedCard[]>([])
   const load = useCallback(() => api.studioDeletedCards().then(setCards).catch(() => undefined), [])
   useEffect(() => { void load() }, [load])
   const shown = cards.filter((c) => folder === 'all' || c.folder === folder)
+  useEffect(() => onCount?.(shown.length), [onCount, shown.length])
   if (!shown.length) return null
   return (
     <section className="panel hist-cards">

@@ -155,7 +155,7 @@ image and video model is labeled *uncensored*, *partly censored* or *censored*, 
 
 "Models" → "Search models and LoRAs" also finds LoRAs, on Hugging Face and on Civitai. Before downloading, NVAI-open
 reads the file header and tells which model a LoRA fits. Civitai needs your own API key for most downloads
-(civitai.com → Settings → API Keys). A LoRA file you trained yourself goes in with "Models" → "Add LoRA file".
+(civitai.com → Settings → API Keys). A LoRA file you trained yourself goes in with "Models" → "Add your own files".
 
 On the Generate page each matching LoRA appears under the selected model: tick it, set the strength (0.6–1.0 is usual)
 and add its trigger words with "+ trigger". Wan 2.2 A14B LoRAs usually come as a high-noise and a low-noise file:

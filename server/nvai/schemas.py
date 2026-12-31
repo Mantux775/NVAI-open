@@ -965,6 +965,10 @@ class ModelInfo(BaseModel):
     # die Zuordnung mit PUT /api/loras/{id} aendern. uploaded: die Datei kam vom Rechner (kein Download moeglich).
     custom: bool = False
     uploaded: bool = False
+    # Eigene Datei auf diesem PC (seit 1.15.0, own_models): bleibt an ihrem Platz, Löschen nimmt nur den Eintrag heraus
+    local: bool = False
+    # Eigenes Modell: Katalogmodell, dessen Text-Encoder, VAE, Ablauf und Einstellungen es nutzt
+    based_on: str | None = None
     # Selbst trainiert im Bereich „LoRA erstellen/Bearbeiten“ (seit 0.5.29): Lauf, Zwischenstand, Epoche, Bilder,
     # Datensatz, Einstellungen
     trained: dict[str, Any] | None = None
@@ -1016,9 +1020,20 @@ class DownloadRequest(BaseModel):
     trigger: str = ""
     source_url: str | None = None
     url: str | None = Field(None, description="Direkter Download (Civitai) statt repo+file")
+    # Diffusionsmodell eines Repos mit den Teilen eines Katalogmodells (seit 1.15.0, aus GET /api/models/inspect)
+    based_on: str | None = Field(None, description="Katalogmodell mit demselben Aufbau: stellt Text-Encoder, VAE und Ablauf")
+    second: str | None = Field(None, description="Zweite Datei desselben Repos (Wan 2.2 A14B: der andere Experte)")
     clean: bool = Field(
         False, description="Alten/unvollstaendigen Stand vorher loeschen und frisch laden"
     )
+
+
+class OwnModelRequest(BaseModel):
+    path: str = Field(description="Datei oder Ordner auf diesem PC, vollständiger Pfad")
+
+
+class TrashRequest(BaseModel):
+    ids: list[str] | None = Field(None, description="Asset-IDs aus GET /api/trash; ohne alle")
 
 
 class DeleteResult(BaseModel):

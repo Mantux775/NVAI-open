@@ -26,7 +26,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from . import gpu
+from . import gpu, magi2
 
 CATALOG_FILE = Path(__file__).with_name("hardware.json")
 REFERENCE_ID = "rtx-5060-ti-16"
@@ -82,6 +82,8 @@ MODEL_REF: dict[str, tuple[float, str]] = {
     "kandinsky6-lite-distill-int8": (294, "video_5s_480"),
     # LongCat-Video-Avatar 1.6: 1280 × 704, zwei Stücke (4 bis 7,2 s Sprache), INT8 (27.12.2026)
     "longcat_avatar": (1170, "video_5s_720"),
+    # MAGI-2: 1920 × 1088, 130 Bilder (5,2 s), samt Refiner (magi2.work rechnet andere Längen und Größen um)
+    "magi2": (magi2.REF_S, "video_5s_1080"),
     "stable_audio": (12, "sfx_6s"),
     "stable_audio3": (10, "music_60s"),
     "soulx_singer": (110, "song_30s"),          # Gesang mit eigener Stimme: 30 s Lied, sechs Durchgänge samt Trennen und Mischen
@@ -161,7 +163,7 @@ def computes_here(kind: str, family: str) -> bool:
     TRELLIS.2) und Kandinsky 6 eine NVIDIA-Karte (registry._amd_advice); dafür gibt es dort keine Zeit. Ohne
     CUDA/ROCm entscheiden die Vulkan-Messungen (VULKAN_REF)."""
     if gpu.vendor() == "amd" and not gpu.cpu_mode():
-        return kind != "3d" and family != "kandinsky6"
+        return kind != "3d" and family not in ("kandinsky6", "magi2")
     return True
 
 

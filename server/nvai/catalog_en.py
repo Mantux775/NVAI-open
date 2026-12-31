@@ -2042,6 +2042,10 @@ SIZE_LABELS.update(_PAN2_SIZE_LABELS)
 from .longcat import EN as _LONGCAT_EN, SIZE_LABELS as _LONGCAT_SIZE_LABELS  # noqa: E402
 EN.update(_LONGCAT_EN)
 SIZE_LABELS.update(_LONGCAT_SIZE_LABELS)
+# MAGI-2 (magi2.py, since 1.15.0)
+from .magi2 import EN as _MAGI2_EN, SIZE_LABELS as _MAGI2_SIZE_LABELS  # noqa: E402
+EN.update(_MAGI2_EN)
+SIZE_LABELS.update(_MAGI2_SIZE_LABELS)
 # Talking photo (talkinghead.py, since 1.8.0)
 from .talkinghead import EN as _TALKINGHEAD_EN  # noqa: E402
 EN.update(_TALKINGHEAD_EN)

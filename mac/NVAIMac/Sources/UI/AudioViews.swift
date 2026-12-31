@@ -21,6 +21,17 @@ final class AudioPlayback: ObservableObject {
         play(p, asset.id)
     }
 
+    /// Eine Datei, die nicht im Verlauf steht (Papierkorb)
+    func toggle(_ id: String, url: URL) {
+        if playingID == id {
+            stop()
+            return
+        }
+        stop()
+        guard let p = try? AVAudioPlayer(contentsOf: url) else { return }
+        play(p, id)
+    }
+
     /// Eine Aufnahme, die noch nicht abgelegt ist
     func toggle(_ id: String, data: Data) {
         if playingID == id {

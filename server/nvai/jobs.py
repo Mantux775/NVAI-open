@@ -23,7 +23,7 @@ from typing import Any, Awaitable, Callable
 import httpx
 
 from . import nodepacks  # noqa: E402  (Layout-To-Render: Knoten bei Bedarf von GitHub)
-from . import (attention, awake, cleanup, clip_info, comfy, config, db, drafts, failure, flux3_prompt, gpu, i18n, imagesize, kandinsky6, logtail, longcat,
+from . import (attention, awake, cleanup, clip_info, comfy, config, db, drafts, failure, flux3_prompt, gpu, i18n, imagesize, kandinsky6, logtail, longcat, magi2,
                loras, mesh_workers,
                minimax, preselect, prompt_targets, registry, remote, resume, sdcpp, vram_guard, workflows)
 
@@ -738,6 +738,8 @@ def _switch_needs_free(prev: str | None, entry: dict[str, Any]) -> bool:
     ist ungemessen, ob es hilft (LTX-2.5 37,5 GB und Wan 2.2 A14B 38 GB träfe die Regel bei jedem Wechsel)."""
     if not prev or prev == _name(entry) or entry.get("kind") != "video":
         return False
+    if entry.get("family") == magi2.FAMILY:
+        return True  # füllt den freien Arbeitsspeicher selbst mit seinen Experten: Was ComfyUI hielte, fehlte ihm
     ram = gpu.ram_gb()
     if not ram or ram >= 48:
         return False
@@ -828,7 +830,7 @@ def _resolve_loras(p: dict[str, Any], entry: dict[str, Any]) -> list[dict[str, A
                 f"and does not fit {_name(entry)}."))
         name = workflows.file_name(lora["files"][0])
         # Wan 2.2 A14B: Zuordnung des Nutzers (high, low, both), sonst der Dateiname
-        out.append({"model_id": lora["id"], "file": name, "strength": float(ref.get("strength", 1.0)),
+        out.append({"model_id": lora["id"], "file": name, "path": str(registry.file_path(lora["files"][0])), "strength": float(ref.get("strength", 1.0)),
                     "expert": loras.expert_for(lora, name)})
     return out
 
@@ -2791,11 +2793,15 @@ async def _prepare_layout(ctx: JobContext, p: dict[str, Any], entry: dict[str, A
     p["auto_duration"] = False
     p["guide_video"] = comfy.stage_input(path)
     ctx.progress(0.01, t("prüft die Layout-Knoten von Lightricks", "checking the Lightricks layout nodes"))
-    if await nodepacks.ensure_ltxv_iclora():
-        await comfy.MAIN.shutdown()  # startet beim Auftrag mit den neuen Knoten
-    elif await comfy.MAIN.is_running(timeout=1.0) and not await comfy.has_node(nodepacks.LTXV_NODES[0]):
-        await comfy.MAIN.shutdown()  # lief schon, bevor die Knoten dalagen
+    await _pack_ready(await nodepacks.ensure_ltxv_iclora(), nodepacks.LTXV_NODES[0])
     return frames
+
+
+async def _pack_ready(new: bool, node: str) -> None:
+    """ComfyUI beenden, wenn ein Knotenpaket gerade neu abgelegt wurde oder ComfyUI schon lief, bevor es dalag: Der Auftrag
+    startet es dann mit den Knoten."""
+    if new or (await comfy.MAIN.is_running(timeout=1.0) and not await comfy.has_node(node)):
+        await comfy.MAIN.shutdown()
 
 
 @register("txt2video")
@@ -2812,6 +2818,8 @@ async def _txt2video(job: Job, ctx: JobContext) -> list[str]:
         kandinsky6.prepare(p)  # fest 24 fps, 49 bis 121 Bilder, 10 Schritte
     if wf == longcat.WORKFLOW:
         longcat.prepare(p)
+    if wf == magi2.WORKFLOW:
+        magi2.prepare(p)
     extension = await _prepare_extension(job, p, entry) if p.get("extend_asset_id") else None
     if p.get("chain_asset_id") and extension is None:
         await _prepare_chain(job, p, entry)
@@ -2881,7 +2889,7 @@ async def _txt2video(job: Job, ctx: JobContext) -> list[str]:
                 if p.get(k) is None:      # die Seite schickt leere Felder als None
                     p[k] = workflows.WAN22_LIGHTNING[k]
     sparse, offered = p.get("sparse_attention"), registry.features_for(entry).get("sparse_attention") or []
-    if sparse == "spark-attn" and sparse not in offered and entry.get("family") in ("ltx25", longcat.FAMILY):
+    if sparse == "spark-attn" and sparse not in offered and entry.get("family") in ("ltx25", longcat.FAMILY, magi2.FAMILY):
         # Szene von einem anderen Rechner oder ein Server mit älterem ComfyUI: Der Clip wird ohne Spark gleichwertig, nur langsamer
         sparse = p["sparse_attention"] = None
     if sparse and sparse not in offered:
@@ -2907,10 +2915,12 @@ async def _txt2video(job: Job, ctx: JobContext) -> list[str]:
         p["lead_frames"] = lead = longcat.lead_frames(heard.get("quiet") or 0.0)
         if lead:
             p["audio_lead_input"] = await _pad_staged_audio(p["audio_input"], (frames + lead) / fps, lead / fps)
-        if await nodepacks.ensure_longcat():
-            await comfy.MAIN.shutdown()  # startet beim Auftrag mit den neuen Knoten
-        elif await comfy.MAIN.is_running(timeout=1.0) and not await comfy.has_node(nodepacks.LC_NODES[0]):
-            await comfy.MAIN.shutdown()  # lief schon, bevor die Knoten dalagen
+        await _pack_ready(await nodepacks.ensure_longcat(), nodepacks.LC_NODES[0])
+    elif p.get("audio_asset_id") and wf == magi2.WORKFLOW:
+        p["audio_input"], seconds = await _stage_audio(p["audio_asset_id"])
+        frames = magi2.frames_for(seconds, frames if p.get("audio_pad") or not seconds else None)
+        p["audio_input"] = await _pad_staged_audio(p["audio_input"], frames / fps)
+        p["lip_delay_ms"] = 0
     elif p.get("audio_asset_id"):
         p["audio_input"], seconds = await _stage_audio(p["audio_asset_id"])
         # Vorlauf (seit 1.9.2): so viel Stille vor den Ton, frames hat ihn. Ein Songausschnitt des Studios enthält den
@@ -2938,6 +2948,9 @@ async def _txt2video(job: Job, ctx: JobContext) -> list[str]:
         if late:
             p["audio_guide"] = await _pad_staged_audio(p["audio_input"], frames / fps, late)
         p["auto_duration"] = False
+    if wf == magi2.WORKFLOW:
+        ctx.progress(0.01, t("prüft die Knoten für MAGI-2", "checking the nodes for MAGI-2"))
+        await _pack_ready(await nodepacks.ensure_magi2(), nodepacks.MG_NODES[0])
     p["frames"] = frames
     if from_draft is not None:
         drafts.check_size(from_draft, p["width"], p["height"])

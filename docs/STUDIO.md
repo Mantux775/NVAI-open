@@ -364,7 +364,7 @@ pictures, LoRAs and voice, "+ Character from LoRA …" makes one from a LoRA, an
   ones with alpha 1). For any other LoRA write the description yourself and name the colors in it: whatever is missing
   there, the LoRA guesses. The same list sits in every scene under "Character cards" and puts the new character into
   that scene right away, and under Generate → Character sheets.
-- **Look:** one or more LoRAs (add your own file under "Models" → "Add LoRA file", see [LORAS.md](LORAS.md)). Each
+- **Look:** one or more LoRAs (add your own under "Models" → "Add your own files", see [LORAS.md](LORAS.md)). Each
   scene uses the ones that fit its model, so a character can have one LoRA for still images (Qwen-Image) and one for
   clips (LTX-2); the trigger words go in front of the prompt by themselves.
 - **Voice:** as with a voice scene: describe it, take it over from the take of a voice scene, or from a recording.
@@ -794,7 +794,7 @@ Measured on an RTX 5060 Ti 16 GB:
 
 | | |
 |---|---|
-| LTX-2.5 clip, 5 s at 1920 × 1088, standard / best quality (DFR), with INT8 attention | 160 s / 240 s |
+| LTX-2.5 clip, 5 s at 1920 × 1088, standard / best quality (DFR, with Spark) | 160 s / 217 s |
 | Still image with Krea 2 / 20 s of music with Stable Audio 3 | 25 s / about 7 s |
 | Export of 5 s at 1080p for YouTube | 4 s |
 

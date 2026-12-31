@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, type Asset, type AssetFolder, type Job, type ModelInfo, type ServerEvent } from '../api'
 import { AssetView } from '../components/AssetView'
 import { CompareButton, CompareStage, comparableMedia, compareItems } from '../components/CompareStage'
-import { DeletedCards } from '../components/DeletedCards'
 import { FolderIcon } from '../components/FolderIcon'
 import { OutputBadge, badgeOf, useOutputBadges } from '../components/LicenseBadge'
 import { againLabel } from '../flow/JobDock'
@@ -10,6 +9,7 @@ import { stagedDraft } from '../flow/generate/plan'
 import { jobKindLabel } from '../flow/jobKinds'
 import { resumeJob } from '../flow/jobs'
 import { ErrorText } from '../components/ErrorText'
+import { Trash, TrashButton, mb, useTrashCount } from '../components/Trash'
 import { locale, t } from '../i18n'
 
 interface Props {
@@ -51,6 +51,10 @@ export function HistoryPanel({ event }: Props) {
   const [folders, setFolders] = useState<AssetFolder[]>([])
   const [confirmJob, setConfirmJob] = useState<string | null>(null)
   const [confirmClear, setConfirmClear] = useState(false)
+  // Papierkorb (seit 1.15.0) statt der Liste; stamp zählt jedes Löschen und Zurückholen
+  const [trashOpen, setTrashOpen] = useState(false)
+  const [stamp, setStamp] = useState(0)
+  const trash = useTrashCount(stamp)
   const [message, setMessage] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -148,10 +152,11 @@ export function HistoryPanel({ event }: Props) {
       const res = await api.deleteJob(job.id)
       setMessage(
         t(
-          `Eintrag gelöscht — ${res.assets} Datei(en), ${res.freed_mb} MB frei`,
-          `Entry deleted — ${res.assets} file(s), ${res.freed_mb} MB freed`,
+          res.assets ? `Eintrag im Papierkorb: ${res.assets} Datei(en), ${mb(res.trash_mb * 1048576)}, einen Tag lang wiederherstellbar.` : 'Eintrag gelöscht.',
+          res.assets ? `Entry in the trash: ${res.assets} file(s), ${mb(res.trash_mb * 1048576)}, can be restored for one day.` : 'Entry deleted.',
         ),
       )
+      setStamp((n) => n + 1)
       await load()
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
@@ -211,8 +216,10 @@ export function HistoryPanel({ event }: Props) {
     try {
       const res = await api.deleteAsset(asset.id)
       setMessage(
-        t(`Datei gelöscht — ${res.freed_mb} MB frei`, `File deleted — ${res.freed_mb} MB freed`),
+        t(`Datei im Papierkorb (${mb(res.trash_mb * 1048576)}), einen Tag lang wiederherstellbar.`,
+          `File in the trash (${mb(res.trash_mb * 1048576)}), can be restored for one day.`),
       )
+      setStamp((n) => n + 1)
       setSelected(null)
       setVersus((list) => list.filter((x) => x.id !== asset.id))
       await load()
@@ -231,10 +238,11 @@ export function HistoryPanel({ event }: Props) {
       const res = await api.clearHistory(filter === 'all' ? undefined : filter)
       setMessage(
         t(
-          `Verlauf geleert — ${res.jobs} Einträge, ${res.assets} Dateien, ${res.freed_mb} MB frei`,
-          `History cleared — ${res.jobs} entries, ${res.assets} files, ${res.freed_mb} MB freed`,
+          `Verlauf geleert: ${res.jobs} Einträge, ${res.assets} Dateien. Sie liegen noch einen Tag im Papierkorb (${mb(res.trash_mb * 1048576)}).`,
+          `History cleared: ${res.jobs} entries, ${res.assets} files. They stay in the trash for one day (${mb(res.trash_mb * 1048576)}).`,
         ),
       )
+      setStamp((n) => n + 1)
       await load()
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
@@ -286,7 +294,8 @@ export function HistoryPanel({ event }: Props) {
           )}
         </div>
 
-        {jobs.length > 0 && (folder === 'all' || folder === '') &&
+        <span className="hist-tools">
+        {jobs.length > 0 && !trashOpen && (folder === 'all' || folder === '') &&
           (confirmClear ? (
             <span className="confirm">
               <span className="muted small">
@@ -295,6 +304,7 @@ export function HistoryPanel({ event }: Props) {
                   ? t('Alle Einträge samt Dateien löschen?', 'Delete all entries including their files?')
                   : t(`Alle Einträge der Art „${filterLabel(filter)}“ samt Dateien löschen?`,
                     `Delete all “${filterLabel(filter)}” entries including their files?`)}
+                {' '}{t('Sie liegen danach noch einen Tag im Papierkorb.', 'They stay in the trash for one day.')}
                 {folders.length > 0 && t(' Projektordner des Studios und was ein Projekt nutzt, bleiben.',
                   ' Studio project folders and anything a project uses stay.')}
               </span>
@@ -316,22 +326,26 @@ export function HistoryPanel({ event }: Props) {
                 : t(`„${filterLabel(filter)}“ leeren`, `Clear ${filterLabel(filter)} entries`)}
             </button>
           ))}
+          <TrashButton open={trashOpen} count={trash.count} bytes={trash.bytes}
+            onClick={() => { setTrashOpen((v) => !v); setConfirmClear(false); setMessage(null) }} />
+        </span>
       </div>
 
       {(error || loadError) && <div className="error">{error || loadError}</div>}
       {message && <div className="notice">{message}</div>}
 
-      {(filter === 'all' || filter === 'image') && (
-        <DeletedCards folder={folder} onError={setError} onDone={(text, files) => { setError(null); setMessage(text); if (files) refresh() }} />
+      {trashOpen && (
+        <Trash kind={filter} folder={folder} stamp={stamp} onError={setError} onChanged={() => { setStamp((n) => n + 1); refresh() }}
+          onDone={(text) => { setError(null); setMessage(text) }} />
       )}
 
-      {!jobs.length && (
+      {!trashOpen && !jobs.length && (
         <div className="placeholder">{!ready ? t('lädt …', 'loading …')
           : filter === 'all' && folder === 'all' ? t('Noch nichts generiert.', 'Nothing generated yet.')
             : t('Hier ist nichts davon.', 'Nothing of this kind here.')}</div>
       )}
 
-      {shown.map((job) => {
+      {!trashOpen && shown.map((job) => {
         const list = assets[job.id] ?? []
         const inFolder = list.find((a) => a.folder)?.folder
         // Bild→3D-Jobs haben keinen eigenen Prompt; sie erben den des Quellbilds.
@@ -510,7 +524,7 @@ export function HistoryPanel({ event }: Props) {
         )
       })}
 
-      {hasMore && (
+      {hasMore && !trashOpen && (
         <div className="history-more">
           <button className="btn" onClick={loadMore} disabled={loadingMore}>
             {loadingMore ? t('lädt …', 'loading …') : t(`Weitere ${PAGE} laden`, `Load ${PAGE} more`)}

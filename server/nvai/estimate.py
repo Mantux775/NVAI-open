@@ -20,7 +20,7 @@ from typing import Any
 
 import httpx
 
-from . import comfy, db, hardware, longcat, memo, preselect, registry, remote
+from . import comfy, db, hardware, longcat, magi2, memo, preselect, registry, remote
 from .hardware import MODEL_REF, REF_VRAM_GB
 
 BACKEND_START_S = 32.0   # ComfyUI-Start im Oberflächentest 26.11.2026
@@ -372,6 +372,8 @@ def _units(kind: str, p: dict[str, Any], entry: dict[str, Any] | None = None) ->
         if p.get("model_id") == longcat.MODEL:  # nicht linear: in Sekunden der Referenz
             size = _TASK["video_5s_720"]
             return longcat.work(p.get("frames") or 121, mp / size["mp"], _spark(p, entry or registry.get_entry(longcat.MODEL))) * size["secs"] * size["mp"]
+        if p.get("model_id") == magi2.MODEL:
+            return magi2.work(p.get("frames") or magi2.DEFAULT_FRAMES, p.get("width"), p.get("height"))
         return _clip_seconds(p) * mp * _video_factor(p, entry)[0]
     if kind == "txt2audio":
         return float(p.get("seconds") or 10.0)
@@ -502,6 +504,8 @@ def _reference(kind: str, entry: dict[str, Any], info: Any, p: dict[str, Any], p
         scale = (_mp(p) or size.get("mp", 1.0)) / size.get("mp", 1.0)
         f, rough = _video_factor(p, entry)
         seconds *= (longcat.work(p.get("frames") or 121, scale, _spark(p, entry)) if entry.get("family") == longcat.FAMILY
+                    else magi2.work(p.get("frames") or magi2.DEFAULT_FRAMES, p.get("width"), p.get("height"))
+                    / magi2.REF_S if entry.get("family") == magi2.FAMILY
                     else _clip_seconds(p) / size.get("secs", 5.0) * scale) * f
         rough = rough or (entry.get("family") in hardware.ROUGH_REF and not dev)
         if (entry.get("family") or "") in hardware.MINIMAX_FAMILIES:
@@ -748,6 +752,8 @@ def one(kind: str, params: dict[str, Any], comfy_up: bool, prof: dict[str, Any] 
     # tela startet kein ComfyUI, und seine Zeiten enthalten das Laden schon
     own = kind == "txt2video" and entry is not None and tela.handles(entry, "video", p)
     cold = {} if own else _cold(kind, entry, comfy_up)
+    if (entry or {}).get("family") == magi2.FAMILY:
+        cold.pop("load", None)  # liest seine Gewichte in jedem Schritt von der SSD, das steckt in den Messwerten
     return {"seconds": round(seconds, 1) if seconds is not None else None, "source": source, "runs": runs,
             "cold": cold, "model_id": model_id or None, **({"filled": filled} if filled else {})}
 

@@ -6,13 +6,15 @@ KB, per Range-Anfrage -- und daraus die Architektur bestimmt. Zum Laden angebote
 was ein vorhandener Workflow sicher rechnet: vollstaendige SDXL-Checkpoints (dazu
 gehoeren Pony, Illustrious, NoobAI, Juggernaut, RealVis ...) und SD-1.5-Checkpoints.
 LoRAs werden am Dateikopf einer Architektur zugeordnet (loras.detect) und laufen mit jedem
-passenden Katalogmodell. Reine Diffusionsmodelle ohne Text-Encoder und VAE und GGUF nicht; die
-Suche erkennt sie aber und sagt, was sie sind (Qwen-Image 2.1, FLUX, Wan, Text-Encoder ...)
-und welches Katalogmodell dieselbe Architektur rechnet.
+passenden Katalogmodell. Reine Diffusionsmodelle (Feinabstimmungen von Qwen-Image, FLUX 3, Krea 2, Wan,
+LTX-2.5 ...) rechnen seit 1.15.0 mit Text-Encoder, VAE und Ablauf des Katalogmodells mit demselben Aufbau
+(own_models.judge, arch.match). Was hier nicht laeuft, sagt warum: GGUF, zerlegte diffusers-Ordner, Aufbauten
+ohne Ablauf in NVAI-open.
 """
 from __future__ import annotations
 
 import json
+import re
 import struct
 from typing import Any
 from urllib.parse import quote
@@ -20,7 +22,7 @@ from urllib.parse import quote
 import httpx
 from huggingface_hub import get_token
 
-from . import loras
+from . import loras, memo
 from .i18n import t
 
 API = "https://huggingface.co/api/models"
@@ -83,29 +85,82 @@ def lora_targets(base: str | None) -> list[str]:
             if base in loras.bases_for(e) and not e.get("custom")]
 
 
+_REPO = re.compile(r"^(?:https?://)?(?:www\.)?(?:huggingface\.co|hf\.co)/([\w.-]+/[\w.-]+)", re.I)
+_SHARD = re.compile(r"-\d{5}-of-\d{5}\.safetensors$", re.I)
+
+
+def repo_from(query: str) -> str | None:
+    """Repo aus einer Adresse (huggingface.co/…) oder aus „besitzer/name“"""
+    q = query.strip()
+    if m := _REPO.match(q):
+        return m.group(1).removesuffix(".git")
+    return q if re.fullmatch(r"[\w.-]+/[\w.-]+", q) else None
+
+
+def _best_first(names: list[str]) -> list[str]:
+    """Dateien eines Repos, die für diese Karte passendste zuerst: das Format, das sie am schnellsten rechnet, dann die kürzeren
+    Namen (ohne Zusätze). Je Repo prüft die Oberfläche die erste von selbst."""
+    from . import gpu
+
+    info = gpu.detect() or {}
+    cc = float(info.get("compute_cap") or 0)
+    order = (["nvfp4", "int8", "w4a8", "fp8", "bf16", "fp16"] if cc >= 10 else ["fp8", "bf16", "fp16", "int8"] if info.get("vendor") == "amd"
+             else ["int8", "w4a8", "fp8", "bf16", "fp16", "nvfp4"])
+
+    def rank(n: str) -> tuple[int, int, str]:
+        low = n.lower()
+        return next((i for i, x in enumerate(order) if x in low), len(order)), len(n), low
+    return sorted(names, key=rank)
+
+
 async def search(query: str, limit: int = 20, lora_only: bool = False) -> list[dict[str, Any]]:
-    """Repos samt ihren safetensors-Dateien, jede Datei mit ihrer vermuteten Art.
+    """Repos samt ihren safetensors-Dateien, jede Datei mit ihrer vermuteten Art. Eine Repo-Adresse (oder „besitzer/name“)
+    liefert genau dieses Repo.
 
     `files` sind moegliche Checkpoints (pruefbar, vielleicht ladbar), `parts` die erkannten
-    Modellteile. `kind` sagt, was das Repo im Ganzen ist: "checkpoint", "parts" (Teile eines
-    neueren Modells wie Qwen, FLUX, Wan), "lora" oder "other" (nichts Ladbares).
+    Modellteile. `kind` sagt, was das Repo im Ganzen ist: "checkpoint", "parts" (Diffusionsmodell, rechnet mit den
+    Teilen eines Katalogmodells), "lora" oder "other" (nichts Ladbares). `check` ist die Datei, die sich fuer diese Karte
+    zuerst zu pruefen lohnt, `catalog` sind Katalogmodelle, die aus diesem Repo laden.
     """
-    params = [("search", query), ("limit", str(limit)), ("sort", "downloads"), ("direction", "-1")]
-    params += [("expand[]", x) for x in
-               ("siblings", "cardData", "downloads", "likes", "gated", "pipeline_tag", "tags")]
+    from . import registry   # spaet, registry importiert dieses Modul
+
+    expand = [("expand[]", x) for x in ("siblings", "cardData", "downloads", "likes", "gated", "pipeline_tag", "tags")]
+    params = [("search", query), ("limit", str(limit)), ("sort", "downloads"), ("direction", "-1"), *expand]
     if lora_only:
         params.append(("filter", "lora"))
+    repo = repo_from(query)
     async with httpx.AsyncClient(timeout=20, headers=_auth()) as c:
-        r = await c.get(API, params=params)
-        r.raise_for_status()
+        rows: list[dict[str, Any]] = []
+        if repo:
+            r = await c.get(f"{API}/{repo}", params=expand)
+            if r.status_code == 200:
+                rows = [r.json()]
+                lora_only = False
+        if not rows:
+            if repo:
+                params[0] = ("search", repo.split("/")[1])
+            r = await c.get(API, params=params)
+            r.raise_for_status()
+            rows = r.json()
+    from_repo: dict[str, list[dict[str, str]]] = {}
+    known: set[tuple[str, str]] = set()   # Dateien, die ein Katalogmodell laedt: nicht noch einmal einzeln anbieten
+    for e in registry.all_entries():
+        if e.get("custom"):
+            continue
+        known |= {(str(f.get("repo")).lower(), f.get("file") or "") for f in e["files"]}
+        for r_ in {f.get("repo") for f in e["files"] if f["target"] in ("diffusion_models", "checkpoints", "loras") or e["files"][0] is f}:
+            if r_:
+                from_repo.setdefault(str(r_).lower(), []).append({"id": e["id"], "name": registry.display_name(e)})
     results = []
-    for m in r.json():
+    for m in rows:
         tags = m.get("tags") or []
         lora_repo = "lora" in tags or any(x.startswith("base_model:adapter:") for x in tags)
         names = [s["rfilename"] for s in m.get("siblings") or []]
         files, parts = [], []
+        pieces = [n for n in names if _SHARD.search(n)]
         for n in names:
-            if not n.lower().endswith(".safetensors") or n.startswith(_DIFFUSERS_DIRS):
+            if not n.lower().endswith(".safetensors") or n.startswith(_DIFFUSERS_DIRS) or n in pieces \
+                    or (str(m["id"]).lower(), n) in known:
                 continue
             kind = "lora" if lora_repo else part_kind(n)
             if kind == "checkpoint":
@@ -122,10 +177,7 @@ async def search(query: str, limit: int = 20, lora_only: bool = False) -> list[d
             repo_kind = "other"
         note = ""
         if repo_kind == "parts":
-            note = t("Teile eines Modells (Diffusionsmodell, Text-Encoder, VAE) – laden lässt sich so "
-                     "etwas nur als Katalogmodell mit eigenem Workflow.",
-                     "Parts of a model (diffusion model, text encoder, VAE) – these only load as a "
-                     "catalog model with its own workflow.")
+            note = ""  # das Urteil steht nach der Prüfung an der Datei
         lora_base = loras.hf_base_hint(_base_model(tags)) if repo_kind == "lora" else None
         if repo_kind == "lora":
             targets = lora_targets(lora_base)
@@ -135,12 +187,14 @@ async def search(query: str, limit: int = 20, lora_only: bool = False) -> list[d
                     t("LoRA – Datei prüfen, dann zeigt NVAI-open, zu welchem Modell sie passt.",
                       "LoRA – check a file and NVAI-open shows which model it fits."))
         elif repo_kind == "other":
-            if "model_index.json" in names:
-                note = t("Nur im Diffusers-Format – NVAI-open lädt Einzeldatei-Checkpoints.",
-                         "Diffusers format only – NVAI-open loads single-file checkpoints.")
+            if "model_index.json" in names or pieces:
+                note = t("Liegt hier nur zerlegt (diffusers). NVAI-open braucht das Modell in einer Datei; solche Fassungen heißen "
+                         "meist „… ComfyUI“ oder „… repackaged“.",
+                         "Only in pieces here (diffusers). NVAI-open needs the model in a single file; such versions are mostly called "
+                         "“… ComfyUI” or “… repackaged”.")
             elif any(n.lower().endswith(".gguf") for n in names):
-                note = t("Nur GGUF – das bräuchte eine ComfyUI-Erweiterung.",
-                         "GGUF only – that would need a ComfyUI extension.")
+                note = t("Nur GGUF. Solche Dateien rechnet NVAI-open nur aus dem Katalog; nimm eine safetensors-Fassung.",
+                         "GGUF only. NVAI-open computes such files from the catalog only; use a safetensors version.")
             elif parts:
                 note = t("Nur einzelne Bausteine (Text-Encoder, VAE, ControlNet …), kein Modell.",
                          "Only single components (text encoder, VAE, ControlNet …), no model.")
@@ -159,9 +213,14 @@ async def search(query: str, limit: int = 20, lora_only: bool = False) -> list[d
             "license": license_,
             "gated": bool(m.get("gated")),
             "pipeline_tag": m.get("pipeline_tag") or "",
-            "files": files[:12],
-            "parts": parts[:16],
+            "files": _best_first(files)[:12],
+            "parts": parts[:24],
             "kind": repo_kind,
+            "check": "" if str(m["id"]).lower() in from_repo else (
+                _best_first(files) or _best_first([p["file"] for p in parts if p["kind"] == "diffusion"])
+                or [p["file"] for p in parts if p["kind"] == "lora"] or [""])[0],
+            "catalog": from_repo.get(str(m["id"]).lower(), [])[:6],
+            "single": bool(pieces) or "model_index.json" in names,
             "base_model": _base_model(tags),
             "lora_base": lora_base,
             "trigger": _card_trigger(card),
@@ -225,14 +284,15 @@ def classify(keys: list[str]) -> tuple[str, str]:
         return "flux", t("FLUX-Checkpoint mit Text-Encoder und VAE – über die Suche nicht ladbar.",
                          "FLUX checkpoint with text encoder and VAE – cannot be loaded from the search.")
     if has("double_blocks.") or has("model.diffusion_model.double_blocks."):
-        return "flux", t("FLUX-Diffusionsmodell ohne Text-Encoder und VAE – nicht unterstützt.",
-                          "FLUX diffusion model without text encoder and VAE – not supported.")
+        return "flux", t("Diffusionsmodell der FLUX-Familie. Für diesen Aufbau hat NVAI-open keinen Ablauf.",
+                          "Diffusion model of the FLUX family. NVAI-open has no workflow for this structure.")
     if has("joint_blocks.") or has("model.diffusion_model.joint_blocks."):
         return "sd3", t("SD3-Diffusionsmodell – nicht unterstützt.", "SD3 diffusion model – not supported.")
     part = _classify_part(keys)
     if part:
         return part
-    return "unbekannt", t("Unbekannte Architektur – nicht unterstützt.", "Unknown architecture – not supported.")
+    return "unbekannt", t("Dieser Aufbau ist NVAI-open nicht bekannt, deshalb läuft die Datei hier nicht.",
+                          "NVAI-open doesn't know this structure, so the file doesn't run here.")
 
 
 # Diffusionsmodelle, die nur als Teil laufen: (Familie, Anzeigename, Schluessel, die alle da
@@ -277,10 +337,8 @@ def _classify_part(keys: list[str]) -> tuple[str, str] | None:
     for family, label, needed in _DIFFUSION_FAMILIES:
         if all(has(n) for n in needed):
             return f"diffusion:{family}", t(
-                f"Diffusionsmodell von {label}, ohne Text-Encoder und VAE. Laden lässt es sich nur "
-                "als Katalogmodell mit eigenem Workflow.",
-                f"{label} diffusion model, without text encoder and VAE. It only loads as a catalog "
-                "model with its own workflow.")
+                f"Diffusionsmodell von {label}. Für genau diesen Aufbau hat NVAI-open keinen Ablauf, deshalb läuft es hier nicht.",
+                f"{label} diffusion model. NVAI-open has no workflow for exactly this structure, so it doesn't run here.")
     if starts("controlnet_blocks.") or starts("input_hint_block.") or starts("control_model."):
         return "controlnet", t("ControlNet – nur zusammen mit einem passenden Modell nutzbar.",
                                "ControlNet – only usable together with a matching model.")
@@ -311,6 +369,22 @@ def _classify_part(keys: list[str]) -> tuple[str, str] | None:
 SUPPORTED = {"sdxl", "sd15"}
 
 
+def read_header(repo: str, file: str, revision: str = "main") -> tuple[dict[str, Any], int | None]:
+    """Kopf einer safetensors-Datei auf Hugging Face samt Dateigröße (für packaging/tools/arch_templates.py, ohne Schleife)"""
+    url = f"https://huggingface.co/{repo}/resolve/{revision}/{quote(file)}"
+    with httpx.Client(timeout=40, follow_redirects=True, headers=_auth()) as c:
+        def part(a: int, b: int) -> tuple[bytes, int | None]:
+            r = c.get(url, headers={"Range": f"bytes={a}-{b}"})
+            r.raise_for_status()
+            tail = r.headers.get("content-range", "").rsplit("/", 1)[-1]
+            return r.content[:b - a + 1], int(tail) if tail.isdigit() else None
+        raw, total = part(0, 7)
+        (n,) = struct.unpack("<Q", raw)
+        if not 0 < n <= _HEADER_LIMIT:
+            raise ValueError(file)
+        return json.loads(part(8, 7 + n)[0]), total
+
+
 async def inspect(repo: str, file: str) -> dict[str, Any]:
     url = f"https://huggingface.co/{repo}/resolve/main/{quote(file)}"
     base = {"repo": repo, "file": file, "ok": False, "family": None, "workflow": None,
@@ -318,6 +392,9 @@ async def inspect(repo: str, file: str) -> dict[str, Any]:
     if not file.lower().endswith(".safetensors"):
         return {**base, "verdict": t("Nur .safetensors-Dateien lassen sich prüfen und laden.",
                                       "Only .safetensors files can be checked and loaded.")}
+    if _SHARD.search(file):
+        return {**base, "verdict": t("Teil eines zerlegten Modells (diffusers), allein nicht nutzbar.",
+                                      "One piece of a split model (diffusers), not usable on its own.")}
     try:
         async with httpx.AsyncClient(timeout=30, follow_redirects=True, headers=_auth()) as c:
             head, total = await _read(c, url, 0, 7)
@@ -339,16 +416,28 @@ async def inspect(repo: str, file: str) -> dict[str, Any]:
     size_gb = round(total / 1e9, 2) if total else None
     if loras.is_lora([k for k in header if k != "__metadata__"]):
         return await _inspect_lora(repo, file, header, size_gb, base)
-    family, verdict = classify([k for k in header if k != "__metadata__"])
-    catalog = catalog_models(family)
-    if catalog:
-        verdict += t(f" Im Katalog: {', '.join(catalog)}.", f" In the catalog: {', '.join(catalog)}.")
-    elif family.startswith("diffusion:"):
-        verdict += t(" Im Katalog gibt es diese Familie noch nicht.",
-                     " This family is not in the catalog yet.")
-    return {**base, "ok": family in SUPPORTED, "family": family,
-            "workflow": "sdxl" if family in SUPPORTED else None,
-            "size_gb": size_gb, "verdict": verdict, "catalog": catalog}
+    from . import own_models
+
+    seen = own_models.judge(header, f"{repo}/{file}")
+    out = {**base, **seen, "size_gb": size_gb}
+    if seen.get("pair"):
+        names = await _repo_files(repo)
+        other = own_models.partner(file.split("/")[-1], [n.split("/")[-1] for n in names if n.rsplit("/", 1)[0] == file.rsplit("/", 1)[0]
+                                                         or "/" not in n])
+        second = next((n for n in names if n.split("/")[-1] == other), None) if other else None
+        if second is None:
+            return {**out, "ok": False, "verdict": t(
+                "Wan 2.2 A14B besteht aus zwei Dateien (High- und Low-Noise). Die zweite fehlt in diesem Repo.",
+                "Wan 2.2 A14B consists of two files (high and low noise). The second one is missing in this repo.")}
+        out |= {"second": second, "size_gb": round((size_gb or 0) * 2, 2)}
+    return out
+
+
+async def _repo_files(repo: str) -> list[str]:
+    async with httpx.AsyncClient(timeout=15, headers=_auth()) as c:
+        r = await c.get(f"{API}/{repo}", params=[("expand[]", "siblings")])
+        r.raise_for_status()
+    return [s["rfilename"] for s in r.json().get("siblings") or []]
 
 
 def _card_trigger(card: dict[str, Any]) -> str:
@@ -361,8 +450,9 @@ def _card_trigger(card: dict[str, Any]) -> str:
 
 async def _inspect_lora(repo: str, file: str, header: dict[str, Any], size_gb: float | None,
                         base: dict[str, Any]) -> dict[str, Any]:
-    lora_base, why = loras.detect(header)
-    targets = lora_targets(lora_base)
+    from . import own_models
+
+    seen = own_models.judge(header, f"{repo}/{file}")
     trigger = ""
     try:
         async with httpx.AsyncClient(timeout=15, headers=_auth()) as c:
@@ -371,16 +461,7 @@ async def _inspect_lora(repo: str, file: str, header: dict[str, Any], size_gb: f
                 trigger = _card_trigger(r.json().get("cardData") or {})
     except httpx.HTTPError:
         pass
-    trigger = trigger or loras.trigger_from_metadata(header)
-    if lora_base and targets:
-        verdict = t(f"{why}. Läuft mit: {', '.join(targets)}.", f"{why}. Runs with: {', '.join(targets)}.")
-    elif lora_base:
-        verdict = t(f"{why}. Im Katalog gibt es dafür kein Modell.", f"{why}. There is no model for it in the catalog.")
-    else:
-        verdict = why
-    return {**base, "ok": bool(lora_base and targets), "kind": "lora", "family": lora_base,
-            "workflow": None, "target": "loras", "size_gb": size_gb, "verdict": verdict,
-            "catalog": targets, "trigger": trigger}
+    return {**base, **seen, "size_gb": size_gb, "trigger": trigger or seen["trigger"]}
 
 
 # Erkannte Familie -> Familien im Katalog, die dieselbe Architektur rechnen.

@@ -1,6 +1,7 @@
 // Eingabefelder der Studio-Eigenschaften, die Inspector.tsx und Project.tsx teilen (seit 1.9.15 eigene Datei).
 import { useEffect, useRef, useState } from 'react'
 import type { StudioProject } from '../api'
+import { GuideLight } from '../components/GuideLight'
 import { t } from '../i18n'
 import { decimal } from './time'
 
@@ -53,9 +54,11 @@ export function useDraft(value: string, onCommit: (v: string) => unknown) {
 }
 
 /** Textfeld, das beim Verlassen oder mit Enter übernimmt. */
-export function Field({ label, value, onCommit, area = false, rows = 4, placeholder, prompt = false, required = false }: {
+export function Field({ label, value, onCommit, area = false, rows = 4, placeholder, prompt = false, required = false, light }: {
   label: string
   value: string
+  /** Kennung eines Guide Light neben der Beschriftung (GuideLight.tsx) */
+  light?: string
   /** false = Eingabe gilt nicht, das Feld zeigt wieder den gespeicherten Stand */
   onCommit: (v: string) => unknown
   area?: boolean
@@ -78,7 +81,7 @@ export function Field({ label, value, onCommit, area = false, rows = 4, placehol
   }, [v, value, prompt])
   return (
     <label className="st-field">
-      <span>{label}</span>
+      <span>{label}{light && <GuideLight id={light} />}</span>
       {area ? (
         <textarea className={prompt ? 'st-prompt' : undefined} value={v} rows={rows} placeholder={placeholder}
           onChange={(e) => setV(e.target.value)} onBlur={commit} />

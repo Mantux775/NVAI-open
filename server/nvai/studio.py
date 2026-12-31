@@ -7220,7 +7220,7 @@ NON_EN = re.compile(r"[äöüßÄÖÜ]|\b(der|das|und|ein|eine|einen|eines|einem
 QUOTED = re.compile(r"[\"“„«»][^\"“”„«»]*[\"”“«»]")
 # Videomodelle mit eigenem Ton (wizard.SOUND_FAMILIES nennt die des Assistenten); MiniMax H3 macht Stereoton
 SOUND_FAMILIES = ("ltx25", "ltx23", "kandinsky6", "minimax_h3", "minimax_h3_ref2va", "minimax_h3_fast",
-                  "minimax_h3_tiny", "ltx25_gguf")
+                  "minimax_h3_tiny", "ltx25_gguf", "magi2")
 
 
 def _vram_gb() -> float | None:

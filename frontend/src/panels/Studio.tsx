@@ -39,6 +39,7 @@ import { pictureName, presetShort, reorderStarts, sceneOrder, type ExportInfo, t
 import { CompareStage, comparableMedia, type CompareItem } from '../components/CompareStage'
 import { ErrorBoundary } from '../components/ErrorBoundary'
 import { errorParts } from '../components/ErrorText'
+import { guideLight } from '../components/GuideLight'
 import { t } from '../i18n'
 import { Bin, mediaKind } from '../studio/Bin'
 import { ConformDialog, type ConformPlan } from '../studio/ConformDialog'
@@ -255,6 +256,7 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
   const [speedAsk, setSpeedAsk] = useState<SpeedAsk | null>(null)
   // Assistent (seit 0.5.28): Frage beim Start und bei neuen Projekten, der Assistent selbst, Hinweise danach
   const [askWizard, setAskWizard] = useState(false)
+  const newProject = useRef(false)  // eben mit „+“ angelegt: Guide Light am Namen, sobald die Frage nach dem Assistenten zu ist
   // Für soziale Netzwerke (seit 1.9.1): Dialog mit Plattformen, Text und Paketen
   const [socialOpen, setSocialOpen] = useState(false)
   const [wizardOpen, setWizardOpen] = useState(false)
@@ -939,8 +941,11 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
     try {
       const p = await api.studioCreate('')
       setProjects(await api.studioProjects())
-      open(p.id)
-      if (wizardAskWanted()) setAskWizard(true)
+      await open(p.id)
+      if (wizardAskWanted()) {
+        newProject.current = true
+        setAskWizard(true)
+      } else guideLight('project-name')
     } catch (e: any) {
       setProblem(String(e.message ?? e))
     }
@@ -2036,9 +2041,11 @@ export function StudioPanel({ event, studioEvent, assetsVersion, modelsVersion =
 
       {askWizard && (
         <WizardAsk
-          onStart={() => setWizardOpen(true)}
+          onStart={() => { newProject.current = false; setWizardOpen(true) }}
           onClose={(never) => {
             setAskWizard(false)
+            if (newProject.current) guideLight('project-name')
+            newProject.current = false
             if (never) setNotice(t('Den Assistenten startest du jederzeit oben über „✨ Assistent“ neben „Übernehmen“.', 'You can start the assistant any time with "✨ Assistant" at the top, next to "Conform".'))
           }}
         />
