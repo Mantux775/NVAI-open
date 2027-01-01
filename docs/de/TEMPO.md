@@ -316,7 +316,8 @@ Grenze, und das nur, wenn beide die ganze Zeit zu tun haben. Auch ihr Speicher z
 ### Was NVAI-open damit macht
 
 Ein einzelner Clip wird nicht schneller, eine Reihe schon. Die zweite Karte dekodiert fertige Clips, während die erste schon den nächsten rechnet, rechnet Clips von MiniMax H3
-ganz, nimmt Bilder und Töne aus der Schlange oder hält das Sprachmodell. [Die Schalter und die gemessenen Reihen](KARTEN.md#zwei-nvidia-karten)
+ganz, nimmt Bilder und Töne aus der Schlange, hält das Sprachmodell oder spricht die Stimmen (seit 1.17.0). Eine Aufgabe wird auch einzeln schneller: ein Bild von MOSS-Image, auf
+beiden Karten zugleich. [Die Schalter und die gemessenen Reihen](KARTEN.md#zwei-nvidia-karten)
 
 | Alles auf einmal in der Schlange | nur RTX 5060 Ti | mit der RTX 4060 |
 |---|---|---|
@@ -341,11 +342,18 @@ ComfyUI 0.50 hat Knoten für mehrere Karten: „MultiGPU CFG Split“ und „Sel
 
 | 1 Bild | RTX 5060 Ti allein | geteilt mit der RTX 4060 |
 |---|---|---|
-| MOSS-Image, 1024 × 1024, 20 Schritte | 16,6 s | **12,7 s** |
+| MOSS-Image, 1024 × 1024, 20 Schritte, in ComfyUI | 16,6 s | **12,7 s** |
+| MOSS-Image, 1024 × 1024, 50 Schritte, in NVAI-open 1.17.0 | 42,5 s | **33,7 s** |
+| MOSS-Image, 1408 × 1408, 50 Schritte, in NVAI-open 1.17.0 | 89,2 s | **69,4 s** |
 | Qwen-Image-2512, 1328 × 1328, 10 Schritte | **34,5 s** | 58,3 s, weil das Modell nicht in 8 GB passt |
 
 LTX-2.5, MiniMax H3, FLUX 3 Klein, Krea 2 und Wan mit Lightning rechnen ohne die zweite Hälfte (CFG 1), da gibt es nichts zu teilen. Mit zwei gleichen Karten ab 16 GB würde sich das
 Teilen für Qwen-Image, MOSS-Image, SDXL und Chroma lohnen.
+
+**Seit 1.17.0 teilt NVAI-open MOSS-Image von selbst**, wenn die zweite Karte nichts anderes zu tun hat. Das macht ein drittes ComfyUI, das beide Karten sieht; es bleibt für das nächste
+Bild von MOSS-Image bereit und endet vor jedem anderen Auftrag. Es zu starten und das Modell dort noch einmal zu laden dauerte 13,7 s, deshalb wechselt NVAI-open nur, wenn die wartenden
+Bilder das wieder hereinholen: in 1408 × 1408 ab dem ersten Bild, in 1024 × 1024 ab dem zweiten. Jede Hälfte rechnet eine andere Generation von Grafikkarte, und die runden verschieden: Bei
+gleichem Seed bleibt der Bildaufbau, Einzelheiten weichen ab (25 bis 33 dB zwischen beiden Fassungen).
 
 ### Was tela mitbringt
 
@@ -358,7 +366,7 @@ MiniMax H3 auf jeder Karte ein tela laufen: beide zugleich das 1,57-Fache der er
 |---|---|---|
 | Endbild in zwei Stufen wie im Original (erst in halber Auflösung) | 82 statt 111 s in 1080p | zwischen den beiden Bildern wird das Gesicht weicher und verändert sich, und gerade dafür nimmt man Endbild und Schleife |
 | Einen Clip auf beiden Karten zugleich dekodieren | 69 → 51 s mit dem alten Decoder, keine sichtbare Naht | der neue Decoder braucht 23 s auf einer Karte |
-| CFG auf zwei Karten teilen | MOSS-Image 1,3-mal so schnell, Qwen-Image 1,7-mal langsamer | hilft nur Modellen, die auch in die kleinere Karte passen |
+| CFG auf zwei Karten teilen mit Qwen-Image | 1,7-mal langsamer | das Modell passt nicht ganz in 8 GB; MOSS-Image passt und ist eingebaut |
 | Die zweite Karte rechnet die erste Stufe des nächsten LTX-Clips | gerechnet: 77 statt 82 s je Clip in einer langen Reihe | großer Umbau für 6 %, und sie bräuchte eine andere Fassung des Modells: Derselbe Seed zeigte eine andere Szene |
 | [ComfyUI-LTX-Fast-DiffVAE](https://github.com/WhatDreamsCost/ComfyUI-LTX-Fast-DiffVAE), ein Paket aus der Community mit schnellem Decoder | seine Autoren nennen rund das doppelte Tempo | GPL-Lizenz, die nicht zur MIT-Lizenz von NVAI-open passt; die eigenen Kerne sind schneller |
 | Die letzten sechs Blöcke von LTX-2.5 in INT8 statt 16 Bit | gerechnet: rund 5 s je Clip | die Hersteller lassen diese Blöcke absichtlich in 16 Bit |
@@ -374,7 +382,6 @@ MiniMax H3 auf jeder Karte ein tela laufen: beide zugleich das 1,57-Fache der er
 | Ein Durchgang für den Eingang einer INT8-Matrix (FLUX 3 auf RTX 20 bis 40) | rund ein Fünftel eines FLUX-3-Blocks in INT8 geht ins Runden des Eingangs jeder Matrix in mehreren kleinen Schritten | mittel | keiner bekannt |
 | Sparsame Attention von MiniMax H3 misst ihre Zahlen in jedem Schritt selbst | keine Zeit, vielleicht etwas Genauigkeit bei den großen Sprüngen zwischen den Schritten | klein | bei LTX-2.5 war damit nichts zu gewinnen |
 | Den nächsten Prompt vorab auf der zweiten Karte einlesen | rund 4 s je Clip mit neuem Prompt | klein | braucht Speicher auf der zweiten Karte |
-| CFG Split als Schalter | ein einzelnes Bild mit MOSS-Image in 77 % der Zeit | klein | in einer Reihe haben beide Karten schon zu tun |
 | Schritt-Cache für Qwen-Image und MOSS-Image | noch nicht gemessen | klein | ändert das Bild, also nur als Wahl |
 
 ## Selbst nachprüfen

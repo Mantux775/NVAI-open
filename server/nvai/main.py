@@ -653,12 +653,20 @@ async def health(gpu: bool = False) -> dict[str, Any]:
 
     # Was liegt tatsaechlich im VRAM? ComfyUI verraet das nicht ueber die API,
     # deshalb fuehrt comfy.py selbst Buch; die Mesh-Worker melden es direkt.
-    loaded: list[dict[str, str]] = []
+    loaded: list[dict[str, Any]] = []
     if stats is not None and comfy.loaded_model():
         loaded.append({"backend": "ComfyUI", "model": comfy.loaded_model()})
+    several = gpu_info.multi_gpu() and not remote.active()
+    if several and loaded:
+        loaded[0]["card"] = gpu_info.assignment()["image"]
     for w, h in zip(workers, worker_health):
         if h and h.get("loaded"):
-            loaded.append({"backend": w.name, "model": w.name})
+            loaded.append({"backend": w.name, "model": w.name, **({"card": w.sits_on()} if several else {})})
+    # ComfyUI der zweiten Karte (seit 1.17.0 auch hier): card sagt bei mehreren Karten, auf welcher das Modell liegt
+    if several and comfy.SECOND.process_alive() and comfy.SECOND.loaded and (other := gpu_info.second_candidate()):
+        loaded.append({"backend": "ComfyUI", "model": comfy.SECOND.loaded, "card": other["index"]})
+    if several and comfy.PAIR.process_alive() and comfy.PAIR.loaded:  # MOSS-Image, auf beide verteilt
+        loaded += [{"backend": "ComfyUI", "model": comfy.PAIR.loaded, "card": i} for i in gpu_info.both_cards()]
 
     return {
         "vram_loaded": loaded,
@@ -679,8 +687,10 @@ async def health(gpu: bool = False) -> dict[str, Any]:
         "active_models": await asyncio.to_thread(registry.get_active_models),  # kann Hugging Face fragen, s. o.
         "queue_depth": jobs.queue_depth(),
         "current_job": jobs.current_job_id(),
-        # rechnet gleichzeitig auf der zweiten Karte (seit 1.16.0, lanes.py), sonst null
-        "second_job": jobs.second_job_id(),
+        # Wofür die zweite Karte gerade arbeitet (seit 1.16.0, lanes.py), sonst null: ein eigener Auftrag, ihre Hälfte des laufenden Bildes
+        # oder der Prompt eines wartenden (beides seit 1.17.0); second_card = ihre Nummer
+        "second_job": jobs.second_busy_with(),
+        "second_card": (gpu_info.second_candidate() or {}).get("index") if several else None,
         "download_queue_depth": jobs.download_queue_depth(),
         "current_download": jobs.current_download_id(),
         "hf_token": registry.hf_token() is not None,
@@ -735,8 +745,8 @@ async def backend_log(lines: int = 60, worker: str = "comfy") -> dict[str, str]:
         await comfy.MAIN.pull_log()
     if worker in mesh_workers.BY_WORKFLOW:
         tail = mesh_workers.BY_WORKFLOW[worker].log_tail(lines)
-    elif worker == "text":
-        tail = comfy.TEXT.log_tail(lines)
+    elif worker in ("text", "second", "pair"):  # zweites ComfyUI für Sprachmodelle, der zweiten Karte, beider Karten (seit 1.17.0)
+        tail = {"text": comfy.TEXT, "second": comfy.SECOND, "pair": comfy.PAIR}[worker].log_tail(lines)
     else:
         tail = comfy.log_tail(lines)
     return {"log": tail, "worker": worker}
@@ -773,10 +783,13 @@ async def get_gpus() -> dict[str, Any]:
             # Alle eigenen Karten im Rechner, auch anderer Hersteller (seit 1.9.15): „Auf welcher Karte rechnen?“
             "cards": await asyncio.to_thread(card_change.options), "chosen_vendor": gpu_info.chosen_vendor(),
             "separate_text_backend": gpu_info.separate_text_backend(),
-            # Zweite Karte (seit 1.16.0): {"available", "on", "card", "name", "vram_gb", "uses": {"clips", "jobs", "text"}}
-            # "text": für welche Modelle sie Prompts liest und was dafür fehlt; "clips": ob ihr für MiniMax-Clips tela fehlt
+            # Zweite Karte (seit 1.16.0): {"available", "on", "card", "name", "vram_gb", "uses": {"clips", "jobs", "text", "voice", "split"}}
+            # "text": für welche Modelle sie Prompts liest und was dafür fehlt; "clips": ob ihr für MiniMax-Clips tela fehlt;
+            # seit 1.17.0 "voice": welche geladenen Sprachmodelle sie spricht, "split": welche Bildmodelle beide Karten gemeinsam rechnen
             "second": {**gpu_info.second_state(), "text": await asyncio.to_thread(jobs.second_text_state),
-                       "clips": await asyncio.to_thread(tela.second_state)},
+                       "clips": await asyncio.to_thread(tela.second_state),
+                       "voice": await asyncio.to_thread(jobs.second_voice_state),
+                       "split": await asyncio.to_thread(jobs.second_split_state)},
             "upsampler": jobs.upsampler_fit()}
 
 
@@ -788,8 +801,8 @@ async def put_gpus(body: dict[str, Any]) -> dict[str, Any]:
     werden beendet und starten beim naechsten Job auf der neuen Karte -- deshalb nur, wenn gerade nichts rechnet.
     {"second": true|false} (seit 1.16.0): ob die zweite Karte mitrechnet, oder einzeln {"second": {"clips": true, "jobs": true,
     "text": false}} (Teilangaben genügen): clips = Clips parallel (fertige LTX-Clips dekodieren, MiniMax-Clips rechnen), jobs = Bilder,
-    Töne und Prompts neben einem langen Auftrag, text = das Sprachmodell liest dort. Das geht jederzeit, ein laufender Auftrag dort
-    wird noch fertig."""
+    Töne und Prompts neben einem langen Auftrag, text = das Sprachmodell liest dort, voice = Sprecherstimmen, split = MOSS-Image auf beiden
+    Karten zugleich (beide seit 1.17.0). Das geht jederzeit, ein laufender Auftrag dort wird noch fertig."""
     if set(body) == {"second"}:
         want = body["second"]
         try:
@@ -1164,7 +1177,7 @@ async def backend_free(body: dict[str, Any] | None = None) -> dict[str, Any]:
     for w in mesh_workers.all_workers():
         if await w.is_running():
             await w.unload()
-            if restart:
+            if restart and w.job is None:
                 await asyncio.to_thread(w.stop)
             freed.append(w.name)
     out: dict[str, Any] = {"ok": True, "freed": freed}

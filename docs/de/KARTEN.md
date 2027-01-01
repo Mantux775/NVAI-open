@@ -48,7 +48,8 @@ Seit 1.9.15 prüft NVAI-open bei jedem Start, ob die Karte, für die es eingeric
 - **Die Karte fehlt oder hat keinen Treiber:** NVAI-open sagt das, statt still auf dem Prozessor zu rechnen, mit einem Link
   auf die Treiberseite des Herstellers.
 - **Mehrere Karten:** „Auf welcher Karte rechnen?“ an denselben drei Stellen zeigt jede Karte mit ihrem Speicher und ihrem
-  Rechenweg (CUDA, ROCm oder Vulkan), auch von verschiedenen Herstellern, etwa eine GeForce neben einer Arc. Passt die
+  Rechenweg (CUDA, ROCm oder Vulkan), auch von verschiedenen Herstellern, etwa eine GeForce neben einer Arc. Zwei Karten
+  eines Herstellers haben oben je eine eigene Anzeige, mit „Auf dieser Karte rechnen“ in ihrem Menü (seit 1.17.0). Passt die
   Einrichtung schon, wechselt ein Klick sofort, sonst fragt NVAI-open, bevor es etwas lädt. Ohne eigene Wahl kommt zuerst
   eine NVIDIA-Karte, dann eine Radeon mit ROCm, dann eine Arc, dann ältere Radeons; die Grafik im Prozessor kommt nie vor
   einer eigenen Karte. Die Wahl steht in `gpus.json` im Datenordner, Updates und „NVAI-open reparieren“ behalten sie.
@@ -61,14 +62,18 @@ NVAI-open rechnet immer auf Karten eines Herstellers. Zwei NVIDIA-Karten teilen 
 ## Zwei NVIDIA-Karten
 
 Stecken zwei NVIDIA-Karten im Rechner (seit 1.16.0, die zweite ab 8 GB), rechnet die stärkere, und die zweite nimmt ihr von selbst Arbeit
-ab. Welche, wählst du im Menü der Speicher-Anzeige oben oder unter „Modelle“ → „Deine Hardware“. Das gilt sofort, auch während ein Auftrag
-läuft:
+ab. Welche, wählst du oben im eigenen Menü der zweiten Karte oder unter „Modelle“ → „Deine Hardware“. Das gilt sofort, auch während ein
+Auftrag läuft:
 
 | Schalter | Was die zweite Karte macht |
 |---|---|
 | **Clips parallel rechnen** | dekodiert fertige LTX-2.5-Clips, während die erste Karte schon den nächsten rechnet, und rechnet Clips von MiniMax H3 bis 5 Sekunden ganz |
 | **Bilder und Ton nebenher** | nimmt Bilder, Musik, Geräusche und „Prompt ausbauen“ aus der Schlange, solange ein langes Video rechnet, aber nur, was dort früher fertig ist |
 | **Sprachmodell auf die zweite Karte** | baut die Prompts für FLUX 3 und MOSS-Image aus, auch schon den nächsten; das Bildmodell bleibt auf der ersten Karte geladen |
+| **Sprecherstimmen auf der zweiten Karte** (seit 1.17.0) | spricht jede Zeile von Qwen3-TTS und Chatterbox, auch während die erste Karte ein Video rechnet; das Modell dort bleibt geladen |
+| **MOSS-Image auf beiden Karten** (seit 1.17.0) | rechnet ihren Teil von jedem Schritt eines MOSS-Bildes, solange sie nichts anderes zu tun hat |
+
+![Die Menüs beider Karten: links die Hauptkarte, rechts die zweite mit ihren fünf Schaltern](../images/card-menus-de.jpg)
 
 Ein einzelner Clip wird dadurch nicht schneller, eine Reihe schon: Leg alle Aufträge auf einmal in die Schlange. Gemessen mit RTX 5060 Ti
 16 GB (PCIe 5.0 x8) und RTX 4060 8 GB (PCIe 4.0 x4), Core i7-14700K, 64 GB Arbeitsspeicher:
@@ -78,7 +83,13 @@ Ein einzelner Clip wird dadurch nicht schneller, eine Reihe schon: Leg alle Auft
 | vier LTX-2.5-Clips, 1920 × 1088, 5 s, DFR | 7:31 min | **6:18 min** |
 | drei Clips von MiniMax H3, „Bestes Bild“, 5,2 s | 16:07 min (aus einzelnen Clips gerechnet) | **11:02 min** |
 | ein solcher LTX-Clip, dann zwei Bilder von FLUX 3 und zwei von Krea 2 | 3:17 min, erstes Bild nach 2:34 min | **2:38 min**, erstes Bild nach **52 s** |
-| fünf Bilder von MOSS-Image, jedes mit neuem Prompt | 4:17 min | **4:05 min** |
+| fünf Bilder von MOSS-Image, jedes mit neuem Prompt (1.16.0) | 4:17 min | **4:05 min** |
+| vier gesprochene Zeilen (Qwen3-TTS), während ein LTX-Clip rechnet | nach dem Clip | **sofort**, rund 3 s je Zeile |
+
+**Ein Bild auf beiden Karten:** MOSS-Image rechnet jeden Schritt zweimal, mit dem Prompt und ohne, und jede Karte übernimmt eine Hälfte. Ein Bild in der vorgewählten Größe
+(1408 × 1408, 50 Schritte) dauert **69 statt 89 Sekunden**, eines in 1024 × 1024 34 statt 43. Das erste dauert rund 14 Sekunden länger, weil dafür ein eigenes ComfyUI
+startet; NVAI-open wechselt nur, wenn sich das lohnt. Bei gleichem Seed können Einzelheiten anders ausfallen. Die übrigen Bildmodelle haben nichts davon: Sie rechnen
+ohnehin nur eine Hälfte oder passen nicht in 8 GB.
 
 Derselbe Auftrag auf jeder der beiden Karten:
 
@@ -90,15 +101,15 @@ Derselbe Auftrag auf jeder der beiden Karten:
 | LTX-2.5 mit Ton, 1280 × 704, 5 s | 36 s | 64 s |
 | MiniMax H3, „Bestes Bild“, 5,2 s | 5:37 min mit Laden | 8:12 min mit Laden, neben der ersten Karte |
 
-- **Arbeitsspeicher:** Die zweite Karte braucht ihren eigenen Anteil, 11 GB fürs Dekodieren eines 5-s-Clips in 1080p. Reicht er nicht,
-  lässt NVAI-open die Arbeit bei der ersten Karte.
+- **Arbeitsspeicher:** Die zweite Karte braucht ihren eigenen Anteil an Arbeitsspeicher und Auslagerungsdatei: 11 GB fürs Dekodieren eines 5-s-Clips in 1080p, 12 bis
+  15 GB fürs Sprechen, und MOSS-Image auf beiden Karten bis zu 30 GB. Reicht er nicht, lässt NVAI-open die Arbeit bei der ersten Karte.
 - **MiniMax H3** rechnet auf der zweiten Karte das Programm [tela](https://github.com/sfumato-ai/tela), aus dem Arbeitsspeicher und mit wenig Grafikspeicher. Fehlt es,
   bietet NVAI-open es direkt unter dem Schalter an (605 MB). Die zweite Karte nimmt dabei eine andere Fassung des Modells als eine RTX 50,
   derselbe Seed zeigt dort also eine andere Szene: Ein Clip mit selbst eingetragenem Seed bleibt deshalb auf der ersten Karte.
 - **FLUX 3** braucht für eine Karte mit 8 GB eine kleinere Fassung seines Sprachmodells (6,7 GB, vom Hersteller). NVAI-open bietet sie
   direkt unter den Schaltern an.
-- **Feste Karte für eine Aufgabe:** Unter „Modelle“ → „Grafikkarten“ bekommen Bildmodelle, Sprachmodelle und 3D auf Wunsch eine eigene Karte.
-  Die zweite rechnet dann nicht mehr mit.
+- **Feste Karte für eine Aufgabe:** Unter „Modelle“ → „Deine Hardware“ → „Aufgaben fest zuordnen“ bekommen Bildmodelle, Sprachmodelle und 3D auf
+  Wunsch eine eigene Karte. Die zweite rechnet dann nicht mehr mit.
 - **Wärme:** Mit beiden Karten wurde die erste hier 84 °C warm statt 80 °C. Wenn es geht, lass zwischen ihnen einen Steckplatz frei.
 
 Zwei Karten legen ihren Speicher nicht für ein Modell zusammen, ein größeres Modell passt dadurch also nicht. Was eine zweite Karte höchstens bringen kann, was ComfyUI

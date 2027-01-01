@@ -548,8 +548,9 @@ SECOND_MIN_GB = 7.5  # eine Karte mit 8 GB meldet 8188 MB
 
 # Was die zweite Karte übernimmt, einzeln wählbar (Nutzer 31.12.2026: „sinnvolle auswahl … wie clips parallel rechen, modelle aufteilen
 # (sprach model in die kleine GPU) und weiteres“): clips = fertige LTX-Clips dekodieren und MiniMax-Clips rechnen, jobs = Bilder, Töne und
-# Prompts neben einem langen Auftrag, text = das Sprachmodell liest dort, während das Bild- oder Videomodell auf der Hauptkarte bleibt
-SECOND_USES = ("clips", "jobs", "text")
+# Prompts neben einem langen Auftrag, text = das Sprachmodell liest dort, während das Bild- oder Videomodell auf der Hauptkarte bleibt;
+# seit 1.17.0 voice = Sprecherstimmen (immer dort, sobald sie Zeit hat) und split = MOSS-Image auf beiden Karten zugleich
+SECOND_USES = ("clips", "jobs", "text", "voice", "split")
 
 
 def second_uses() -> dict[str, bool]:
@@ -603,6 +604,12 @@ def set_second(on: bool | dict[str, bool]) -> None:
     data = {k: v for k, v in _stored().items() if k != "second"} or {"auto": True}
     off = {k: False for k, v in uses.items() if not v}
     _store_assignment({**data, "second": "off"} if len(off) == len(SECOND_USES) else {**data, "second": off} if off else data)
+
+
+def both_cards() -> list[int]:
+    """Die Nummern der Hauptkarte und der zweiten; nur die Hauptkarte, wenn keine zweite mitrechnen kann."""
+    other = second_candidate()
+    return [assignment()["image"], *([other["index"]] if other else [])]
 
 
 def usage() -> dict[int, int]:

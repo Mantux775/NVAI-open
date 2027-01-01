@@ -1,28 +1,34 @@
 import { Fragment, useEffect, useState } from 'react'
 import { api, type SecondCard, type SecondUse } from '../api'
 import { decimal, t } from '../i18n'
-import { useGpusChanged } from './GpuPicker'
+import { shortCard, useGpusChanged } from './GpuPicker'
 
-/** Gemessen am 31.12.2026 mit RTX 5060 Ti 16 GB und RTX 4060 8 GB, beide Karten gegen die RTX 5060 Ti allein (notizen/zwei-karten.md). */
-const MEASURED = { clips: ['6:18', '7:31'], minimax: ['11:02', '16'], jobs: ['2:38', '3:17'], text: ['4:05', '4:17'] }
+/** Gemessen am 31.12.2026 und 1.1.2027 mit RTX 5060 Ti 16 GB und RTX 4060 8 GB, beide Karten gegen die RTX 5060 Ti allein (notizen/zwei-karten.md). */
+const MEASURED = { clips: ['6:18', '7:31'], minimax: ['11:02', '16'], jobs: ['2:38', '3:17'], text: ['4:05', '4:17'], voice: '3', split: ['69', '89'] }
 
-const short = (name: string | null | undefined) => (name ?? 'GPU').replace(/^NVIDIA GeForce /, '')
+const FOLD = 'nvai.twoCards'
 
 /**
  * Zwei Grafikkarten (seit 1.16.0; Nutzer 31.12.2026: „integriere die multigpu auswahl in dem Ram Menü … und unter Modellen bei der
  * HArdware, es soll sinnvolle auswahl geben wie clips parallel rechen, modelle aufteilen (sprach model in die kleine GPU)“). Steht im
- * Klappmenü der Speicher-Anzeige und mit Messwerten (full) unter „Deine Hardware“. Gilt sofort, auch während ein Auftrag läuft.
+ * Klappmenü der zweiten Karte und mit Messwerten (full) unter „Deine Hardware“, beide zum Auf- und Zuklappen (Nutzer 1.1.2027): dort
+ * anfangs offen, weil das Menü genau dafür da ist, hier zu. Gilt sofort, auch während ein Auftrag läuft.
  */
 export function TwoCards({ full = false }: { full?: boolean }) {
   const [second, setSecond] = useState<SecondCard | null>(null)
+  const [open] = useState(() => { try { return full ? false : localStorage.getItem(FOLD) !== 'zu' } catch { return !full } })
   const [main, setMain] = useState('')
+  const [card, setCard] = useState('')
   const [busy, setBusy] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const load = () => api.gpus().then((r) => {
     setSecond(r.second?.available && r.second.uses ? r.second : null)
-    setMain(short(r.gpus.find((g) => g.index === r.assignment.image)?.name))
+    const first = r.gpus.find((g) => g.index === r.assignment.image)
+    setMain(first ? shortCard(first, r.gpus) : 'GPU')
+    const other = r.gpus.find((g) => g.index === r.second?.card)
+    setCard(other ? shortCard(other, r.gpus) : 'GPU')
   }).catch(() => { /* älterer Server ohne /api/gpus */ })
   useEffect(() => { load() }, [])
   useGpusChanged(load)
@@ -42,7 +48,6 @@ export function TwoCards({ full = false }: { full?: boolean }) {
 
   if (!second?.uses) return null
   const uses = second.uses
-  const card = short(second.name)
 
   const run = async (what: () => Promise<unknown>) => {
     setBusy(true)
@@ -56,7 +61,7 @@ export function TwoCards({ full = false }: { full?: boolean }) {
     }
   }
 
-  const rows: { use: SecondUse; title: string; text: string; measured: string }[] = [
+  const every: { use: SecondUse; title: string; text: string; measured: string; hidden?: boolean }[] = [
     {
       use: 'clips',
       title: t('Clips parallel rechnen', 'Compute clips in parallel'),
@@ -84,12 +89,34 @@ export function TwoCards({ full = false }: { full?: boolean }) {
       measured: t(`Gemessen: fünf Bilder von MOSS-Image mit neuen Prompts in ${MEASURED.text[0]} statt ${MEASURED.text[1]} Minuten.`,
         `Measured: five MOSS-Image images with new prompts in ${MEASURED.text[0]} instead of ${MEASURED.text[1]} minutes.`),
     },
+    {
+      use: 'voice',
+      hidden: !second.voice?.ready.length,
+      title: t(`Sprecherstimmen auf der ${card}`, `Voices on the ${card}`),
+      text: t(`Sie spricht jede Zeile, auch während die ${main} ein Video rechnet. Das Modell dort bleibt geladen.`,
+        `It speaks every line, even while the ${main} computes a video. The model there stays loaded.`),
+      measured: t(`Gemessen: rund ${MEASURED.voice} Sekunden je Zeile, auch neben einem laufenden Video.`,
+        `Measured: about ${MEASURED.voice} seconds per line, even beside a running video.`),
+    },
+    {
+      use: 'split',
+      hidden: !second.split?.ready.length,
+      title: t('MOSS-Image auf beiden Karten', 'MOSS-Image on both cards'),
+      text: t(`Jede Karte rechnet einen Teil von jedem Schritt, solange die ${card} nichts anderes zu tun hat. Bei gleichem Seed können Einzelheiten anders ausfallen.`,
+        `Each card computes a part of every step, as long as the ${card} has nothing else to do. With the same seed, small details can turn out differently.`),
+      measured: t(`Gemessen: ein Bild in der vorgewählten Größe in ${MEASURED.split[0]} statt ${MEASURED.split[1]} Sekunden. Das erste dauert rund 14 Sekunden länger, weil dafür ein eigenes ComfyUI startet.`,
+        `Measured: one image at the preset size in ${MEASURED.split[0]} instead of ${MEASURED.split[1]} seconds. The first one takes about 14 seconds longer, because a ComfyUI of its own starts for it.`),
+    },
   ]
+  const rows = every.filter((r) => !r.hidden && uses[r.use] !== undefined)
+  const on = rows.filter((r) => uses[r.use]).length
 
   return (
-    <div className={full ? 'two-cards full' : 'two-cards'}>
-      <div className="engine-head">{second.on ? t(`Zwei Karten: Die ${card} rechnet mit`, `Two cards: the ${card} helps out`)
-        : t(`Zwei Karten: Die ${card} ruht`, `Two cards: the ${card} is resting`)}</div>
+    <details className={full ? 'gpu-tasks hw-fold two-cards-fold' : 'gpu-tasks two-cards-fold'} open={open}
+      onToggle={(e) => { if (!full) try { localStorage.setItem(FOLD, e.currentTarget.open ? 'auf' : 'zu') } catch { /* privates Fenster */ } }}>
+      <summary>{on ? t(`Zwei Karten: Die ${card} rechnet mit`, `Two cards: the ${card} helps out`) : t(`Zwei Karten: Die ${card} ruht`, `Two cards: the ${card} is resting`)}
+        {on > 0 && on < rows.length && <span className="muted">{t(` · ${on} von ${rows.length}`, ` · ${on} of ${rows.length}`)}</span>}</summary>
+      <div className={full ? 'two-cards full' : 'two-cards'}>
       {rows.map((r) => (
         <Fragment key={r.use}>
           <label className="gpu-pop-switch">
@@ -111,23 +138,24 @@ export function TwoCards({ full = false }: { full?: boolean }) {
               {tela.error && <div className="engine-error">{tela.error}</div>}
             </div>
           )}
+          {r.use === 'text' && uses.text && missing && (
+            <div className="two-cards-missing small">
+              <span>{t(`FLUX 3 braucht dafür eine kleinere Fassung seines Sprachmodells, die ganz in die ${card} passt.`,
+                `For this, FLUX 3 needs a smaller version of its language model that fits into the ${card} completely.`)}</span>
+              <button type="button" className="btn small" disabled={busy || loading}
+                onClick={() => run(async () => { await api.downloadModel(missing.model_id, false, null); setLoading(true) })}>
+                {loading ? t('lädt …', 'downloading …') : t(`Laden (${decimal(String(missing.size_gb))} GB)`, `Download (${missing.size_gb} GB)`)}
+              </button>
+            </div>
+          )}
         </Fragment>
       ))}
-      {uses.text && missing && (
-        <div className="two-cards-missing small">
-          <span>{t(`FLUX 3 braucht dafür eine kleinere Fassung seines Sprachmodells, die ganz in die ${card} passt.`,
-            `For this, FLUX 3 needs a smaller version of its language model that fits into the ${card} completely.`)}</span>
-          <button type="button" className="btn small" disabled={busy || loading}
-            onClick={() => run(async () => { await api.downloadModel(missing.model_id, false, null); setLoading(true) })}>
-            {loading ? t('lädt …', 'downloading …') : t(`Laden (${decimal(String(missing.size_gb))} GB)`, `Download (${missing.size_gb} GB)`)}
-          </button>
-        </div>
-      )}
       {full && (
-        <p className="muted small">{t('Ein einzelner Auftrag wird dadurch nicht schneller, eine Reihe schon: Leg alles auf einmal in die Schlange. Ihren Speicher legen zwei Karten nicht für ein Modell zusammen.',
-          'A single job does not get faster, a series does: put everything into the queue at once. Two cards do not pool their memory for one model.')}</p>
+        <p className="muted small">{t('Ein einzelner Clip wird dadurch nicht schneller, eine Reihe schon: Leg alles auf einmal in die Schlange. Ihren Speicher legen zwei Karten nicht für ein Modell zusammen.',
+          'A single clip does not get faster, a series does: put everything into the queue at once. Two cards do not pool their memory for one model.')}</p>
       )}
       {error && <div className="engine-error">{error}</div>}
-    </div>
+      </div>
+    </details>
   )
 }

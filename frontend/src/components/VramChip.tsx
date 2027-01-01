@@ -1,11 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
 import type { CardSetup, Health } from '../api'
 import { t } from '../i18n'
-import { AttentionSwitches } from './AttentionSwitches'
 import { CardChangeBox } from './CardChange'
-import { EngineChoice } from './EngineChoice'
-import { GpuPicker, popHeight } from './GpuPicker'
-import { RemoteRow, useCloseOnRemote } from './RemoteGpu'
+import { ComputeMenu, useCardPop } from './CardMenu'
+import { GpuPicker, popPlace } from './GpuPicker'
 
 /**
  * Speicher-Anzeige in der Kopfleiste bei einer Karte (seit 0.5.35; Nutzer 22.11.2026: „genau so beim anklicken auf die
@@ -28,24 +25,7 @@ export function VramChip({ name, label, pct, engine, remote, onChanged, onSetup,
   card?: CardSetup | null
   onSwitching?: () => void
 }) {
-  const [open, setOpen] = useState(false)
-  useCloseOnRemote(() => setOpen(false))
-  const ref = useRef<HTMLSpanElement>(null)
-
-  useEffect(() => {
-    if (!open) return
-    const close = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false)
-    }
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
-    document.addEventListener('mousedown', close)
-    document.addEventListener('keydown', esc)
-    return () => {
-      document.removeEventListener('mousedown', close)
-      document.removeEventListener('keydown', esc)
-    }
-  }, [open])
-
+  const { open, setOpen, ref } = useCardPop()
   const sd = engine?.engine === 'sdcpp' && engine.ready
   return (
     <span className="gpu-chip" ref={ref}>
@@ -65,7 +45,7 @@ export function VramChip({ name, label, pct, engine, remote, onChanged, onSetup,
         <span className={setupDue || card ? 'gpu-chip-caret due' : 'gpu-chip-caret'}>▾</span>
       </button>
       {open && (
-        <div className="gpu-pop" role="dialog" style={popHeight(ref.current)}>
+        <div className="gpu-pop" role="dialog" style={popPlace(ref.current)}>
           <div className="gpu-pop-title">{name ?? 'GPU'}{remote && <span className="badge ok">Remote</span>}</div>
           {card && (
             <CardChangeBox card={card} onSwitching={() => { setOpen(false); onSwitching?.() }}
@@ -73,27 +53,7 @@ export function VramChip({ name, label, pct, engine, remote, onChanged, onSetup,
           )}
           {/* nur bei mehreren Karten; rechnen andere als die gezeigte mit, etwa eine Arc neben der GeForce */}
           {!remote && <GpuPicker onSwitching={() => { setOpen(false); onSwitching?.() }} />}
-          <EngineChoice onChanged={onChanged} />
-          {/* Remote-GPU (seit 1.12.0): gemieteter Server, wenn die eigene Karte nicht reicht */}
-          <div className="gpu-pop-sep" />
-          <RemoteRow />
-          {onSetup && (
-            <>
-              <div className="gpu-pop-sep" />
-              {/* Einrichtungsassistent (seit 1.6.0 hier statt als Knopf in der Kopfzeile; Nutzer 5.12.2026: „set-up sollte
-                  in dem klapp menü von vram sein unter dem engine, oben nimmt es sonnt zu viel platz weg“) */}
-              <button type="button" className={setupDue ? 'btn small gpu-pop-setup due' : 'btn small gpu-pop-setup'}
-                onClick={() => { setOpen(false); onSetup() }}>
-                {t('Einrichten …', 'Set up …')}
-              </button>
-              <div className="muted small gpu-pop-note">
-                {t('Rechner prüfen, Modell-Laufwerk messen, passende Modelle laden und einstellen.',
-                  'Check the computer, measure the model drive, download and select the right models.')}
-              </div>
-            </>
-          )}
-          {/* INT8-Attention (seit 1.6.0): ganz unten, nur was diese Karte kann */}
-          <AttentionSwitches onChanged={onChanged} />
+          <ComputeMenu onChanged={onChanged} setupDue={setupDue} onSetup={onSetup && (() => { setOpen(false); onSetup() })} />
         </div>
       )}
     </span>

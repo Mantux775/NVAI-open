@@ -9,6 +9,7 @@ from contextvars import ContextVar
 from typing import Iterator
 
 second: ContextVar[bool] = ContextVar("nvai_second_lane", default=False)
+pair: ContextVar[bool] = ContextVar("nvai_both_cards", default=False)  # ein Auftrag rechnet auf beiden Karten (seit 1.17.0, jobs._claim_pair)
 ahead: ContextVar[bool] = ContextVar("nvai_text_ahead", default=False)  # liest nur den Prompt eines wartenden Auftrags (jobs._read_ahead)
 
 
@@ -23,6 +24,15 @@ def on_second() -> Iterator[None]:
         yield
     finally:
         second.reset(token)
+
+
+@contextlib.contextmanager
+def on_pair() -> Iterator[None]:
+    token = pair.set(True)
+    try:
+        yield
+    finally:
+        pair.reset(token)
 
 
 @contextlib.contextmanager

@@ -1,33 +1,26 @@
-import { useEffect, useRef, useState } from 'react'
-import { api, type CardSetup, type GpuInfo, type GpuRole } from '../api'
+import { useEffect, useState } from 'react'
+import { api, type CardSetup, type GpuInfo } from '../api'
 import { decimal, t } from '../i18n'
-import { AttentionSwitches } from './AttentionSwitches'
 import { CardChangeBox } from './CardChange'
-import { EngineChoice } from './EngineChoice'
-import { GpuPicker, popHeight } from './GpuPicker'
-import { RemoteRow, useCloseOnRemote } from './RemoteGpu'
+import { ComputeMenu, useCardPop } from './CardMenu'
+import { GPU_ROLES } from './CardTasks'
+import { GpuPicker, popPlace, shortCard, useGpusChanged } from './GpuPicker'
 import { TwoCards } from './TwoCards'
 
-const ROLE_LABEL: Record<GpuRole, string> = {
-  image: t('Bild', 'Image'),
-  text: t('Text', 'Text'),
-  mesh: '3D',
-}
-
-export const GPU_ROLES: { id: GpuRole; label: string; hint: string }[] = [
-  { id: 'image', label: t('Bilder, Video, Audio', 'Images, video, audio'), hint: t('FLUX 3, Qwen, Wan, LTX, Stable Audio', 'FLUX 3, Qwen, Wan, LTX, Stable Audio') },
-  { id: 'text', label: t('Sprachmodelle', 'Language models'), hint: t('Prompt-Upsampler, „Prompt ausbauen“', 'prompt upsampler, “Expand prompt”') },
-  { id: 'mesh', label: '3D', hint: 'TripoSG, TRELLIS.2' },
-]
-
 /**
- * Eine Karte in der Kopfleiste (mehrere Karten): Balken, Speicher und ihre Aufgaben. Ein Klick
- * öffnet die Auswahl, was diese Karte macht. Jede Aufgabe liegt auf genau einer Karte; „hierher
- * holen“ nimmt sie der anderen Karte ab. Vorher war das ein kleines, ausgegrautes Kästchen, das
- * kaum zu erkennen war (Nutzerrückmeldung 23.10.2026) -- jetzt ganze, eingefärbte Zeilen.
+ * Eine Karte in der Kopfleiste (mehrere Karten): Name, Balken, Speicher. Ein Klick öffnet, was für genau diese Karte gilt
+ * (Nutzer 1.1.2027: „auf einer Karte nur deren Optionen … auf dieser Karte rechnen, und welche Optionen da laufen“): bei der
+ * Hauptkarte Rechenweg, Remote-GPU und Einrichten, bei der zweiten, was sie übernimmt. Aufgaben fest zuordnen geht unter
+ * „Modelle“ → „Deine Hardware“ (CardTasks).
  */
-export function GpuChip({ gpu, onChanged, onError, onSetup, setupDue = false, card, onSwitching }: {
+export function GpuChip({ gpu, gpus, model, working = false, onChanged, onError, onSetup, setupDue = false, card, onSwitching }: {
   gpu: GpuInfo
+  /** alle Karten der Kopfleiste */
+  gpus: GpuInfo[]
+  /** was gerade in ihrem Speicher liegt */
+  model?: string
+  /** rechnet gerade an einem Auftrag */
+  working?: boolean
   onChanged: () => void
   onError: (msg: string) => void
   /** Einrichtungsassistent öffnen (Eintrag unter dem Rechenweg) */
@@ -37,33 +30,28 @@ export function GpuChip({ gpu, onChanged, onError, onSetup, setupDue = false, ca
   card?: CardSetup | null
   onSwitching?: () => void
 }) {
-  const [open, setOpen] = useState(false)
-  useCloseOnRemote(() => setOpen(false))
+  const { open, setOpen, ref } = useCardPop()
   const [busy, setBusy] = useState(false)
-  const ref = useRef<HTMLSpanElement>(null)
-
-  useEffect(() => {
-    if (!open) return
-    const close = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false)
-    }
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
-    document.addEventListener('mousedown', close)
-    document.addEventListener('keydown', esc)
-    return () => {
-      document.removeEventListener('mousedown', close)
-      document.removeEventListener('keydown', esc)
-    }
-  }, [open])
+  // die Karte, die mitrechnen kann (null: keine), und ob sie es tut
+  const [second, setSecond] = useState<{ card: number | null; on: boolean } | null>(null)
+  const load = () => { api.gpus().then((r) => setSecond(r.second ? { card: r.second.available ? r.second.card : null, on: r.second.on } : null)).catch(() => { /* älterer Server */ }) }
+  useEffect(load, [])
+  useGpusChanged(load)
 
   const total = gpu.vram_total_mb / 1024
   const used = (gpu.vram_used_mb ?? 0) / 1024
   const pct = total > 0 ? Math.min(100, (used / total) * 100) : 0
+  const main = gpu.roles.includes('image')
+  const split = new Set(gpus.flatMap((g) => (g.roles.length ? [g.index] : []))).size > 1  // Aufgaben fest auf mehrere Karten verteilt
+  const helps = second?.card === gpu.index
+  const name = shortCard(gpu, gpus)
+  const mine = GPU_ROLES.filter((r) => gpu.roles.includes(r.id)).map((r) => r.label).join(', ')
+  const helper = gpus.find((g) => g.index === second?.card)
 
-  const apply = async (body: Partial<Record<GpuRole, number>> | { auto: true }) => {
+  const auto = async () => {
     setBusy(true)
     try {
-      await api.setGpus(body)
+      await api.setGpus({ auto: true })
       onChanged()
     } catch (e) {
       onError(e instanceof Error ? e.message : String(e))
@@ -71,6 +59,9 @@ export function GpuChip({ gpu, onChanged, onError, onSetup, setupDue = false, ca
       setBusy(false)
     }
   }
+  const state = working ? t('rechnet gerade', 'computing') : main && !split ? t('Hauptkarte', 'main card') : split && mine ? t('fest zugeordnet', 'assigned')
+    : helps && second?.on ? t('rechnet mit', 'helps out') : t('ruht', 'resting')
+  const due = main && (setupDue || !!card)
 
   return (
     <span className="gpu-chip" ref={ref}>
@@ -79,95 +70,56 @@ export function GpuChip({ gpu, onChanged, onError, onSetup, setupDue = false, ca
         className={open ? 'vram gpu-chip-btn open' : 'vram gpu-chip-btn'}
         onClick={() => setOpen(!open)}
         aria-expanded={open}
-        title={`GPU ${gpu.index}: ${gpu.name} · ${decimal(used.toFixed(1))} / ${total.toFixed(0)} GB · `
-          + t('Klicken: Karte und Aufgaben wählen', 'Click: choose the card and its tasks')}
+        title={`${gpu.name} · ${decimal(used.toFixed(1))} / ${total.toFixed(0)} GB · ${state}${model ? ` · ${model}` : ''} · `
+          + t('Klicken: was diese Karte macht', 'Click: what this card does')}
       >
-        <span className="gpu-roles">
-          {gpu.roles.map((r) => ROLE_LABEL[r]).join(' + ') || `GPU ${gpu.index}`}
-        </span>
+        <span className={working ? 'gpu-roles working' : 'gpu-roles'}>{name}</span>
         <span className="vram-bar">
           <span className={pct > 85 ? 'vram-fill high' : 'vram-fill'} style={{ width: `${pct}%` }} />
         </span>
         <span className="muted small">
           {gpu.vram_used_mb == null ? `${total.toFixed(0)} GB` : `${decimal(used.toFixed(1))} / ${total.toFixed(0)} GB`}
         </span>
-        <span className={setupDue || card ? 'gpu-chip-caret due' : 'gpu-chip-caret'}>▾</span>
+        <span className={due ? 'gpu-chip-caret due' : 'gpu-chip-caret'}>▾</span>
       </button>
 
       {open && (
-        <div className="gpu-pop" role="dialog" style={popHeight(ref.current)}>
+        <div className="gpu-pop" role="dialog" style={popPlace(ref.current)}>
           <div className="gpu-pop-title">
-            GPU {gpu.index}: {gpu.name} · {total.toFixed(0)} GB
-            {gpu.strongest && <span className="badge ok">{t('stärkste Karte', 'strongest card')}</span>}
+            {name} · {total.toFixed(0)} GB
+            <span className={state === t('ruht', 'resting') ? 'badge' : 'badge ok'}>{state}</span>
           </div>
-          {card && (
+          {model && <div className="muted small">{t(`Geladen: ${model}`, `Loaded: ${model}`)}</div>}
+          {main && card && (
             <CardChangeBox card={card} onSwitching={() => { setOpen(false); onSwitching?.() }}
               onAssistant={onSetup && (() => { setOpen(false); onSetup() })} />
           )}
-          <GpuPicker onSwitching={() => { setOpen(false); onSwitching?.() }} />
-          <TwoCards />
-          {/* Aufgaben fest auf zwei Karten zu verteilen brachte gemessen nichts (Issue #1): zugeklappt, solange alles auf einer liegt */}
-          <details className="gpu-tasks" open={gpu.roles.length % GPU_ROLES.length !== 0}>
-          <summary>{t('Aufgaben fest zuordnen', 'Assign tasks permanently')}</summary>
-          <div className="muted small">{t('Was rechnet diese Karte?', 'What does this card compute?')}</div>
-          <div className="gpu-role-list">
-            {GPU_ROLES.map((r) => {
-              const here = gpu.roles.includes(r.id)
-              return (
-                <button
-                  key={r.id}
-                  type="button"
-                  className={here ? 'gpu-role on' : 'gpu-role'}
-                  disabled={here || busy}
-                  aria-pressed={here}
-                  onClick={() => apply({ [r.id]: gpu.index })}
-                >
-                  <span className="gpu-role-mark" aria-hidden>{here ? '✓' : ''}</span>
-                  <span className="gpu-role-text">
-                    <strong>{r.label}</strong>
-                    <span className="small">{r.hint}</span>
-                  </span>
-                  <span className="gpu-role-state">
-                    {here ? t('läuft hier', 'runs here') : t('hierher holen', 'move here')}
-                  </span>
-                </button>
-              )
-            })}
-          </div>
-          <button type="button" className="btn small ghost full" disabled={busy}
-            onClick={() => apply({ auto: true })}>
-            {t('Automatisch: stärkste Karte, die zweite rechnet mit', 'Automatic: strongest card, the second one helps out')}
-          </button>
-          <div className="muted small gpu-pop-note">
-            {t(
-              'Jede Aufgabe läuft dann nur auf ihrer Karte, und die zweite rechnet nicht mehr mit. Wechseln geht nicht, während ein Auftrag läuft.',
-              'Each task then runs on its card only, and the second one no longer helps out. Switching is not possible while a job is running.',
-            )}
-          </div>
-          </details>
-          {/* Rechenweg (seit 0.5.35), wie an der Speicher-Anzeige bei einer Karte */}
-          <div className="gpu-pop-sep" />
-          <EngineChoice onChanged={onChanged} />
-          {/* Remote-GPU (seit 1.12.0): gemieteter Server, wenn die eigene Karte nicht reicht */}
-          <div className="gpu-pop-sep" />
-          <RemoteRow />
-          {onSetup && (
+          <GpuPicker only={gpu} onSwitching={() => { setOpen(false); onSwitching?.() }}
+            note={split ? (mine ? t(`Fest zugeordnet: ${mine}`, `Assigned: ${mine}`) : t('Dann rechnet sie alles.', 'It then computes everything.'))
+              : main ? t('Bilder, Videos, Musik und 3D', 'Images, videos, music and 3D')
+              : helps ? t(`Dann wird sie die Hauptkarte, und die ${shortCard(gpus.find((g) => g.roles.includes('image')) ?? gpu, gpus)} rechnet mit.`,
+                `It then becomes the main card, and the ${shortCard(gpus.find((g) => g.roles.includes('image')) ?? gpu, gpus)} helps out.`)
+              : t('Dann wird sie die Hauptkarte.', 'It then becomes the main card.')} />
+          {split && (
+            <button type="button" className="btn small" disabled={busy} onClick={auto}>
+              {t('Automatisch verteilen', 'Distribute automatically')}
+            </button>
+          )}
+          {helps && <TwoCards />}
+          {!main && !helps && !split && (
+            <div className="muted small gpu-pop-note">
+              {helper ? t(`Ruht: Es rechnet immer nur eine zweite Karte mit, hier die ${shortCard(helper, gpus)}.`, `Resting: only one second card helps out, here the ${shortCard(helper, gpus)}.`)
+                : t('Ruht: Zwei Karten zugleich rechnen nur mit NVIDIA-Karten ab 8 GB.', 'Resting: two cards compute at once only with NVIDIA cards from 8 GB.')}
+            </div>
+          )}
+          {main && (
             <>
+              {/* Karten ohne eigene Anzeige, etwa eine Arc neben zwei GeForce */}
+              <GpuPicker without={gpus} onSwitching={() => { setOpen(false); onSwitching?.() }} />
               <div className="gpu-pop-sep" />
-              {/* Einrichtungsassistent (seit 1.6.0 hier statt als Knopf in der Kopfzeile; Nutzer 5.12.2026: „set-up sollte
-                  in dem klapp menü von vram sein unter dem engine, oben nimmt es sonnt zu viel platz weg“) */}
-              <button type="button" className={setupDue ? 'btn small gpu-pop-setup due' : 'btn small gpu-pop-setup'}
-                onClick={() => { setOpen(false); onSetup() }}>
-                {t('Einrichten …', 'Set up …')}
-              </button>
-              <div className="muted small gpu-pop-note">
-                {t('Rechner prüfen, Modell-Laufwerk messen, passende Modelle laden und einstellen.',
-                  'Check the computer, measure the model drive, download and select the right models.')}
-              </div>
+              <ComputeMenu onChanged={onChanged} setupDue={setupDue} onSetup={onSetup && (() => { setOpen(false); onSetup() })} />
             </>
           )}
-          {/* INT8-Attention (seit 1.6.0): ganz unten, nur was diese Karte kann */}
-          <AttentionSwitches onChanged={onChanged} />
         </div>
       )}
     </span>

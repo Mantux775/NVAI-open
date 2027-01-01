@@ -464,6 +464,7 @@ DEVICE_REF: dict[str, dict[str, tuple[float, str]]] = {
         "minimax_h3": (660, "video_5s_768"),
         "minimax_h3_ref2va": (660, "video_5s_768"),
         "expand_prompt": (9, ""),
+        "qwen3_tts": (3.2, "line"),  # 1.1.2027: je Zeile 1,25- bis 1,45-mal so lang wie die RTX 5060 Ti
     },
     "rx-9060-xt-16": {
         "ltx25": (340, "video_5s_720"),  # gemessen 349 s, seit 1.16.0 speichert NVAI-open schneller

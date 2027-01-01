@@ -61,8 +61,30 @@ class MeshWorker:
         self.log_path = config.DATA_DIR / f"{key}.log"
         self._proc: subprocess.Popen | None = None
         self._started_at: float | None = None
+        # Mit mehreren Karten (seit 1.17.0): die Nummer der Karte, auf der sein Prozess rechnet
+        self.card: int | None = None
+        # Sprache: ein Auftrag zur Zeit, auch wenn ein sprechendes Foto und eine Zeile der zweiten Karte zusammenkommen
+        self.lock = asyncio.Lock()
+        self.job: str | None = None    # Auftrag, für den er gerade rechnet: nur dessen Abbruch hält ihn an
+        self.holds: str | None = None  # Modell, das er geladen hat (nach einem Auftrag), None nach dem Entladen
 
     # ------------------------------------------------------------ Zustand
+
+    def alive(self) -> bool:
+        return self._proc is not None and self._proc.poll() is None
+
+    def wanted_card(self) -> int | None:
+        """Die Karte, auf der er hier und jetzt rechnen soll (in der zweiten Spur die zweite). None mit einer einzigen."""
+        with remote.here():
+            return gpu.index_for(self.role) if gpu.multi_gpu() and not gpu.cpu_mode() else None
+
+    def sits_on(self) -> int:
+        """Die Karte, die er belegt; läuft er nicht, die seiner Aufgabe."""
+        return self.card if self.alive() and self.card is not None else gpu.assignment()[self.role]
+
+    def elsewhere(self) -> bool:
+        """Läuft sein Prozess auf einer anderen Karte, als er jetzt soll? Dann muss er neu starten."""
+        return self.alive() and self.card != self.wanted_card()
 
     @property
     def url(self) -> str:
@@ -134,10 +156,12 @@ class MeshWorker:
         return newest > self._started_at
 
     def start(self, model_dir: Path) -> subprocess.Popen:
-        if self._proc is not None and self._proc.poll() is None:
+        if self.alive():
             if self._code_is_newer():
                 print(f"[{self.name}] Code neuer als der laufende Prozess -- Neustart",
                       flush=True)
+                self.stop()
+            elif self.elsewhere():
                 self.stop()
             else:
                 return self._proc
@@ -166,6 +190,7 @@ class MeshWorker:
                 env["CUDA_VISIBLE_DEVICES"] = str(gpu.device_for(self.role))
             if self.extra_env is not None:
                 env.update(self.extra_env())
+        self.card, self.holds = self.wanted_card(), None
 
         self._proc = subprocess.Popen(
             [str(py), str(self.script)],
@@ -187,6 +212,7 @@ class MeshWorker:
                 self._proc.kill()
         self._proc = None
         self._started_at = None
+        self.holds = None
 
     def log_tail(self, lines: int = 40) -> str:
         return "\n".join(logtail.tail(self.log_path, lines))
@@ -200,7 +226,7 @@ class MeshWorker:
                 return True
             if self._proc is not None and self._proc.poll() is not None:
                 raise self.not_started()
-            await asyncio.sleep(2.0)
+            await asyncio.sleep(0.5)  # eine Stimme ist nach 3 s bereit
         return False
 
     def not_started(self) -> RuntimeError:
@@ -209,6 +235,7 @@ class MeshWorker:
         return failure.Explained(failure.not_started(self.name, logtail.last_run(self.log_path), ended))
 
     async def unload(self) -> None:
+        self.holds = None
         try:
             async with httpx.AsyncClient(timeout=60.0) as c:
                 await c.post(f"{self.url}/unload")
@@ -366,6 +393,17 @@ def get(workflow: str) -> MeshWorker:
 
 def all_workers() -> list[MeshWorker]:
     return list(BY_WORKFLOW.values())
+
+
+def sharing(role: str = "image") -> list[MeshWorker]:
+    """Die Worker auf der Karte, auf der diese Aufgabe hier und jetzt rechnet (seit 1.17.0): Nur sie nehmen ihr Speicher weg. Mit
+    einer Karte alle, mit einer Remote-GPU keiner (dort rechnet nur ComfyUI, sie bleiben auf diesem PC)."""
+    if remote.active():
+        return []
+    if not gpu.multi_gpu():
+        return all_workers()
+    card = gpu.index_for(role)
+    return [w for w in all_workers() if w.sits_on() == card]
 
 
 def stop_all() -> None:

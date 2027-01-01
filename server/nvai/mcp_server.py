@@ -975,9 +975,9 @@ async def health() -> dict[str, Any]:
     users. Check it FIRST before any GPU work and tell the user when it is not free; NVAI-open itself refuses long
     video and Studio runs then (gpu_busy) until the user says to compute anyway. With two cards only programs on the
     card that computes count (since 1.16.0).
-    'second_job' (since 1.16.0): the job a second NVIDIA card (8 GB or more) computes beside current_job: images, sounds,
-    decoding finished LTX-2.5 clips, MiniMax H3 clips up to 5.4 s. A waiting job goes there only when that ends sooner.
-    What it takes over is the user's choice, see compute_engine(second_card).
+    'second_job' (since 1.16.0): what a second NVIDIA card (8 GB or more) works on beside current_job: speech, images, sounds,
+    decoding finished LTX-2.5 clips, MiniMax H3 clips up to 5.4 s, or its share of a MOSS-Image picture (then the same id). A
+    waiting job goes there only when that ends sooner. What it takes over is the user's choice, see compute_engine(second_card).
     'card_setup' (since 1.9.15): not null = the graphics card is another one than NVAI-open was set up for (kind setup),
     is no longer found (missing), has no driver (driver) or is new and already works (new: other models may suit it
     better, see list_models recommended). Pass 'title' and 'text' on to the user before any GPU work: with setup and
@@ -1050,8 +1050,10 @@ async def compute_engine(engine: str | None = None, sdcpp_backend: str | None = 
             long videos slower. `vulkan_vram` is null on cards where nothing computes through Vulkan.
         second_card: what a second NVIDIA card (8 GB or more) takes off the strongest one (since 1.16.0), any of "clips"
             (decodes finished LTX-2.5 clips while the strongest card computes the next one, and computes MiniMax H3 clips
-            with tela), "jobs" (images, sounds, music and prompt expansion beside a long video) and "text" (its language
-            model expands the prompts for FLUX 3 and MOSS-Image, the next one ahead). [] = the second card rests. All three
+            with tela), "jobs" (images, sounds, music and prompt expansion beside a long video), "text" (its language
+            model expands the prompts for FLUX 3 and MOSS-Image, the next one ahead) and, since 1.17.0, "voice" (speaks every
+            line, also beside a running video) and "split" (computes half of every MOSS-Image step while it has nothing else
+            to do). [] = the second card rests. All
             are on by default. `second` in the state shows the choice; `second.text.missing` names the model whose small
             language model is not installed yet (download_model, ask first), without it FLUX 3 prompts stay on the main card.
             `second.clips.missing`: the second card lacks tela for MiniMax clips.
@@ -1070,10 +1072,11 @@ async def compute_engine(engine: str | None = None, sdcpp_backend: str | None = 
         if install is not None and len(body) > 1:
             return {"ok": False, "error": "install: call it on its own, without another choice"}
         if second_card is not None:
-            unknown = sorted(set(second_card) - {"clips", "jobs", "text"})
+            uses = ("clips", "jobs", "text", "voice", "split")
+            unknown = sorted(set(second_card) - set(uses))
             if unknown:
-                return {"ok": False, "error": f"second_card: {', '.join(unknown)} (possible: clips, jobs, text)"}
-            r = await c.put("/api/gpus", json={"second": {u: u in second_card for u in ("clips", "jobs", "text")}})
+                return {"ok": False, "error": f"second_card: {', '.join(unknown)} (possible: {', '.join(uses)})"}
+            r = await c.put("/api/gpus", json={"second": {u: u in second_card for u in uses}})
             if r.status_code >= 400:
                 return {"ok": False, "error": r.json().get("detail", r.text)}
         r = await (c.put("/api/engine", json=body) if body else c.get("/api/engine"))

@@ -60,10 +60,15 @@ async def before(ctx: Any, entry: dict[str, Any], name: str) -> dict[str, Any]:
     """Vor dem Auftrag aufräumen (siehe Modulkopf). Gibt die Angaben für die Metadaten des Ergebnisses zurück."""
     meta: dict[str, Any] = {}
     stopped = []
-    roles = gpu.assignment() if gpu.multi_gpu() else {}
-    for w in mesh_workers.all_workers():
-        same = not roles or roles.get(w.role) == roles.get("image")
-        if same and w._proc is not None and w._proc.poll() is None:
+    here = mesh_workers.sharing()
+    # Auf der anderen Karte nur, wer gerade nicht spricht, und nur, wenn der Arbeitsspeicher knapp ist: Eine geladene Stimme hält
+    # 9 GB zugesagten Speicher, und LTX-2.5 braucht 33 (seit 1.17.0)
+    if len(here) < len(mesh_workers.all_workers()) and any(w.alive() for w in mesh_workers.all_workers() if w not in here):
+        free = await asyncio.to_thread(gpu.commit_free_gb)
+        if free is not None and free < TELA_COMMIT_GB:
+            here = here + [w for w in mesh_workers.all_workers() if w not in here and w.job is None and not w.lock.locked()]
+    for w in here:
+        if w.alive():
             ctx.progress(0.0, t(f"beendet {w.name} (Grafikspeicher für das Video)",
                                 f"stopping {w.name} (graphics memory for the video)"))
             await asyncio.to_thread(w.stop)

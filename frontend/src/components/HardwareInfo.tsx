@@ -7,7 +7,8 @@ import { useEffect, useState } from 'react'
 import { api, type CardSetup, type HardwareDevice, type HardwareInfo } from '../api'
 import { CardChangeBox } from './CardChange'
 import { EngineChoice, engineShort, useEngine } from './EngineChoice'
-import { GpuPicker, useGpusChanged } from './GpuPicker'
+import { CardTasks, RocmNote, useCards } from './CardTasks'
+import { GpuPicker, shortCard, useGpusChanged } from './GpuPicker'
 import { TwoCards } from './TwoCards'
 import { useRemoteActive } from './RemoteGpu'
 import { decimal, t } from '../i18n'
@@ -97,25 +98,32 @@ export function HardwareSection({ card, onSwitching, onSetup }: {
   const hw = useHardware()
   const [engine] = useEngine()
   const remote = useRemoteActive()
+  const cards = useCards()
   const [open, setOpen] = useState(false)
   if (!hw) return null
   const d = hw.device
+  const other = !remote && cards?.second?.available ? cards.gpus.find((g) => g.index === cards.second?.card) : undefined
   const summary = d.name
-    ? [remote ? 'Remote' : '', d.name.replace(/^NVIDIA GeForce |^NVIDIA |^AMD /, ''), d.vram_gb ? `${Math.round(d.vram_gb)} GB` : '', d.arch ?? '', engineShort(engine)].filter(Boolean).join(' · ')
+    ? [remote ? 'Remote' : '', d.name.replace(/^NVIDIA GeForce |^NVIDIA |^AMD /, ''), d.vram_gb ? `${Math.round(d.vram_gb)} GB` : '', d.arch ?? '', engineShort(engine),
+        other ? cards?.second?.on ? t(`${shortCard(other, cards.gpus)} rechnet mit`, `${shortCard(other, cards.gpus)} helps out`) : t(`${shortCard(other, cards!.gpus)} ruht`, `${shortCard(other, cards!.gpus)} is resting`) : '']
+        .filter(Boolean).join(' · ')
     : t('keine Grafikkarte erkannt', 'no graphics card detected')
   const isRef = d.catalog_id === 'rtx-5060-ti-16'
   return (
     <section className="panel folder-settings hw-settings">
       <button className="folder-head" onClick={() => setOpen(!open)} aria-expanded={open}>
         <span className="folder-title">{t('Deine Hardware', 'Your hardware')}</span>
-        <span className="muted small folder-summary">{summary}</span>
+        <span className="muted small folder-summary">{!remote && cards?.warn && <span className="warn-text">⚠ </span>}{summary}</span>
         <span className="muted">{open ? '▴' : '▾'}</span>
       </button>
       {card && <CardChangeBox card={card} onSwitching={() => onSwitching?.()} onAssistant={onSetup} />}
       {open && (
         <div className="folder-body small">
           {!remote && <GpuPicker onSwitching={() => onSwitching?.()} />}
+          {/* mehrere Karten: was die zweite übernimmt, und die feste Verteilung (bis 1.16.0 der Kasten „Grafikkarten“ darunter) */}
           <TwoCards full />
+          {!remote && cards && <CardTasks cards={cards} />}
+          {!remote && cards?.rocm && <RocmNote />}
           {/* Rechenweg (seit 0.5.35): ComfyUI oder stable-diffusion.cpp über CUDA/Vulkan, nur was hier läuft */}
           <EngineChoice />
           <p>{d.name

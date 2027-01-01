@@ -28,6 +28,8 @@ LOGS = [
     ("nvai-server.log", 300),
     ("comfyui.log", 200),
     ("comfyui-text.log", 100),
+    ("comfyui-second.log", 120),  # ComfyUI der zweiten Karte (seit 1.16.0) und das beider Karten (seit 1.17.0)
+    ("comfyui-pair.log", 80),
     ("comfyui-remote.log", 120),  # ComfyUI auf einer Remote-GPU (seit 1.12.0), geholt nach einem Fehler, ohne Adresse und Benutzer
     ("triposg.log", 80),
     ("trellis2.log", 80),

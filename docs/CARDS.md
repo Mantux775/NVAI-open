@@ -47,7 +47,8 @@ Since 1.9.15 NVAI-open checks at every start whether the card it was set up for 
 - **The card is missing or has no driver:** NVAI-open says so instead of quietly computing on the processor, with a link to
   the maker's driver page.
 - **Several cards:** "Which card should compute?" in the same three places lists every card with its memory and the way it
-  computes (CUDA, ROCm or Vulkan), also when they come from different makers, such as a GeForce next to an Arc. If the setup
+  computes (CUDA, ROCm or Vulkan), also when they come from different makers, such as a GeForce next to an Arc. Two cards of
+  one maker each have a display of their own at the top, with "Compute on this card" in its menu (since 1.17.0). If the setup
   already fits, one click switches at once, otherwise NVAI-open asks before it loads anything. Without your own choice an
   NVIDIA card comes first, then a Radeon with ROCm, then an Arc, then older Radeons; graphics inside the processor never
   comes before a card of its own. The choice is stored in `gpus.json` in the data folder, and updates and "Repair NVAI-open"
@@ -61,14 +62,18 @@ NVAI-open always computes on cards of one maker. Two NVIDIA cards share the work
 ## Two NVIDIA cards
 
 With two NVIDIA cards (since 1.16.0, the second one with 8 GB or more) the stronger one computes, and the second takes work off it by
-itself. What it takes, you choose in the menu of the memory display at the top or under "Models" → "Your hardware". A change applies at
-once, also while a job is running:
+itself. What it takes, you choose in the second card's own menu at the top of the window or under "Models" → "Your hardware". A change
+applies at once, also while a job is running:
 
 | Switch | What the second card does |
 |---|---|
 | **Compute clips in parallel** | decodes finished LTX-2.5 clips while the first card already computes the next one, and computes whole MiniMax H3 clips of up to 5 seconds |
 | **Images and sound alongside** | takes images, music, sounds and "Expand prompt" out of the queue while a long video is running, but only what is finished sooner there |
 | **Language model on the second card** | expands the prompts for FLUX 3 and MOSS-Image, already the next one too; the image model stays loaded on the first card |
+| **Voices on the second card** (since 1.17.0) | speaks every line of Qwen3-TTS and Chatterbox, even while the first card computes a video; the model there stays loaded |
+| **MOSS-Image on both cards** (since 1.17.0) | computes its part of every step of a MOSS-Image picture, as long as it has nothing else to do |
+
+![The menus of both cards: left the main card, right the second one with its five switches](images/card-menus.jpg)
 
 A single clip does not get faster, a series does: put all jobs into the queue at once. Measured with an RTX 5060 Ti 16 GB (PCIe 5.0 x8)
 and an RTX 4060 8 GB (PCIe 4.0 x4), Core i7-14700K, 64 GB of RAM:
@@ -78,7 +83,13 @@ and an RTX 4060 8 GB (PCIe 4.0 x4), Core i7-14700K, 64 GB of RAM:
 | four LTX-2.5 clips, 1920 × 1088, 5 s, DFR | 7:31 min | **6:18 min** |
 | three MiniMax H3 clips, "Best picture", 5.2 s | 16:07 min (worked out from single clips) | **11:02 min** |
 | one such LTX clip, then two FLUX 3 and two Krea 2 images | 3:17 min, first image after 2:34 min | **2:38 min**, first image after **52 s** |
-| five MOSS-Image pictures, each with a new prompt | 4:17 min | **4:05 min** |
+| five MOSS-Image pictures, each with a new prompt (1.16.0) | 4:17 min | **4:05 min** |
+| four spoken lines (Qwen3-TTS) while an LTX clip is running | after the clip | **at once**, about 3 s each |
+
+**One picture on both cards:** MOSS-Image computes every step twice, with and without the prompt, and each card takes one half. A picture at the preset size
+(1408 × 1408, 50 steps) takes **69 instead of 89 seconds**, one at 1024 × 1024 34 instead of 43. The first one takes about 14 seconds longer, because a ComfyUI of its
+own starts for it; NVAI-open only moves when that pays off. With the same seed small details can turn out differently. The other image models gain nothing from it: they compute
+only one half anyway, or do not fit into 8 GB.
 
 The same job on each of the two cards:
 
@@ -90,15 +101,15 @@ The same job on each of the two cards:
 | LTX-2.5 with sound, 1280 × 704, 5 s | 36 s | 64 s |
 | MiniMax H3, "Best picture", 5.2 s | 5:37 min with loading | 8:12 min with loading, next to the first card |
 
-- **RAM:** the second card needs its own share, 11 GB for decoding a 5-second clip in 1080p. Where it is short, NVAI-open leaves the
-  work with the first card.
+- **RAM:** the second card needs its own share of main memory and page file: 11 GB for decoding a 5-second clip in 1080p, 12 to 15 GB for speaking, and MOSS-Image on
+  both cards up to 30 GB. Where it is short, NVAI-open leaves the work with the first card.
 - **MiniMax H3** is computed on the second card by the program [tela](https://github.com/sfumato-ai/tela), from the main memory and with little graphics memory. If it is
   missing, NVAI-open offers it right below the switch (605 MB). The second card then uses another version of the model than an RTX 50, so the
   same seed shows another scene there: a clip with a seed you entered yourself stays with the first card.
 - **FLUX 3** needs a smaller version of its language model for a card with 8 GB (6.7 GB, from the makers). NVAI-open offers it right
   below the switches.
-- **A fixed card for a kind of task:** "Models" → "Graphics cards" can give image models, language models and 3D a card of their own. The
-  second one then no longer helps out.
+- **A fixed card for a kind of task:** "Models" → "Your hardware" → "Assign tasks permanently" can give image models, language models and 3D a card
+  of their own. The second one then no longer helps out.
 - **Heat:** with both cards at work the first one reached 84 °C here instead of 80 °C. Leave a slot free between them if you can.
 
 Two cards do not pool their memory for one model, so a larger model does not fit because of them. What a second card can bring at most, what ComfyUI and tela offer

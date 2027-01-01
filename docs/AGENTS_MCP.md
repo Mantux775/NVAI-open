@@ -1610,11 +1610,12 @@ not fit into RAM together (Wan 2.2 A14B after LTX-2.5 on 32 GB); with more RAM n
 
 **Two NVIDIA cards (since 1.16.0):** the stronger one computes, and the second one (8 GB or more) takes work off it by itself. It decodes
 finished LTX-2.5 clips while the first card computes the next, computes whole MiniMax H3 clips of up to 5 seconds with tela, takes images, music, sounds and `expand_prompt` out of the queue next to a
-long video when they are finished sooner there, and expands the prompts for FLUX 3 and MOSS-Image. **It only helps when something is
-waiting: submit the whole series at once** (`generate_video(wait=False)`, `studio_generate` for all scenes) instead of one job after
+long video when they are finished sooner there, and expands the prompts for FLUX 3 and MOSS-Image. Since 1.17.0 it also speaks every line (`generate_speech`, about 3 s per line
+even while a video is running, so voices need not wait for it), and both cards compute a MOSS-Image picture together (69 instead of 89 s at the preset size; with the same seed small
+details differ from a picture made on one card). **Otherwise it only helps when something is waiting: submit the whole series at once** (`generate_video(wait=False)`, `studio_generate` for all scenes) instead of one job after
 the other. Four 5-second clips in 1080p took 6:18 instead of 7:31 minutes (RTX 5060 Ti with an RTX 4060). A job names the card in
-`params.second_card` or `params.decode_card`. `compute_engine()` → `second` shows the choice, `compute_engine(second_card=["clips", "jobs",
-"text"])` sets it and `[]` lets the second card rest, only when the user asks for it. `second.text.missing` names the small
+`params.second_card`, `params.decode_card` or `params.both_cards`. `compute_engine()` → `second` shows the choice, `compute_engine(second_card=["clips", "jobs",
+"text", "voice", "split"])` sets it and `[]` lets the second card rest, only when the user asks for it. `second.text.missing` names the small
 language model FLUX 3 needs on a card with 8 GB (6.7 GB), `second.clips.missing` the program tela for MiniMax: ask before you download it,
 tela then with `compute_engine(install="tela")` (about 600 MB). **Leave `seed` empty for a series with MiniMax:** the second card uses another
 version of the model, the same seed would show another scene there, so a clip with a `seed` stays with the first card. Details and all times: [CARDS.md](CARDS.md#two-nvidia-cards).

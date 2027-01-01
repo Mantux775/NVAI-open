@@ -3,6 +3,7 @@ import { useEventLine } from './eventLine'
 import { myVoicesChanged } from './components/myVoices'
 import { api, connectEvents, pageOutdated, ServerGoneError, type Health, type SelectionBrief, type ServerEvent, type StudioChangedEvent, type UpdateInfo } from './api'
 import { GpuChip } from './components/GpuChip'
+import { shortCard } from './components/GpuPicker'
 import { VramChip } from './components/VramChip'
 import { RemoteIdle } from './components/RemoteAuto'
 import { remoteChanged, useRemoteLink } from './components/RemoteGpu'
@@ -330,6 +331,12 @@ export function App() {
       ? [{ backend: 'ComfyUI (Text)', model: health.text_backend.loaded }] : []),
   ]
   const busy = !!health?.current_job
+  // „· RTX 4060“, auf zwei Karten verteilt beide
+  const where = (l: { backend: string; model: string; card?: number }) => {
+    const on = loaded.filter((o) => 'card' in o && o.card != null && o.model === l.model && o.backend === l.backend)
+      .map((o) => health?.gpus?.find((g) => g.index === (o as { card?: number }).card)).filter((g) => !!g)
+    return multiGpu && on.length ? ` · ${on.map((g) => shortCard(g!, health!.gpus!)).join(' + ')}` : ''
+  }
 
   const stopJob = async () => {
     setStopping(true)
@@ -422,10 +429,10 @@ export function App() {
 
           {/* Was liegt im VRAM? Wichtiger als der GPU-Name, deshalb zuerst. */}
           {multiGpu ? (
-            // Mehrere Karten (experimentell): je Karte ein Balken und ihre Aufgaben; ein Klick
-            // wählt, was die Karte macht.
+            // Mehrere Karten: je Karte Name und Balken; ein Klick öffnet, was für sie gilt
             health!.gpus!.map((g) => (
-              <GpuChip key={g.index} gpu={g} onChanged={refreshHealth} onError={setNotice}
+              <GpuChip key={g.index} gpu={g} gpus={health!.gpus!} model={(health!.vram_loaded ?? []).filter((l) => l.card === g.index).map((l) => l.model).join(', ')}
+                working={!!(g.roles.includes('image') ? health!.current_job : health!.second_job && g.index === health!.second_card)} onChanged={refreshHealth} onError={setNotice}
                 onSetup={() => setSetupOpen(true)} setupDue={setupDue} card={health?.card_setup} onSwitching={() => setSwitching(true)} />
             ))
           ) : (
@@ -437,11 +444,11 @@ export function App() {
 
           {loaded.length > 0 && (
             <span className="loaded">
-              {loaded.map((l) => (
+              {loaded.filter((l, i) => loaded.findIndex((o) => o.model === l.model && o.backend === l.backend) === i).map((l) => (
                 <span
-                  key={l.backend}
+                  key={`${l.backend} ${l.model}`}
                   className="badge ok"
-                  title={t(`geladen in ${l.backend}`, `loaded in ${l.backend}`)}
+                  title={t(`geladen in ${l.backend}`, `loaded in ${l.backend}`) + where(l)}
                 >
                   {l.model}
                 </span>

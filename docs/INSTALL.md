@@ -72,7 +72,7 @@ The setup checks the graphics card and the driver and warns if it finds no suita
 - **Several cards:** everything runs on the strongest card, or on the one you choose under "Which card should compute?" (menu
   of the memory display, "Models" → "Your hardware" and the setup assistant; since 1.9.15 also between a GeForce, a Radeon
   and an Arc in the same computer, [details](CARDS.md#another-card-or-several)). With two NVIDIA cards the
-  second one takes work off the first by itself: four 5-second clips in 1080p in 9:17 instead of 13:05 minutes
+  second one takes work off the first by itself: four 5-second clips in 1080p in 6:18 instead of 7:31 minutes
   ([how it works](CARDS.md#two-nvidia-cards)).
 - **Another card later:** since 1.9.15 NVAI-open notices it at the next start and offers to set itself up for it; a new
   installation is not needed ([details](CARDS.md#another-card-or-several)).

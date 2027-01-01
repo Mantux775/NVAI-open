@@ -8,7 +8,6 @@ import type { Downloads } from '../downloads'
 import { t } from '../i18n'
 import { MODEL_ACTIVATED } from '../flow/generate/models'
 import { decimal } from '../studio/time'
-import { GpuSettings } from '../components/GpuSettings'
 import { EstimateBadge, HardwareSection } from '../components/HardwareInfo'
 import { ContentBadge } from '../components/ContentBadge'
 import { LICENSES_CHANGED, LicenseBadge, licenseBlocked } from '../components/LicenseBadge'
@@ -380,7 +379,6 @@ export function ModelsPanel({ event: _event, onChanged, downloads: dls, modelsVe
       <FolderSettings />
       <HardwareSection card={card} onSwitching={onSwitching} onSetup={onSetup} />
       <RemoteSection version={modelsVersion} downloads={dls} />
-      <GpuSettings />
       <AgentAccess />
       <RemoteModelsNote version={modelsVersion} />
       <div className="model-toolbar">

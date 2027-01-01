@@ -3,12 +3,18 @@
 // schon, wechselt ein Klick sofort; sonst lädt das Setup erst PyTorch oder die Vulkan-Engines für diese Karte
 // (card_change.py). Mit nur einer Karte erscheint nichts.
 import { Fragment, useEffect, useRef, useState } from 'react'
-import { api, type GpuChoice } from '../api'
+import { api, type GpuChoice, type GpuInfo } from '../api'
 import { decimal, t } from '../i18n'
 
 /** „Intel(R) Arc(TM) Pro B70 Graphics“ → „Intel Arc Pro B70“ */
 export const cardName = (name: string) =>
   name.replace(/\((?:R|TM)\)/gi, '').replace(/ Graphics$/i, '').replace(/^(?:NVIDIA|AMD) /i, '').replace(/\s+/g, ' ').trim()
+
+/** „RTX 4060“, „RX 9060 XT“; bei zwei gleichen Karten mit Nummer */
+export const shortCard = (gpu: { index: number; name: string }, all: { index: number; name: string }[] = []) => {
+  const kurz = (n: string) => cardName(n).replace(/^(?:GeForce|Radeon) /i, '')
+  return kurz(gpu.name) + (all.some((g) => g.index !== gpu.index && kurz(g.name) === kurz(gpu.name)) ? ` (GPU ${gpu.index})` : '')
+}
 
 /** Rechnet NVAI-open auf einer anderen Karte, gelten andere Modelle, Zeiten und Rechenwege: Anzeigen laden dann neu
  *  (das Ereignis kommt aus api.setGpus) */
@@ -22,9 +28,14 @@ export function useGpusChanged(fn: () => void) {
   }, [])
 }
 
-/** Klappmenüs der Speicher-Anzeige: höchstens bis zum unteren Fensterrand, der Rest rollt */
-export const popHeight = (chip: HTMLElement | null) =>
-  ({ maxHeight: window.innerHeight - (chip?.getBoundingClientRect().bottom ?? 60) - 18 })
+/** Klappmenüs der Speicher-Anzeige: höchstens bis zum unteren Fensterrand, der Rest rollt. Sie hängen am rechten Rand ihrer Anzeige;
+ *  steht die in einem schmalen Fenster am Zeilenanfang (drei Karten), rücken sie nach rechts, statt links hinauszuragen. */
+export const popPlace = (chip: HTMLElement | null) => {
+  const r = chip?.getBoundingClientRect()
+  const width = Math.min(350, window.innerWidth - 16)
+  const out = r ? 8 - (r.right - width) : 0
+  return { maxHeight: window.innerHeight - (r?.bottom ?? 60) - 18, width, right: out > 0 ? -out : 0 }
+}
 
 const COMPUTE: Record<GpuChoice['compute'], string> = {
   cuda: 'CUDA',
@@ -32,8 +43,15 @@ const COMPUTE: Record<GpuChoice['compute'], string> = {
   vulkan: t('Vulkan, experimentell, weniger Modelle', 'Vulkan, experimental, fewer models'),
 }
 
-export function GpuPicker({ onSwitching }: { onSwitching: () => void }) {
-  const [cards, setCards] = useState<GpuChoice[]>([])
+export function GpuPicker({ onSwitching, only, without, note }: {
+  onSwitching: () => void
+  /** nur diese Karte: „Auf dieser Karte rechnen“ im Menü ihrer Anzeige (seit 1.17.0), note sagt, was das heißt */
+  only?: GpuInfo
+  note?: string
+  /** nur Karten, die keine eigene Anzeige haben */
+  without?: GpuInfo[]
+}) {
+  const [all, setCards] = useState<GpuChoice[]>([])
   // Karte, für die NVAI-open erst umgestellt werden muss: Rückfrage offen
   const [ask, setAsk] = useState<string | null>(null)
   const [going, setGoing] = useState<string | null>(null)
@@ -42,7 +60,9 @@ export function GpuPicker({ onSwitching }: { onSwitching: () => void }) {
   const load = () => { api.gpus().then((r) => setCards(r.cards ?? [])).catch(() => { /* älterer Server */ }) }
   useEffect(load, [])
   useGpusChanged(load)
-  if (cards.length < 2) return null
+  const cards = all.filter((c) => only ? c.vendor === only.vendor && c.index === only.index
+    : !without?.some((g) => g.vendor === c.vendor && g.index === c.index))
+  if (all.length < 2 || !cards.length) return null
 
   const run = async (work: () => Promise<unknown>) => {
     setBusy(true)
@@ -60,7 +80,7 @@ export function GpuPicker({ onSwitching }: { onSwitching: () => void }) {
 
   return (
     <div className="gpu-picker">
-      <div className="engine-head">{t('Auf welcher Karte rechnen?', 'Which card should compute?')}</div>
+      {!only && <div className="engine-head">{without ? t('Andere Karte rechnen lassen', 'Let another card compute') : t('Auf welcher Karte rechnen?', 'Which card should compute?')}</div>}
       <div className="gpu-role-list">
         {cards.map((c) => {
           const key = `${c.vendor}-${c.index}`
@@ -77,9 +97,9 @@ export function GpuPicker({ onSwitching }: { onSwitching: () => void }) {
                 }}>
                 <span className="gpu-role-mark" aria-hidden>{on ? '✓' : ''}</span>
                 <span className="gpu-role-text">
-                  <strong>{cardName(c.name)}</strong>
+                  <strong>{only ? t('Auf dieser Karte rechnen', 'Compute on this card') : cardName(c.name)}</strong>
                   <span className="small">
-                    {[c.vram_gb ? `${Math.round(c.vram_gb)} GB` : '', COMPUTE[c.compute],
+                    {only && note && c.ready ? note : [c.vram_gb ? `${Math.round(c.vram_gb)} GB` : '', COMPUTE[c.compute],
                       c.active && !c.ready ? t('gewählt, noch nicht eingerichtet', 'chosen, not set up yet') : ''].filter(Boolean).join(' · ')}
                   </span>
                 </span>
@@ -93,7 +113,7 @@ export function GpuPicker({ onSwitching }: { onSwitching: () => void }) {
                   <span>
                     {c.by_hand ?? t(`NVAI-open beendet sich, lädt rund ${decimal(gb)} GB für diese Karte und startet neu. Projekte, Modelle und Bilder bleiben.`,
                       `NVAI-open closes, downloads about ${decimal(gb)} GB for this card and starts again. Projects, models and images stay.`)}
-                    {c.compute !== 'cuda' && cards.some((x) => x.compute === 'cuda')
+                    {c.compute !== 'cuda' && all.some((x) => x.compute === 'cuda')
                       && ` ${t('3D und LoRA-Training gehen nur auf der NVIDIA-Karte.', '3D and LoRA training only work on the NVIDIA card.')}`}
                   </span>
                   <span className="card-change-actions">

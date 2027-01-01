@@ -93,7 +93,7 @@ def _port_owners() -> set[int]:
     from urllib.parse import urlsplit
 
     from . import config, mesh_workers
-    ports = {urlsplit(u).port for u in (config.COMFY_URL, config.COMFY_TEXT_URL, config.COMFY_SECOND_URL)}
+    ports = {urlsplit(u).port for u in (config.COMFY_URL, config.COMFY_TEXT_URL, config.COMFY_SECOND_URL, config.COMFY_PAIR_URL)}
     ports |= {w.port for w in mesh_workers.all_workers()}
     try:
         out = subprocess.run(["netstat", "-ano", "-p", "TCP"], capture_output=True, text=True, timeout=10,

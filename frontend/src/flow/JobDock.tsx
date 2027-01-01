@@ -211,7 +211,7 @@ export function JobDock({ open, pinned = false, onClose, onShow, tab, studioEven
     const ph = currentPhase(j)
     rows.push({
       key: j.id, state: 'run', label: l.label, title: l.title, job: j, cancel: true,
-      sub: [ph === 'run' && pct > 2 ? `${pct} %` : phaseText(j), fmtLeft(left), second && t('zweite Karte', 'second card')].filter(Boolean).join(' · '),
+      sub: [ph === 'run' && pct > 2 ? `${pct} %` : phaseText(j), fmtLeft(left), second && t('zweite Karte', 'second card'), !!j.params?.both_cards && t('beide Karten', 'both cards')].filter(Boolean).join(' · '),
     })
   }
   for (const j of queued) {

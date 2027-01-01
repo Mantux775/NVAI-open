@@ -44,7 +44,8 @@ VIDEO_EDIT_PAIR_S, VIDEO_EDIT_PAIR_S_PER_MP2 = 15.0, 23.0  # FLUX mit zwei Vorla
 VIDEO_EDIT_KEEP_S_PER_MPF = 0.17   # Aussehen: Bewegung vorab lesen, Bereich finden und einsetzen (1.12.4: 1080p +45 s, Hafen +12 s)
 VIDEO_EDIT_TEXT_S = 10.0           # die Beschreibung passend umschreiben (1.12.4); bei „Bewegung übernehmen“ dazu Haltung und Person in Worten
 OWN_KERNELS = 0.57        # so viel vom Aufschlag für LTX-2.5 ohne die eigenen Kerne (hardware.ltx_slower) trifft Gesicht und Tauschen: 146 statt 90 s
-VOICE_LOAD_S = 45.0      # Qwen3-TTS: erster Satz nach dem Start (+20–65 s)
+VOICE_LOAD_S = 30.0      # Sprecherstimme: Programm starten (3 bis 20 s) und Modell laden (11 bis 16 s), 1.1.2027
+VOICE_BACK_S = 12.0      # das Programm läuft, das Modell muss wieder in die Karte
 MESH_COLD_S = 120.0      # TripoSG: ~60 s warm, ~180 s kalt
 JEVERATION_COLD_S = 30.0  # Jeveration laden und aufwärmen: 17-35 s (29.11.2026)
 JEVERATION_BACK_S = 2.5   # aus dem Arbeitsspeicher zurück (oder schon auf der Karte)
@@ -80,6 +81,7 @@ _ENDS = {True: 1.4, False: 1.69}
 # LTX-2.5 mit Spark gegenüber dichter Attention (28.12.2026, RTX 5060 Ti, 1920 × 1088, 5 s, gleicher Seed): 217 statt 249 s, 192
 # statt 206 s. SPARK_RUN hängt am Rechenweg solcher Läufe (jobs._note_engine)
 _SPARK = (32.6, 0.95, 0.0032, 0.68)  # Gerade durch die Messpunkte: ab (Tausend Tokens), Anteil dort, je Tausend weniger, mindestens
+PAIR_RUN = "-pair"  # MOSS-Image auf beiden Karten (seit 1.17.0, jobs._claim_pair)
 SPARK_RUN = "-spark"
 # Was von der Zeit bis 1.15.0 bleibt, je nachdem, was die Karte von den eigenen Kernen nutzt (hardware.ltx_way): normal und mit
 # „Schnell dekodieren“ (31.12.2026, RTX 5060 Ti: DFR in 1080p 188 → 107 s, 720p 63 → 38 s; in W4A8 und INT8 rund 112 s)
@@ -193,6 +195,8 @@ def comfy_way(entry: dict[str, Any], p: dict[str, Any]) -> str:
     if entry.get("family") == "ltx25":
         way += hardware.ltx_way(entry["id"])  # seit 1.16.0 mit eigenem Dekoder und eigenen Blöcken
     way += hardware.image_way(entry.get("id") or "", entry.get("family") or "")
+    if lanes.pair.get():
+        way += PAIR_RUN
     return way + SPARK_RUN if _spark(p, entry) else way
 
 
@@ -225,6 +229,10 @@ def _alike(entry: dict[str, Any], p: dict[str, Any], way: str | None) -> dict[st
     ein paar Prozent auseinander: So bleiben die eigenen Läufe brauchbar, statt dass die Schätzung nach dem Update auf die
     Referenzkarte zurückfällt."""
     out: dict[str | None, float] = {way: 1.0}
+    if entry.get("workflow") == "moss_image" and way:  # allein oder auf beiden Karten gerechnet (seit 1.17.0)
+        from . import jobs
+        alone = way.removesuffix(PAIR_RUN)
+        out.update({alone: jobs.PAIR_LEFT} if way != alone else {alone + PAIR_RUN: 1 / jobs.PAIR_LEFT})
     if way and (entry.get("family") or "") in hardware.IMAGE_LEFT and way[-2:] in ("-b", "-d"):  # Bilder bis 1.15.0, noch ohne die eigenen Blöcke
         out[way[:-2]] = hardware.image_left(way, entry["family"], True)
     if entry.get("family") == "ltx25" and way and way != "tela":
@@ -535,6 +543,9 @@ def _reference(kind: str, entry: dict[str, Any], info: Any, p: dict[str, Any], p
     size = _TASK.get(task, {})
     if kind == "txt2img":
         seconds *= _image_work(p, entry, size.get("mp", 1.0), bool(dev))
+        if lanes.pair.get():
+            from . import jobs
+            seconds *= jobs.PAIR_LEFT
     elif kind == "txt2video":
         scale = (_mp(p) or size.get("mp", 1.0)) / size.get("mp", 1.0)
         f, rough = _video_factor(p, entry)
@@ -600,7 +611,9 @@ def _cold(kind: str, entry: dict[str, Any] | None, comfy_up: bool) -> dict[str, 
             if size:
                 out["load"] = round(min(150.0, max(10.0, size / LOAD_GB_PER_S)), 1)
     elif kind == "tts":
-        out["load"] = VOICE_LOAD_S if comfy.loaded_model() != (entry or {}).get("name") else 0.0
+        from . import mesh_workers
+        w = mesh_workers.BY_WORKFLOW.get((entry or {}).get("workflow") or "")
+        out["load"] = VOICE_LOAD_S if w is None or not w.alive() or w.elsewhere() else 0.0 if w.holds else VOICE_BACK_S
     elif kind == "img23d":
         out["load"] = MESH_COLD_S
     return {k: v for k, v in out.items() if v}
@@ -751,6 +764,16 @@ def one(kind: str, params: dict[str, Any], comfy_up: bool, prof: dict[str, Any] 
     if remote.active() and remote.runs_here(kind):  # rechnet auch mit einer Remote-GPU auf diesem PC
         with remote.here():
             return one(kind, params, comfy_up)
+    if kind == "tts" and not lanes.second.get():
+        from . import jobs
+        if jobs.speaks_there(params or {}):  # die zweite Karte spricht (seit 1.17.0)
+            with lanes.on_second():
+                return one(kind, params, comfy_up)
+    if kind == "txt2img" and not lanes.second.get() and not lanes.pair.get():
+        from . import jobs
+        if jobs.splits(params or {}):  # MOSS-Image auf beiden Karten (seit 1.17.0)
+            with lanes.on_pair():
+                return one(kind, params, comfy.PAIR.process_alive())
     p = dict(params or {})
     prof = prof or hardware.profile()
     if kind == "talking_photo":

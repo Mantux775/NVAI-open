@@ -868,6 +868,8 @@ export interface Health {
   current_job: string | null
   /** rechnet gleichzeitig auf der zweiten Karte (seit 1.16.0) */
   second_job?: string | null
+  /** die Karte, die mitrechnet (seit 1.17.0) */
+  second_card?: number | null
   download_queue_depth: number
   current_download: string | null
   hf_token: boolean
@@ -875,7 +877,8 @@ export interface Health {
   /** hint: was zu tun ist, wenn der Worker nicht eingerichtet ist (seit 1.9.16) */
   mesh_workers: Record<string, { name: string; ready: boolean; running: boolean; hint?: string }>
   /** Was gerade wirklich im VRAM liegt. Leer = nichts geladen. */
-  vram_loaded: { backend: string; model: string }[]
+  /** card: auf welcher Karte es liegt (nur bei mehreren) */
+  vram_loaded: { backend: string; model: string; card?: number }[]
   /** Alle Karten (experimentell seit 0.5). Fehlt bei älteren Servern. */
   gpus?: GpuInfo[]
   /** Eigenes ComfyUI für die Sprachmodelle, wenn sie auf einer anderen Karte liegen. */
@@ -1718,7 +1721,7 @@ export function errorText(body: string): string {
 
 /** Welche Upsampler-Fassung die Karte der Sprachmodelle bekommt und ob sie ganz hineinpasst. */
 /** Was die zweite Karte übernimmt (seit 1.16.0): Clips parallel, Bilder und Ton nebenher, das Sprachmodell */
-export type SecondUse = 'clips' | 'jobs' | 'text'
+export type SecondUse = 'clips' | 'jobs' | 'text' | 'voice' | 'split'
 export interface SecondCard {
   available: boolean
   on: boolean
@@ -1730,6 +1733,9 @@ export interface SecondCard {
   text?: { ready: string[]; missing: { model_id: string; size_gb: number } | null } | null
   /** null ohne MiniMax-Modell; missing: Ihr fehlt noch tela, das MiniMax-Clips dort rechnet */
   clips?: { missing: { size_mb: number; loading: boolean; error: string | null } | null } | null
+  /** Sprachmodelle, die sie spricht, und Bildmodelle, die auf beiden Karten zugleich rechnen (seit 1.17.0); leer = keines geladen */
+  voice?: { ready: string[] } | null
+  split?: { ready: string[] } | null
 }
 
 export interface UpsamplerFit {

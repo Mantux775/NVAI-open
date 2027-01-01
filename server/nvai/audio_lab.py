@@ -31,7 +31,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
-from . import comfy, config, db, gpu, jobs, mesh_workers, registry
+from . import comfy, config, db, gpu, jobs, registry
 from .i18n import lang, t
 from .schemas import Job
 
@@ -710,10 +710,8 @@ async def _free_gpu(ctx: jobs.JobContext) -> None:
         if await comfy.is_running():
             await comfy.free_memory()
             comfy.set_loaded_model(None)
-    for w in mesh_workers.all_workers():
-        with contextlib.suppress(Exception):
-            if await w.is_running():
-                await w.unload()
+    with contextlib.suppress(Exception):
+        await jobs._unload_workers(ctx)  # nur die auf dieser Karte: Die zweite kann gerade sprechen
 
 
 def _op_label(spec: dict[str, Any], m: dict[str, Any] | None) -> str:

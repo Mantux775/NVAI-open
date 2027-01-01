@@ -315,7 +315,8 @@ limit here, and only if both are busy all the time. Their memory does not add up
 ### What NVAI-open does with it
 
 A single clip does not get faster, a series does. The second card decodes finished clips while the first already computes the next one, computes clips of MiniMax H3
-as a whole, takes images and sounds out of the queue, or holds the language model. [The switches and the measured series](CARDS.md#two-nvidia-cards)
+as a whole, takes images and sounds out of the queue, holds the language model, or speaks the voices (since 1.17.0). One kind of job does get faster by itself: a picture of
+MOSS-Image, on both cards at once. [The switches and the measured series](CARDS.md#two-nvidia-cards)
 
 | All in the queue at once | RTX 5060 Ti alone | with the RTX 4060 |
 |---|---|---|
@@ -340,11 +341,18 @@ ComfyUI 0.50 has nodes for several cards: "MultiGPU CFG Split" and "Select Model
 
 | 1 image | RTX 5060 Ti alone | split with the RTX 4060 |
 |---|---|---|
-| MOSS-Image, 1024 × 1024, 20 steps | 16.6 s | **12.7 s** |
+| MOSS-Image, 1024 × 1024, 20 steps, in ComfyUI | 16.6 s | **12.7 s** |
+| MOSS-Image, 1024 × 1024, 50 steps, in NVAI-open 1.17.0 | 42.5 s | **33.7 s** |
+| MOSS-Image, 1408 × 1408, 50 steps, in NVAI-open 1.17.0 | 89.2 s | **69.4 s** |
 | Qwen-Image-2512, 1328 × 1328, 10 steps | **34.5 s** | 58.3 s, because the model does not fit into 8 GB |
 
 LTX-2.5, MiniMax H3, FLUX 3 Klein, Krea 2 and Wan with Lightning compute without the second half (CFG 1), so there is nothing to split. With two equal cards from 16 GB the
 split would pay off for Qwen-Image, MOSS-Image, SDXL and Chroma.
+
+**Since 1.17.0 NVAI-open splits MOSS-Image by itself** when the second card has nothing else to do. A third ComfyUI that sees both cards does it; it stays ready for the next
+MOSS-Image picture and ends before any other job. Starting it and loading the model there once more took 13.7 s, so NVAI-open only moves when the waiting pictures make up for
+that: at 1408 × 1408 from the first picture, at 1024 × 1024 from the second. Each half is computed by another generation of graphics card, and they round differently: with the same
+seed the picture keeps its composition, small details differ (25 to 33 dB between both versions).
 
 ### What tela brings
 
@@ -357,7 +365,7 @@ NVAI-open runs one tela on each card: both at the same time 1.57 times the first
 |---|---|---|
 | An end image in two stages, as in the makers' pipeline (half resolution first) | 82 instead of 111 s at 1080p | between the two pictures the face gets softer and changes, and keeping the face is what end image and loop are for |
 | Decoding one clip on both cards at once | 69 → 51 s with the old decoder, no visible seam | the new decoder needs 23 s on one card |
-| Splitting CFG over two cards | MOSS-Image 1.3 times as fast, Qwen-Image 1.7 times slower | only helps models that fit into the smaller card too |
+| Splitting CFG over two cards for Qwen-Image | 1.7 times slower | the model does not fit into 8 GB as a whole; MOSS-Image does, and is built in |
 | The second card computes the first stage of the next LTX clip | worked out: 77 instead of 82 s per clip in a long series | a large rebuild for 6 %, and it would need another version of the model: the same seed would show another scene |
 | [ComfyUI-LTX-Fast-DiffVAE](https://github.com/WhatDreamsCost/ComfyUI-LTX-Fast-DiffVAE), a community pack with a fast decoder | its authors name about twice the speed | GPL license, which does not go with NVAI-open's MIT license; the own kernels are faster |
 | The last six blocks of LTX-2.5 in INT8 instead of 16 bits | worked out: about 5 s per clip | the makers keep these blocks in 16 bits on purpose |
@@ -373,7 +381,6 @@ NVAI-open runs one tela on each card: both at the same time 1.57 times the first
 | One pass for the input of an INT8 matrix (FLUX 3 on RTX 20 to 40) | about a fifth of a FLUX 3 block in INT8 goes into rounding the input of every matrix in several small steps | medium | none known |
 | Sparse attention of MiniMax H3 measures its numbers in every step | nothing in time, perhaps a little in accuracy at the large jumps between steps | small | with LTX-2.5 there was nothing to gain |
 | Reading the next prompt ahead on the second card | about 4 s per clip with a new prompt | small | needs memory on the second card |
-| CFG Split as a switch | a single MOSS-Image picture in 77 % of the time | small | in a series both cards are busy already |
 | Step cache for Qwen-Image and MOSS-Image | not measured yet | small | changes the picture, so only as a choice |
 
 ## Check it yourself

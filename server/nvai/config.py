@@ -67,6 +67,8 @@ COMFY_URL = os.getenv("NVAI_COMFY_URL", "http://127.0.0.1:8188")
 COMFY_TEXT_URL = os.getenv("NVAI_COMFY_TEXT_URL", "http://127.0.0.1:8189")
 # ComfyUI der zweiten Spur: kurze Auftraege auf einer zweiten Karte neben einem langen Video (seit 1.16.0, jobs._second_loop)
 COMFY_SECOND_URL = os.getenv("NVAI_COMFY_SECOND_URL", "http://127.0.0.1:8190")
+# ComfyUI, das beide Karten sieht: MOSS-Image teilt jeden Schritt auf sie auf (seit 1.17.0, jobs._claim_pair)
+COMFY_PAIR_URL = os.getenv("NVAI_COMFY_PAIR_URL", "http://127.0.0.1:8191")
 
 API_HOST = os.getenv("NVAI_HOST", "127.0.0.1")
 API_PORT = int(os.getenv("NVAI_PORT") or _INSTALLED.get("Port") or 8100)

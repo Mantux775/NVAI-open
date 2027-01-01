@@ -5609,7 +5609,8 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
         {/* Nur, wenn gerade ein anderes Modell den Grafikspeicher belegt (dieselbe Angabe wie oben in der Leiste); liegt
             genau dieses schon dort, gibt es nichts zu leeren */}
         {selected && selected.vram_gb > 13
-          && (health?.vram_loaded ?? []).some((l) => l.model !== selected.name) && (
+          && (health?.vram_loaded ?? []).some((l) => l.model !== selected.name  // was auf der zweiten Karte liegt, stört hier nicht
+            && (l.card == null || l.card === health?.gpus?.find((g) => g.roles.includes('image'))?.index)) && (
           <p className="hint warn">
             {t(
               `${selected.vram_gb} GB VRAM: eng auf 16 GB. Vorher „VRAM leeren“ drücken.`,

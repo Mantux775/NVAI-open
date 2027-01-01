@@ -303,7 +303,11 @@ class Backend:
         elif gpu.multi_gpu():
             # Erst mit mehreren Karten eine feste Karte vorgeben; mit einer bleibt alles
             # wie vor 0.5. ComfyUI setzt daraus CUDA_VISIBLE_DEVICES (bzw. HIP_*).
-            args += ["--cuda-device", str(gpu.device_for(self.role))]
+            cards = str(gpu.device_for(self.role))
+            if self.key == "pair":  # beide, die Hauptkarte zuerst (seit 1.17.0)
+                with lanes.on_second():
+                    cards += f",{gpu.device_for(self.role)}"
+            args += ["--cuda-device", cards]
         elif gpu.vendor() == "amd" and (hip := gpu.hip_main_device()) is not None:
             # Unter Windows macht ComfyUI ohne Vorgabe Gerät 0 sichtbar. Auf AMD kann das die Radeon im Prozessor
             # sein; deshalb die HIP-Nummer der größten Karte (gpu.hip_devices fragt ROCm selbst).
@@ -455,6 +459,7 @@ class Backend:
 LOCAL = Backend("main", config.COMFY_URL, "image")
 TEXT = Backend("text", config.COMFY_TEXT_URL, "text")
 SECOND = Backend("second", config.COMFY_SECOND_URL, "image")  # zweite Spur auf der zweiten Karte (seit 1.16.0, lanes.py)
+PAIR = Backend("pair", config.COMFY_PAIR_URL, "image")  # sieht beide Karten: MOSS-Image teilt sich auf (seit 1.17.0, jobs._claim_pair)
 _far: Backend | None = None  # ComfyUI der aktiven Remote-GPU (setzt remote_backend.activate)
 
 
@@ -464,6 +469,8 @@ def main() -> Backend:
     Spur (seit 1.16.0) das ComfyUI der zweiten Karte."""
     if lanes.second.get():
         return SECOND
+    if lanes.pair.get():
+        return PAIR
     return _far if _far is not None and getattr(_far, "server_id", None) == remote.active_id() else LOCAL
 
 
@@ -510,6 +517,7 @@ def stop() -> None:
     LOCAL.stop()
     TEXT.stop()
     SECOND.stop()
+    PAIR.stop()
 
 
 async def wait_until_ready(timeout: float = 180.0) -> bool:
@@ -532,6 +540,8 @@ async def free_memory() -> None:
     for other in (TEXT, SECOND):
         if other is not main() and await other.is_running(timeout=1.0):
             await other.free_memory()
+    if PAIR is not main() and PAIR.process_alive() and not PAIR._runs:
+        await PAIR.shutdown()  # steht nur für das nächste Bild bereit
 
 
 async def interrupt() -> bool:

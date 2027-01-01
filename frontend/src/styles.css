@@ -774,9 +774,6 @@ kbd {
 
 /* Mehrere Grafikkarten (experimentell): Aufgaben je Karte in der Kopfzeile */
 .gpu-roles { font-size: 11px; color: var(--muted); margin-right: 4px; white-space: nowrap; }
-.gpu-settings { margin-bottom: 14px; }
-.gpu-settings h3 { margin-top: 0; }
-.gpu-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin: 8px 0 10px; }
 
 /* Kopfleiste, mehrere Karten: Karte anklicken, Aufgaben wählen */
 .gpu-chip { position: relative; display: inline-flex; }
@@ -787,12 +784,12 @@ kbd {
 .gpu-chip-btn:hover, .gpu-chip-btn.open { border-color: var(--line); background: rgba(255, 255, 255, 0.04); }
 .gpu-chip-caret { font-size: 10px; color: var(--muted); }
 .gpu-pop {
-  position: absolute; top: calc(100% + 6px); right: 0; z-index: 50; width: 290px;
+  position: absolute; top: calc(100% + 6px); right: 0; z-index: 70; width: 290px;  /* über der Auftragsliste (60) */
   background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px;
   padding: 10px 12px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
   display: flex; flex-direction: column; gap: 6px; text-align: left;
 }
-.gpu-pop { overflow-y: auto; overscroll-behavior: contain; }  /* Höhe: popHeight in GpuPicker.tsx */
+.gpu-pop { overflow-y: auto; overscroll-behavior: contain; }  /* Höhe, Breite und Lage: popPlace in GpuPicker.tsx */
 .gpu-pop > * { flex-shrink: 0; }
 .gpu-pop-title { font-weight: 600; font-size: 13px; }
 .gpu-pop { width: 350px; }  /* seit 0.5.38 breiter: „ComfyUI (ROCm, experimentell)“ passt ganz hinein */
@@ -847,8 +844,13 @@ kbd {
 .engine-more .engine-tip, .engine-more .engine-install { margin-top: 6px; }
 
 /* Zwei Karten: was die zweite übernimmt (TwoCards.tsx), im RAM-Menü und unter „Deine Hardware“ */
-.two-cards { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
-.two-cards.full { max-width: 640px; gap: 9px; padding: 0 0 10px; margin-bottom: 12px; border-top: none; border-bottom: 1px solid var(--line); }
+.two-cards { display: flex; flex-direction: column; gap: 7px; }
+.two-cards.full { max-width: 640px; gap: 9px; }
+.two-cards-fold > summary { font-weight: 600; color: var(--text); }
+.hw-fold { max-width: 720px; margin: 0 0 10px; }
+.hw-fold > summary { font-size: 13px; }
+.hw-fold[open] { padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.gpu-roles.working { color: var(--accent); }
 .two-cards.full p { margin: 0; }
 .two-cards-missing { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-left: 25px; line-height: 1.4; }
 

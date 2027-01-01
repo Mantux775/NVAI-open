@@ -1063,6 +1063,9 @@ def outpaint_pad_graph(image: str, outpaint: list[int]) -> Graph:
     }
 
 
+PAIR_NODE = "MultiGPU_WorkUnits"  # ComfyUI ab 0.50, „MultiGPU CFG Split“
+
+
 def build_moss_image(entry: dict[str, Any], p: dict[str, Any]) -> tuple[Graph, int]:
     """MOSS-Image (OpenMOSS, 16.10.2026): Single-Stream-DiT mit 5 Mrd. Parametern im Latentraum von FLUX.2,
     Qwen3.5-9B als Text-Encoder (CLIPLoader-Typ "moss_image"), die kleine FLUX.2-VAE (Apache-2.0).
@@ -1086,7 +1089,11 @@ def build_moss_image(entry: dict[str, Any], p: dict[str, Any]) -> tuple[Graph, i
         "5": {"class_type": "CLIPTextEncode",
               "inputs": {"text": p.get("negative_prompt") or MOSS_IMAGE_NEGATIVE, "clip": ["2", 0]}},
     }
-    _image_tail(graph, p, d, seed, "moss_image", model=["1", 0], pos=["4", 0], neg=["5", 0], vae=["3", 0],
+    model = ["1", 0]
+    if p.get("both_cards"):  # jede Karte rechnet eine Hälfte des Schritts: mit Prompt und ohne (seit 1.17.0, jobs._claim_pair)
+        graph["6"] = {"class_type": PAIR_NODE, "inputs": {"model": model, "max_gpus": 2}}
+        model = ["6", 0]
+    _image_tail(graph, p, d, seed, "moss_image", model=model, pos=["4", 0], neg=["5", 0], vae=["3", 0],
                 latent_node="EmptyFlux2LatentImage", ids=ids)
     return graph, seed
 
