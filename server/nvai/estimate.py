@@ -20,7 +20,7 @@ from typing import Any
 
 import httpx
 
-from . import comfy, db, hardware, longcat, magi2, memo, preselect, registry, remote
+from . import comfy, db, gpu, hardware, lanes, longcat, magi2, memo, preselect, registry, remote, tela
 from .hardware import MODEL_REF, REF_VRAM_GB
 
 BACKEND_START_S = 32.0   # ComfyUI-Start im Oberflächentest 26.11.2026
@@ -30,18 +30,20 @@ EXPAND_S = 15.0          # Prompt ausbauen, warm 13–16 s
 # (RTX 5060 Ti, dazu das Laden); Schärfen allein 4 bis 10 s
 RESTORE_S = {"repair": 72.0, "colorize": 28.0, "sharpen": 8.0}
 # Gesicht nachrechnen (face_fix.py), warm auf der RTX 5060 Ti: aus dem Foto Bild 54 s, Video 3 s 75 s; mit Ton
-# (LTX-2.5, Mund neu gezeichnet seit 1.11.0) 121 Bilder: Ausschnitt 10 s, LTX 110–126 s (1024), Einsetzen 18–25 s; 145 Bilder 183 s
+# (LTX-2.5, Mund neu gezeichnet seit 1.11.0) seit 1.16.0 mit Spark und den eigenen Kernen
 FACE_PHOTO_IMAGE_S = 55.0
 FACE_PHOTO_VIDEO_S = 45.0         # ein Gesicht malen; dazu je Bild verfolgen und einsetzen (0,35 s), und seit 1.12.4 kommen
 FACE_PHOTO_FRAME_S = 0.7          # je nach Bewegung bis zu drei weitere Stellen zu je 43 s dazu (153 Bilder: 99 bis 268 s)
-FACE_PASS_S = 153.0        # für 121 Bilder
+FACE_PASS_S = 90.0         # für 121 Bilder (31.12.2026; bis 1.15.0 146 s auf demselben Rechner)
 # Im Video tauschen (video_edit.py, seit 1.8.7): FLUX 3 für das erste Bild, dann LTX-2.5 zweistufig mit Posen. Gerade durch
-# 3 s in 1280 × 704 (22 bis 34 s + 150 s) und 5 s in 1920 × 1088 (54 s + 351 s); „Haltung ändern“ ohne Posen halb so lang (70 s)
+# 5 s in 1920 × 1088 (298 s, 31.12.2026; bis 1.15.0 387 s) und 3 s in 1280 × 704 (bis 1.15.0 180 s, umgerechnet); „Haltung ändern“ ohne Posen
+# halb so lang
 VIDEO_EDIT_FLUX_S, VIDEO_EDIT_FLUX_S_PER_MP = 20.0, 17.0
-VIDEO_EDIT_LTX_S, VIDEO_EDIT_LTX_S_PER_MPF = 79.0, 1.08   # Laden und je Million Pixel mal Bilder des Clips
+VIDEO_EDIT_LTX_S, VIDEO_EDIT_LTX_S_PER_MPF = 56.0, 0.53   # Laden und je Million Pixel mal Bilder des Clips
 VIDEO_EDIT_PAIR_S, VIDEO_EDIT_PAIR_S_PER_MP2 = 15.0, 23.0  # FLUX mit zwei Vorlagen (Person und erste Haltung): 110 s bei 2 MP
 VIDEO_EDIT_KEEP_S_PER_MPF = 0.17   # Aussehen: Bewegung vorab lesen, Bereich finden und einsetzen (1.12.4: 1080p +45 s, Hafen +12 s)
 VIDEO_EDIT_TEXT_S = 10.0           # die Beschreibung passend umschreiben (1.12.4); bei „Bewegung übernehmen“ dazu Haltung und Person in Worten
+OWN_KERNELS = 0.57        # so viel vom Aufschlag für LTX-2.5 ohne die eigenen Kerne (hardware.ltx_slower) trifft Gesicht und Tauschen: 146 statt 90 s
 VOICE_LOAD_S = 45.0      # Qwen3-TTS: erster Satz nach dem Start (+20–65 s)
 MESH_COLD_S = 120.0      # TripoSG: ~60 s warm, ~180 s kalt
 JEVERATION_COLD_S = 30.0  # Jeveration laden und aufwärmen: 17-35 s (29.11.2026)
@@ -65,19 +67,26 @@ _TASK: dict[str, dict[str, float]] = {
     "upscale_5s": {"mp": 1024 * 576 / 1e6, "secs": 5.0},
 }
 
-# LTX-2.5 je Weg gegenüber Standard mit Text oder Startbild (notizen/laufzeiten.md): DFR 240 statt 159 s (23.12.2026, die
-# Zeitwerte je Bildfeld zusammengefasst, comfy.share_ltx_times; davor 326 s, ohne INT8-Attention 786 statt 251 s); Start- und
-# Endbild 104 statt 76–86 s, Schleife 78 s für 4 s (30.11. abends, INT8); 48 fps kostete im Test kaum mehr (DFR 3 s
-# in 194 s).
-_DFR = 240.0 / 159.0
-# Über 5 s in 1080p wächst DFR schneller als die Länge: 8 s 522 s statt linear 383 s (23.12.2026)
-_DFR_REF_MP_FRAMES = 1920 * 1088 / 1e6 * 121
-_ENDS = 1.3
+# LTX-2.5 je Weg gegenüber Standard mit Text oder Startbild (notizen/laufzeiten.md): DFR 107 s mit Spark in 1080p (31.12.2026, bis
+# 1.15.0 188 s auf demselben Rechner; ohne INT8-Attention 786 statt 251 s).
+_DFR = 1.42
+# Über 5 s in 1080p wächst die Zeit schneller als die Länge (1.1.2027, mit Spark): DFR 8 s 172 s, 12 s 276, 15 s 375, 20 s 547 statt
+# linear 171, 256, 319 und 425 s, Standard 15 s 264 statt 241 s. Je fünf Sekunden mehr:
+_REF_MP_FRAMES = 1920 * 1088 / 1e6 * 121
+_LONGER = {"dfr": 0.23, "standard": 0.16}
+# Endbild und Schleife: acht Schritte in voller Auflösung statt acht in halber und drei in voller. Mit Spark (seit 1.16.0 auch dort,
+# 1.1.2027) Schleife 1080p 5 s in 113 s gegenüber 81 s im Standardweg; ohne Spark wie bisher gemessen (30.11.2026: 104 statt 76–86 s)
+_ENDS = {True: 1.4, False: 1.69}
 # LTX-2.5 mit Spark gegenüber dichter Attention (28.12.2026, RTX 5060 Ti, 1920 × 1088, 5 s, gleicher Seed): 217 statt 249 s, 192
 # statt 206 s. SPARK_RUN hängt am Rechenweg solcher Läufe (jobs._note_engine)
-_SPARK = (32.6, 0.95, 0.0032, 0.62)  # Gerade durch die Messpunkte: ab (Tausend Tokens), Anteil dort, je Tausend weniger, mindestens
+_SPARK = (32.6, 0.95, 0.0032, 0.68)  # Gerade durch die Messpunkte: ab (Tausend Tokens), Anteil dort, je Tausend weniger, mindestens
 SPARK_RUN = "-spark"
-_TEMPORAL = 1.1
+# Was von der Zeit bis 1.15.0 bleibt, je nachdem, was die Karte von den eigenen Kernen nutzt (hardware.ltx_way): normal und mit
+# „Schnell dekodieren“ (31.12.2026, RTX 5060 Ti: DFR in 1080p 188 → 107 s, 720p 63 → 38 s; in W4A8 und INT8 rund 112 s)
+_LTX_LEFT = {"-b": (0.58, 0.67), "-d": (0.62, 0.84)}
+# 48 B/s: dritte Stufe mit doppelt so vielen Punkten, dazu das doppelte Dekodieren (1.1.2027). Gerade durch zwei Messpunkte, je nach Größe
+# (1 = 1080p mit 121 Bildern): RTX 5060 Ti 1080p 5 s 269 statt 108 s, RTX 4060 720p 4 s 149 statt 72 s; mit dichter dritter Stufe 586 und 208 s
+_TEMPORAL = {True: (1.85, 0.64), False: (1.95, 2.3)}
 _LAYOUT = 1.4            # eine Stufe in voller Auflösung, nicht gemessen
 # MiniMax H3 Ref2VA mit Vorlagenvideo (seit 1.8.5): dessen Bildzeichen kommen zur Sequenz dazu, die Zeit je Schritt
 # wächst fast quadratisch. Gemessen 6.12.: 8 s in 1344 × 768, Vorlage halbe Größe, zwei Blätter: 1860 s statt
@@ -95,10 +104,10 @@ _FINALIZE_COMFY = (247.0, 38.0)
 _EXTEND = 1.15           # die letzte Sekunde läuft als Vorlage mit, nicht gemessen
 # Entwurf und Final (seit 1.10.0, drafts.py), als Anteil am ganzen Clip auf direktem Weg: die erste Stufe samt Dekodieren im
 # kleinen Format, und der Rest ab ihrem Latent
-# gemessen: DFR 84 und 232 von 240 s, Standard 59 und 145 von 174 s, MiniMax „Bestes Bild“ mit tela 303 und 161 von 418 s,
-# in ComfyUI 0.50 246 und 191 von 386 s
-_DRAFT_PART = {"dfr": 0.35, "standard": 0.34, "refine": 0.72, "refine_comfy": 0.64}
-_FROM_DRAFT = {"dfr": 0.97, "standard": 0.83, "refine": 0.39, "refine_comfy": 0.5}
+# gemessen: DFR 38 und 82 von 107 s (seit 1.16.0; davor 84 und 232 von 240 s, Standard 59 und 145 von 174 s)
+# MiniMax „Bestes Bild“: mit tela 303 und 161 von 418 s, in ComfyUI 0.50 246 und 191 von 386 s
+_DRAFT_PART = {"dfr": 0.31, "standard": 0.3, "refine": 0.72, "refine_comfy": 0.64}
+_FROM_DRAFT = {"dfr": 0.77, "standard": 0.66, "refine": 0.39, "refine_comfy": 0.5}
 # Passt der Clip nicht mehr in den Grafikspeicher (registry.ltx_mp_frames), weicht Windows in den Arbeitsspeicher aus: vor
 # 1.10.0 brauchten 6 s in 1080p mit DFR rund 1200 s statt der linear geschätzten 394 s
 _SPILL = 3.0
@@ -111,11 +120,11 @@ def _models() -> dict[str, Any]:
     """Modellliste mit `fits_vram` und `recommended`, zehn Sekunden zwischengespeichert (die Oberfläche fragt oft)."""
     global _models_cache
     with _models_lock:
-        if _models_cache and time.monotonic() - _models_cache[0] < 10.0 and _models_cache[1] == memo.context():
+        if _models_cache and time.monotonic() - _models_cache[0] < 10.0 and _models_cache[1] == memo.where():
             return _models_cache[2]
     infos = {m.id: m for m in registry.list_models()}
     with _models_lock:
-        _models_cache = (time.monotonic(), memo.context(), infos)
+        _models_cache = (time.monotonic(), memo.where(), infos)
     return infos
 
 
@@ -165,8 +174,8 @@ def _clip_seconds(p: dict[str, Any]) -> float:
 
 def _spills(p: dict[str, Any], entry: dict[str, Any], prof: dict[str, Any]) -> bool:
     """Weicht dieser LTX-2.5-Clip auf der Karte in den Arbeitsspeicher aus (100 % Last bei einem Viertel der Leistung)?"""
-    fits = registry.ltx_mp_frames(prof.get("vram_gb")) if entry.get("family") == "ltx25" and not p.get("draft") else None
-    way = "dfr" if p.get("quality") == "dfr" or p.get("guide_asset_id") else "standard"
+    fits = registry.ltx_mp_frames(prof.get("vram_gb"), entry["id"]) if entry.get("family") == "ltx25" and not p.get("draft") else None
+    way = registry.ltx_limit("dfr" if p.get("quality") == "dfr" or p.get("guide_asset_id") else "", p.get("temporal_upscale"))
     return bool(fits) and _mp(p) * float(p.get("frames") or 0) > fits[way]
 
 
@@ -181,12 +190,19 @@ def comfy_way(entry: dict[str, Any], p: dict[str, Any]) -> str:
     if entry.get("family") == longcat.FAMILY:  # Spark und Stücke nur so lang wie nötig (longcat.work)
         return "comfyui" + SPARK_RUN if _spark(p, entry) else "comfyui-2"
     way = "comfyui-2" if entry.get("family") == "ltx25" and _guided(p) else "comfyui"
+    if entry.get("family") == "ltx25":
+        way += hardware.ltx_way(entry["id"])  # seit 1.16.0 mit eigenem Dekoder und eigenen Blöcken
+    way += hardware.image_way(entry.get("id") or "", entry.get("family") or "")
     return way + SPARK_RUN if _spark(p, entry) else way
 
 
 def remote_way(entry: dict[str, Any], p: dict[str, Any], card: dict[str, Any] | None = None) -> str | None:
     """Rechenweg auf dem gemieteten Server: seine Karte, Läufe mit Spark für sich."""
     way = remote.way(card)
+    if way and entry.get("family") == "ltx25":
+        way += hardware.ltx_way(entry["id"], (card or remote.card() or {}).get("compute_cap") or 0.0)
+    elif way:
+        way += hardware.image_way(entry["id"], entry.get("family") or "", (card or remote.card() or {}).get("compute_cap") or 0.0)
     return way + SPARK_RUN if way and _spark(p, entry) else way
 
 
@@ -209,11 +225,17 @@ def _alike(entry: dict[str, Any], p: dict[str, Any], way: str | None) -> dict[st
     ein paar Prozent auseinander: So bleiben die eigenen Läufe brauchbar, statt dass die Schätzung nach dem Update auf die
     Referenzkarte zurückfällt."""
     out: dict[str | None, float] = {way: 1.0}
+    if way and (entry.get("family") or "") in hardware.IMAGE_LEFT and way[-2:] in ("-b", "-d"):  # Bilder bis 1.15.0, noch ohne die eigenen Blöcke
+        out[way[:-2]] = hardware.image_left(way, entry["family"], True)
     if entry.get("family") == "ltx25" and way and way != "tela":
-        if way.endswith(SPARK_RUN):
-            out[way.removesuffix(SPARK_RUN)] = _spark_gain(p)
-        else:
-            out[way + SPARK_RUN] = 1 / _spark_gain(p)
+        spark, now = way.endswith(SPARK_RUN), way.removesuffix(SPARK_RUN)
+        names = {now: 1.0}
+        for own, (left, left_fast) in _LTX_LEFT.items():
+            if now.endswith(own):  # Läufe bis 1.15.0
+                names[now.removesuffix(own)] = left_fast if p.get("fast_decode") else left
+        for name, left in names.items():
+            out[name + SPARK_RUN] = left * (1.0 if spark else 1 / _spark_gain(p))
+            out[name] = left * (_spark_gain(p) if spark else 1.0)
     return out
 
 
@@ -223,9 +245,8 @@ def _video_factor(p: dict[str, Any], entry: dict[str, Any] | None = None) -> tup
     way = p.get("quality") if p.get("quality") in ("dfr", "refine") else "standard"
     if (p.get("quality") or "standard") == "dfr":
         f *= _DFR
-        work = _mp(p) * float(p.get("frames") or 0)
-        if work > _DFR_REF_MP_FRAMES and not p.get("draft"):
-            f *= 0.45 + 0.55 * work / _DFR_REF_MP_FRAMES
+    if entry is not None and entry.get("family") == "ltx25" and not p.get("draft"):
+        f *= 1.0 + _LONGER["dfr" if _guided(p) else "standard"] * max(0.0, _mp(p) * float(p.get("frames") or 0) / _REF_MP_FRAMES - 1.0)
     if p.get("quality") == "refine":
         from . import tela
         if entry is None or tela.handles(entry, "video", p):
@@ -233,15 +254,23 @@ def _video_factor(p: dict[str, Any], entry: dict[str, Any] | None = None) -> tup
         else:
             f, way = f * _REFINE_COMFY, "refine_comfy"
     if p.get("end_image_asset_id") or p.get("loop"):
-        f *= _ENDS
+        f *= _ENDS[_spark(p, entry)]
     if p.get("temporal_upscale"):
-        f *= _TEMPORAL
+        base, more = _TEMPORAL[_spark(p, entry)]
+        f *= base + more * min(2.0, _mp(p) * float(p.get("frames") or 0) / _REF_MP_FRAMES)
     if p.get("fast_decode"):
-        # Faltungs-VAE statt Diffusions-Decoder (seit 1.7.0): spart beim Dekodieren gut die Hälfte (5 s 1080p 33 statt
-        # 77 s, 720p 16 statt 34 s). Am ganzen Auftrag gemessen 720p 74 statt 87 s (0,85); 1080p Standard rund 0,72,
-        # DFR rund 0,87 (aus den Dekodierzeiten); dazwischen nach Bildfläche
+        # Faltungs-VAE statt Diffusions-Decoder (seit 1.7.0), seit 1.16.0 ohne Kacheln: 5 s in 1080p 20 statt 72 s, in 720p 8 statt
+        # 29 s. Am ganzen Auftrag gemessen (31.12.2026): 720p Standard 56 statt 76 s (0,74), 1080p DFR samt Laden 187 statt 237 s,
+        # in einer Reihe rund 152 statt 204 s (0,75); 1080p Standard aus den Dekodierzeiten rund 0,67. Auf einer Radeon bleibt es bei
+        # Kacheln (gemessen 5.12.2026: 0,85 und 0,72, DFR 0,9 und 0,87)
         mp = min(1.0, max(0.0, (_mp(p) - 0.9) / 1.2))  # 0 bei 720p, 1 bei 1080p
-        f *= (0.9 - 0.03 * mp) if (p.get("quality") or "standard") == "dfr" else (0.85 - 0.13 * mp)
+        dfr = (p.get("quality") or "standard") == "dfr"
+        if entry is not None and hardware.ltx_way(entry["id"]):
+            f *= 0.95  # der eigene Dekoder (seit 1.16.0) braucht kaum länger: 1080p 23 statt 20 s, 720p 10 statt 8 s
+        elif (gpu.detect() or {}).get("vendor") == "amd":
+            f *= (0.9 - 0.03 * mp) if dfr else (0.85 - 0.13 * mp)
+        else:
+            f *= (0.8 - 0.05 * mp) if dfr else (0.74 - 0.07 * mp)
     if p.get("guide_asset_id"):
         f, rough = f * _LAYOUT, True
     if p.get("extend_asset_id"):
@@ -303,18 +332,23 @@ def _refs(p: dict[str, Any], entry: dict[str, Any] | None) -> list[str]:
     return refs
 
 
-def _image_work(p: dict[str, Any], entry: dict[str, Any] | None, mp0: float = 1.0) -> float:
-    """Aufwand eines Bildauftrags, gemessen an einem Bild mit mp0 Megapixeln in der Vorgabe des Modells (= 1)."""
+def _image_work(p: dict[str, Any], entry: dict[str, Any] | None, mp0: float = 1.0, measured: bool = False) -> float:
+    """Aufwand eines Bildauftrags, gemessen an einem Bild mit mp0 Megapixeln in der Vorgabe des Modells (= 1). measured: Die Bezugszeit stammt
+    von dieser Karte (hardware.DEVICE_REF) und enthält die eigenen Blöcke schon."""
     n = max(1, int(p.get("batch_size") or 1))
     mp = _mp(p) or mp0
     own, default = _passes(p, entry)
+    family = (entry or {}).get("family") or ""
+    # eigene Blöcke (seit 1.16.0); auf einem gemieteten Server gilt seine Karte
+    way = hardware.image_way(entry["id"], family, (remote.card() or {}).get("compute_cap") or 0.0 if remote.active() else None) if entry else ""
+    left = 1.0 if measured else hardware.image_left(way, family)
     if (entry or {}).get("family") == "flux3":
         rounds = 2 if any(p.get("outpaint") or []) else 1
-        per = _area_step(mp + len(_refs(p, entry)) * _ref_mp(p, entry)) * rounds * (own or _FLUX3_STEPS) / _FLUX3_STEPS
+        per = _area_step(mp + len(_refs(p, entry)) * _ref_mp(p, entry)) * rounds * (own or _FLUX3_STEPS) / _FLUX3_STEPS * left
         return (_FLUX3_FIXED_S + n * per) / (_FLUX3_FIXED_S + _area_step(mp0))
     # Ein Zehntel hängt weder an der Zahl noch an den Schritten (Text, dekodieren): Qwen-Image mit Turbo-LoRA 23 statt 98 s
     ratio = own / default if own and default else 1.0
-    return mp / mp0 * _image_factor(p, entry) * (0.1 + 0.9 * n * ratio)
+    return mp / mp0 * _image_factor(p, entry) * (0.1 + 0.9 * n * ratio) * left
 
 
 def _ref_mp(p: dict[str, Any], entry: dict[str, Any] | None) -> float:
@@ -351,10 +385,8 @@ def _image_factor(p: dict[str, Any], entry: dict[str, Any] | None = None) -> flo
 
 def _spark(p: dict[str, Any], entry: dict[str, Any] | None) -> bool:
     """Rechnet dieser Auftrag (LTX-2.5, LongCat) mit Spark? Ohne Angabe gilt die Vorwahl (jobs._apply_recommended), und nur, wo die
-    Karte und ComfyUI es können (registry.features_for). Mit Endbild oder Schleife rechnet LTX-2.5 dicht (Maske)."""
+    Karte und ComfyUI es können (registry.features_for)."""
     if not entry or entry.get("family") not in ("ltx25", longcat.FAMILY):
-        return False
-    if entry["family"] == "ltx25" and (p.get("end_image_asset_id") or p.get("loop")):
         return False
     feats = registry.features_for(entry)
     wanted = p.get("sparse_attention")
@@ -430,6 +462,8 @@ def _history(kind: str, model_id: str, p: dict[str, Any]) -> tuple[float | None,
             continue
         if _signature(kind, params, entry) != sig:
             continue
+        if bool(params.get("second_card")) != lanes.second.get() or params.get("decode_card"):
+            continue  # ganz oder zum Teil auf der anderen Karte gerechnet (zweite Spur, seit 1.16.0)
         if mp and _mp(params) and not 0.5 <= _mp(params) / mp <= 2.0:
             continue  # zu andere Größe: die Zeit wächst nicht ganz linear
         if secs and not 0.5 <= _clip_seconds(params) / secs <= 2.0:
@@ -480,7 +514,8 @@ def _reference(kind: str, entry: dict[str, Any], info: Any, p: dict[str, Any], p
     source = "estimate" if sp and not prof.get("assumed") else "rough"
     sp = hardware.speed_for(prof, entry.get("family") or "")
     if kind == "expand_prompt":
-        return EXPAND_S / sp, source
+        dev = hardware.device_ref("expand_prompt", "", prof.get("catalog_id"), prof.get("vram_gb"))
+        return (dev[0], "estimate") if dev else (EXPAND_S / sp, source)
     if kind == "character_sheet":
         from . import character_sheet
         return character_sheet.estimate_seconds(p) / sp, source
@@ -499,7 +534,7 @@ def _reference(kind: str, entry: dict[str, Any], info: Any, p: dict[str, Any], p
     seconds, task = ref
     size = _TASK.get(task, {})
     if kind == "txt2img":
-        seconds *= _image_work(p, entry, size.get("mp", 1.0))
+        seconds *= _image_work(p, entry, size.get("mp", 1.0), bool(dev))
     elif kind == "txt2video":
         scale = (_mp(p) or size.get("mp", 1.0)) / size.get("mp", 1.0)
         f, rough = _video_factor(p, entry)
@@ -517,9 +552,10 @@ def _reference(kind: str, entry: dict[str, Any], info: Any, p: dict[str, Any], p
             if not hardware.int8_attention_here():
                 source = "rough"  # ohne die Beschleuniger nur aus einer anderen Größe hochgerechnet
         else:
-            seconds *= hardware.no_int8_factor(entry["id"], entry.get("family") or "", p.get("int8_attention"))
-            if entry.get("family") == "ltx25" and _spark(p, entry):
-                seconds *= _spark_gain(p)
+            if not dev or hardware.int8_attention_here():  # sonst steckt der Aufschlag schon in der Messung auf dieser Karte
+                seconds *= hardware.no_int8_factor(entry["id"], entry.get("family") or "", p.get("int8_attention"))
+            if entry.get("family") == "ltx25":
+                seconds *= (_spark_gain(p) if _spark(p, entry) else 1.0) * (1.0 if dev else hardware.ltx_slower(entry["id"], _guided(p)))
             if _spills(p, entry, prof):
                 seconds, rough = seconds * _SPILL, True
         if rough:
@@ -529,7 +565,9 @@ def _reference(kind: str, entry: dict[str, Any], info: Any, p: dict[str, Any], p
     elif kind == "video_upscale":
         seconds *= 1.0  # Eingang unbekannt: die Referenz (5 s, 1024 × 576)
         source = "rough"
-    if info is not None and getattr(info, "fits_vram", "") == "nein" and (prof.get("vram_gb") or 99) < REF_VRAM_GB - 0.5:
+    if (info is not None and not dev and getattr(info, "fits_vram", "") == "nein" and (prof.get("vram_gb") or 99) < REF_VRAM_GB - 0.5
+            and not (kind == "txt2video" and (entry.get("family") or "") in hardware.MINIMAX_FAMILIES
+                     and tela.handles(entry, "video", p))):
         seconds *= 1.5  # passt nicht ganz in den Grafikspeicher, wird je Schritt nachgeladen (hardware.estimates)
     return seconds / sp, source
 
@@ -633,13 +671,23 @@ def _singing(p: dict[str, Any], prof: dict[str, Any]) -> dict[str, Any]:
             "source": "estimate" if prof.get("catalog_id") == hardware.REFERENCE_ID else "rough"}
 
 
+def _own_kernels(src: Any) -> float:
+    """Aufschlag für Gesicht und Tauschen, wenn diese Karte die eigenen Kerne für LTX-2.5 nicht oder nur zum Teil nutzt."""
+    from . import face_fix
+    try:
+        entry = face_fix._ltx_entry(src)
+    except (RuntimeError, AttributeError):
+        return 1.0
+    return 1.0 + OWN_KERNELS * (hardware.ltx_slower(entry["id"], True) - 1.0)
+
+
 def _face_fix(p: dict[str, Any], comfy_up: bool, prof: dict[str, Any]) -> dict[str, Any]:
     """Gesicht nachrechnen: Messwerte je Weg, auf die Karte umgerechnet; mit Ton nach der Länge des Clips. Immer grob."""
     asset = db.get_asset(str(p.get("asset_id") or "")) if p.get("asset_id") else None
     if p.get("method") == "video":
         meta = (asset.meta or {}) if asset is not None else {}
         frames = int(meta.get("frames") or 0) or round(float(meta.get("duration_s") or 5.0) * float(meta.get("fps") or 24))
-        secs = FACE_PASS_S * max(33, frames) / 121
+        secs = FACE_PASS_S * max(33, frames) / 121 * _own_kernels(asset)
     else:
         secs = FACE_PHOTO_IMAGE_S
         if asset is not None and asset.kind == "video":
@@ -663,7 +711,7 @@ def _video_edit(p: dict[str, Any], comfy_up: bool, prof: dict[str, Any]) -> dict
     if asset is not None:  # vom Vorlauf fällt weg, was nicht mehr hineinpasst
         frames -= video_edit.plan(w, h, frames, float(meta.get("fps") or 24), clip_info.lead_in(asset), mode)[2]
     mp, mpf = min(2.0, w * h / 1e6), w * h * frames / 1e6
-    ltx = VIDEO_EDIT_LTX_S + VIDEO_EDIT_LTX_S_PER_MPF * mpf
+    ltx = (VIDEO_EDIT_LTX_S + VIDEO_EDIT_LTX_S_PER_MPF * mpf) * _own_kernels(asset)
     if mode == "motion":
         secs = ltx + 2 * VIDEO_EDIT_TEXT_S + (0.0 if p.get("match_pose") is False else
                                               VIDEO_EDIT_TEXT_S + VIDEO_EDIT_PAIR_S + VIDEO_EDIT_PAIR_S_PER_MP2 * mp ** 2)

@@ -77,11 +77,11 @@ TASKS: dict[str, dict[str, Any]] = {
                        "borders. One pass at 768p up to 13.7 s."},
             {"family": "ltx25", "kind": "video", "tool": "generate_video",
              "params": {"width": 1920, "height": 1088, "seconds": 5, "quality": "dfr"},
-             "settings": "LTX-2.5 with sound at the preselected size and quality (NVIDIA from 10 GB: 1920 x 1088 with DFR; "
+             "settings": "LTX-2.5 with sound at the preselected size and quality (NVIDIA from 8 GB: 1920 x 1088 with DFR; "
                          "INT8 attention preselected). Prompt: one paragraph, "
                          "shot, place and light, action, people, camera, then the sound; spoken words in quotes.",
-             "measured": "RTX 5060 Ti 16 GB, 1920 x 1088: 5 s standard about 160 s, DFR about 217 s; 8 s DFR 373 s (Spark preselected).",
-             "limits": "On 16 GB up to 8 s at 1080p with DFR per clip (features.mp_frames: megapixels times frames that fit "
+             "measured": "RTX 5060 Ti 16 GB, 1920 x 1088: 5 s standard about 81 s, DFR about 107 s; DFR 8 s 172 s, 15 s 375 s, 20 s 547 s.",
+             "limits": "Per clip at 1080p with DFR up to 20 s on 16 GB, 10 s on 8 GB (features.mp_frames: megapixels times frames that fit "
                        "this card); join clips with chain_asset_id."},
             _VK_LTX,
         ],
@@ -111,7 +111,7 @@ TASKS: dict[str, dict[str, Any]] = {
              "params": {"width": 1920, "height": 1088, "seconds": 5, "quality": "dfr"},
              "settings": "LTX-2.5 with the recording as audio_asset_id: much faster, 1080p, more movement in the scene. Medium "
                          "shot or closer; the lips are aligned to the sound by themselves (lip_delay_ms).",
-             "measured": "RTX 5060 Ti 16 GB, 5 s at 1920 x 1088 with DFR in about 217 s.",
+             "measured": "RTX 5060 Ti 16 GB, 5 s at 1920 x 1088 with DFR in about 107 s.",
              "limits": "The mouth follows the words less exactly than with LongCat; teeth can smear in wide shots."},
             {"family": "talkinghead", "kind": "talking_photo", "tool": "talking_photo", "params": {},
              "settings": "Only the face of a photo moves, everything else stands still; any card, also through Vulkan.",
@@ -129,12 +129,12 @@ TASKS: dict[str, dict[str, Any]] = {
         "paths": [
             {"family": "ltx25", "kind": "video", "tool": "generate_video",
              "params": {"width": 1920, "height": 1088, "seconds": 5, "quality": "dfr"},
-             "settings": "LTX-2.5 at the preselected size and quality (NVIDIA from 10 GB: 1920 x 1088 with DFR) with a "
+             "settings": "LTX-2.5 at the preselected size and quality (NVIDIA from 8 GB: 1920 x 1088 with DFR) with a "
                          "start image that already shows everything the clip shows "
                          "(make it with flux3 or qwenimage, let the user choose). Name loud sound sources and the "
                          "background motion (water, smoke, people), otherwise it stands still.",
-             "measured": "RTX 5060 Ti 16 GB: 5 s at 1080p with DFR and a start image about 217 s, 8 s 373 s.",
-             "limits": "Per clip on 16 GB up to 8 s at 1080p with DFR; chain clips for longer action."},
+             "measured": "RTX 5060 Ti 16 GB: 5 s at 1080p with DFR and a start image about 113 s, 8 s 172 s.",
+             "limits": "Per clip at 1080p with DFR up to 20 s on 16 GB, 10 s on 8 GB; chain clips for longer action."},
             {"family": "minimax_h3", "kind": "video", "tool": "generate_video", "needs_license": True, "nvidia": True,
              "params": {"width": 1344, "height": 768, "seconds": 5},
              "refine": {"params": {"width": 1920, "height": 1056, "seconds": 5, "quality": "refine"},
@@ -389,7 +389,7 @@ def _card_note(path: dict[str, Any], model: dict[str, Any]) -> str:
         return (f"This card: {size} in standard quality is the largest that ran safely on a Radeon; a 1080p run ended in a "
                 "Windows crash. Leave size and quality open.")
     if feats.get("dfr_caution"):
-        return (f"This card: {size} in standard quality. DFR at 1080p needs 10 GB of graphics memory. Leave size and "
+        return (f"This card: {size} in standard quality. DFR at 1080p needs {feats.get('dfr_needs_gb', 10)} GB of graphics memory. Leave size and "
                 "quality open.")
     return ""
 

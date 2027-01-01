@@ -633,7 +633,7 @@ project renders nothing by itself; generate the scenes when the crops are right.
 ## Quality
 
 - **Best quality (DFR):** with the detail IC-LoRA installed, LTX-2.5 scenes keep their detail over the whole clip, at
-  about one and a half times the time (5 s at 1080p: about 240 instead of 160 s). The project setting "Quality of the
+  about 33% more time (5 s at 1080p: about 107 instead of 81 s). The project setting "Quality of the
   video scenes" switches to "Faster" or "Draft".
 - **Lossless copy:** every AI video is also stored without compression, and the Studio cuts and exports from it. A
   YouTube export made from it reached 42.3 instead of 37.7 dB PSNR. It costs about 32 MB per second at 1080p; "Lossless
@@ -794,11 +794,11 @@ Measured on an RTX 5060 Ti 16 GB:
 
 | | |
 |---|---|
-| LTX-2.5 clip, 5 s at 1920 × 1088, standard / best quality (DFR, with Spark) | 160 s / 217 s |
+| LTX-2.5 clip, 5 s at 1920 × 1088, standard / best quality (DFR, with Spark) | 81 s / 107 s |
 | Still image with Krea 2 / 20 s of music with Stable Audio 3 | 25 s / about 7 s |
 | Export of 5 s at 1080p for YouTube | 4 s |
 
-Ten minutes made only of generated clips are 120 clips of 5 s: about 5½ hours at 1080p, about 11 hours with DFR. Still
+Ten minutes made only of generated clips are 120 clips of 5 s: about 2.5 hours at 1080p, about 3.5 hours with DFR. Still
 images with music and voice are much cheaper.
 
 <a name="on-the-mac-nvai-open-for-mac-049"></a>

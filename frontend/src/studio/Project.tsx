@@ -130,7 +130,7 @@ function qualityRow(m: ModelInfo): QualityRow {
   const box = f.recommended?.size
   if (m.family === 'ltx25' && f.recommended?.quality === 'standard' && box) {
     const own = f.dfr_caution
-      ? t(`${box[0]} × ${box[1]} ohne DFR: DFR in 1080p braucht 10 GB Grafikspeicher`, `${box[0]} × ${box[1]} without DFR: DFR at 1080p needs 10 GB of graphics memory`)
+      ? t(`${box[0]} × ${box[1]} ohne DFR: DFR in 1080p braucht ${f.dfr_needs_gb ?? 10} GB Grafikspeicher`, `${box[0]} × ${box[1]} without DFR: DFR at 1080p needs ${f.dfr_needs_gb ?? 10} GB of graphics memory`)
       : t(`${box[0]} × ${box[1]} ohne DFR: größer lief auf Radeons noch nicht sicher`, `${box[0]} × ${box[1]} without DFR: larger has not run safely on Radeons yet`)
     return row(own, own, false)
   }

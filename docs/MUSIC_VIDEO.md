@@ -102,10 +102,11 @@ into the graphics memory keep 1.4 s.
 Generate scene by scene or all at once (videos with start images first). Check every take before you choose it: the
 take checks under the take (motion, face size, slow start), the eyes enlarged, every visible hand.
 
-**On a 16 GB card, mind the length with the lead-in.** A scene with a start image is rendered 1.4 s longer (the
-lead-in the edit skips), and at 1080p with the best quality 16 GB hold about 8.5 s in one go since 1.10.0: 5 s took
-4 minutes, 8 s 8:40 minutes; 10 s no longer fit and crawled, because the graphics driver moved memory out. So scenes
-with a start image may be up to about 7 s long there; the Studio warns at each longer one and offers to shorten it.
+**On a card with 16 GB or less, mind the length with the lead-in.** A scene with a start image is rendered 1.4 s longer
+(the lead-in the edit skips). At 1080p with the best quality 16 GB hold 20 s in one go and 8 GB 10 s (NVIDIA from RTX 30,
+since 1.16.0; other 16 GB cards about 8.5 s). On an RTX 5060 Ti 5 s take 1:47 minutes, 8 s 2:52, 12 s 4:36 and
+15 s 6:15. A scene that no longer fits crawls, because the graphics driver moves memory out; the Studio warns at each one
+and offers to shorten it.
 Clips made up to 1.9.4 that follow the song may contain the lead-in twice; "Align to the song" finds them.
 
 ### 8. Conform
@@ -199,7 +200,7 @@ features, camera, sound.
 | Face size | eyes 70 px apart or more at 1080 rows for singing; under 40 px it falls apart |
 | Sound per shot | singer: song; band and action: backing; intro: own sound |
 | Mix | song on A1 untouched, clips muted, effects under the music |
-| 16 GB card at 1080p | scenes with a start image up to about 7 s (with the 1.4 s lead-in at most 8.5 s rendered) |
+| 16 GB card at 1080p | scenes with a start image up to about 18 s (with the 1.4 s lead-in at most 20 s rendered), on 8 GB up to about 8 s |
 | AMD Radeon (ROCm) | project 1280 × 720 with Standard quality, no DFR (the assistant picks both): 5 s took about 6 min on an RX 9060 XT, 1080p crashed; scenes with a start image up to about 3.6 s |
 
 ## For agents: the whole thing over MCP

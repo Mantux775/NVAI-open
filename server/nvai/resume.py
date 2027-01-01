@@ -117,6 +117,10 @@ def keep_file(base: str | Path, stage: str, src: Path, stage_tag: str, label: st
         return False
 
 
+# Fertige Latents auf dem Weg zum Decoder der zweiten Karte (seit 1.16.0, workflows.split_decode): keine Stufe zum Fortsetzen
+HANDOVER = ".handover"
+
+
 def stage_path(p: dict[str, Any], stage: str) -> str | None:
     """Wohin der Knoten diese Stufe sichert; None, wenn der Auftrag keine Zwischenstände führt."""
     base = p.get("resume_dir")
@@ -169,7 +173,7 @@ def discard(job_id: str) -> int:
         return 0
     freed = 0
     for f in list(d.iterdir()):
-        if f.is_file() and not f.is_symlink() and f.suffix in (SUFFIX, NOTE, ".tmp"):
+        if f.is_file() and not f.is_symlink() and f.suffix in (SUFFIX, NOTE, HANDOVER, ".tmp"):
             try:
                 freed += f.stat().st_size
                 f.unlink()

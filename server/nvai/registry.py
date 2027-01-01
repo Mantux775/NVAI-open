@@ -241,7 +241,8 @@ def file_relevant(f: dict[str, Any]) -> bool:
     optionale Datei auf NVIDIA in diesem Bereich der Rechenfähigkeit, "max_ram_gb"/"max_vram_gb" (1.9.12) auf Rechner
     mit höchstens so viel Arbeits- bzw. Grafikspeicher: etwa die NVFP4-Fassung von MiniMax für tela auf Blackwell (12.0)
     und seine INT4-Fassung auf RTX 30/40 mit höchstens 32 GB Arbeitsspeicher (minimax.TELA_INT4_LIMITS). "tela" (1.13.0): nur,
-    wenn MiniMax hier gerade mit tela rechnet. Wo sie nicht gilt, lädt der Download sie nicht, sie fehlt nicht als
+    wenn MiniMax hier gerade mit tela rechnet. "second_card" (1.16.0): nur, wenn eine zweite Karte die Prompts liest und die
+    große Fassung dort nicht hineinpasst. Wo sie nicht gilt, lädt der Download sie nicht, sie fehlt nicht als
     Zusatzfunktion, und tela nimmt sie nicht."""
     lo, hi = f.get("min_compute"), f.get("max_compute")
     if lo or hi:
@@ -261,6 +262,10 @@ def file_relevant(f: dict[str, Any]) -> bool:
     if f.get("tela"):
         from . import tela
         return tela.active()
+    if f.get("second_card"):
+        from . import jobs
+        card = gpu.second_card("text")
+        return card is not None and (card.get("vram_total_gb") or 0) < jobs.UPSAMPLER_NEED_GB["int8"]
     return True
 
 
@@ -382,25 +387,43 @@ def _radeon_presets(entry: dict[str, Any], feats: dict[str, Any]) -> dict[str, A
 # liefen 121 (193 s). Vor 1.10.0 lagerte schon ein 5-s-Clip mit DFR auf 16 GB teilweise und auf 12 GB ganz aus.
 # Je Qualität: Megapixel mal Bilder je GB, und was vom Speicher vorher abgeht (Gerade durch die Messpunkte)
 LTX_MP_FRAMES = {"dfr": (31.0, 1.8), "standard": (30.6, -0.8)}
+# Mit den eigenen Blöcken (seit 1.16.0, NVIDIA ab RTX 30, hardware.ltx_way) braucht der schwere Schritt weniger Speicher.
+# Gemessen am 1.1.2027 in 1920 × 1088 bei voller Last, ein Teil der Karte belegt wie mit Monitor und Browser:
+# 16 GB (RTX 5060 Ti): 20 s DFR in 566 s, 1,5 GB belegt
+# 12 GB (dieselbe Karte, 5 GB gesperrt): 15 s DFR in 398 s
+# 8 GB (RTX 4060, Datei W4A8): 10 s DFR in 418 s, 15 s Standard in 479 s, 1,2 GB belegt
+# DFR: Gerade durch 16 und 8 GB, 12 GB liegt darauf; Standard braucht rund 0,63-mal so viele Punkte wie DFR
+# Unter 7,5 GB ungemessen, dort gilt die alte Gerade
+LTX_MP_FRAMES_OWN = {"dfr": (63.6, 0.05), "standard": (31.9, -15.75)}
+# DFR mit 48 B/s: Die dritte Stufe hält die doppelten Bilder und die Keyframes der zweiten, bei 5 s in 1080p 93.840 statt 51.000 Punkte
+LTX_48_LOAD = 1.85
 LTX_FREE_GB = 23.0                                # ab hier keine Grenze: ungemessen, 5 bis 10 s passen sicher
 SMALL_LTX_1080_GB = 7.5
 SMALL_LTX_SIZE = [1280, 704]
 
 
-def ltx_mp_frames(vram: float | None) -> dict[str, int] | None:
+def ltx_mp_frames(vram: float | None, model_id: str = "") -> dict[str, int] | None:
     """Größtes Produkt aus Megapixeln und Bildern je Qualität, mit dem LTX-2.5 nicht in den Arbeitsspeicher ausweicht."""
+    from . import hardware
     if not vram or vram >= LTX_FREE_GB:
         return None
-    return {k: max(0, int((vram - base) * per)) for k, (per, base) in LTX_MP_FRAMES.items()}
+    lines = LTX_MP_FRAMES_OWN if vram >= SMALL_LTX_1080_GB and hardware.ltx_way(model_id) else LTX_MP_FRAMES
+    most = {k: max(0, int((vram - base) * per)) for k, (per, base) in lines.items()}
+    return {**most, "dfr48": int(most["dfr"] / LTX_48_LOAD)}
+
+
+def ltx_limit(quality: Any, temporal: Any) -> str:
+    """Welche der Grenzen in features.mp_frames für einen Auftrag gilt."""
+    return "standard" if quality != "dfr" else "dfr48" if temporal else "dfr"
 
 
 def _small_card_presets(entry: dict[str, Any], feats: dict[str, Any]) -> dict[str, Any]:
     """LTX-2.5 auf NVIDIA-Karten: features.mp_frames nennt die Grenze dieser Karte (Hinweise in Generieren und Studio).
-    Passt die Vorwahl (1080p mit DFR, 5 s) nicht hinein, unter 10 GB also: ohne DFR, ab 8 GB in 1080p, darunter
-    1280 × 704. DFR bleibt wählbar (dfr_caution); „⇧ Final“ rechnet dort 1080p Standard."""
+    Passt die Vorwahl (1080p mit DFR, 5 s) nicht hinein (RTX 20 unter 10 GB, ab RTX 30 unter 8 GB): ohne DFR, ab 8 GB in
+    1080p, darunter 1280 × 704. DFR bleibt wählbar (dfr_caution); „⇧ Final“ rechnet dort 1080p Standard."""
     rec = feats.get("recommended") or {}
     vram = gpu.vram_gb()
-    fits = ltx_mp_frames(vram)
+    fits = ltx_mp_frames(vram, entry["id"])
     if (entry.get("family") != "ltx25" or entry.get("engine") == "sdcpp" or not vram or not fits
             or gpu.vendor() != "nvidia" or gpu.cpu_mode()):
         return feats
@@ -412,6 +435,7 @@ def _small_card_presets(entry: dict[str, Any], feats: dict[str, Any]) -> dict[st
     full_hd = vram >= SMALL_LTX_1080_GB
     feats["recommended"] = {**rec, "quality": "standard", **({} if full_hd else {"size": list(SMALL_LTX_SIZE)})}
     feats["dfr_caution"] = True
+    feats["dfr_needs_gb"] = next((g for g in range(4, 24) if (ltx_mp_frames(g, entry["id"]) or fits)["dfr"] >= w * h / 1e6 * 121), 10)
     pair = feats.pop("draft_final", None)
     if pair and full_hd:
         feats["draft_final"] = {**pair, "final": {**pair["final"], "quality": "standard"}}

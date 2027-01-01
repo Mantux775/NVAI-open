@@ -420,6 +420,16 @@ def _smooth_details(imgs: list[np.ndarray], orig: list[np.ndarray], track: dict,
     return out
 
 
+def _fade_out(s: int) -> np.ndarray:
+    """Eins im Ausschnitt, am Rand auf 5 % der Breite weich auf null. Kommt der Kopf nah an die Kamera, reicht die Maske des Munds
+    unten über den Ausschnitt hinaus (31.12.2026: in 53 von 121 Bildern, bis 42 px); ohne das stand dort eine gerade Kante im Bart."""
+    r = max(2.0, 0.05 * s)
+    line = np.minimum(np.arange(s) + 0.5, s - 0.5 - np.arange(s)).astype(np.float32) / r
+    line = np.clip(line, 0.0, 1.0)
+    line = line * line * (3 - 2 * line)
+    return np.minimum(line[:, None], line[None, :])[..., None]
+
+
 def _paste(frame: np.ndarray, patch_rgb: np.ndarray, box: list[int], lm: list[float], opacity: float,
            region: str = "face") -> np.ndarray:
     x, y, s = box
@@ -430,7 +440,7 @@ def _paste(frame: np.ndarray, patch_rgb: np.ndarray, box: list[int], lm: list[fl
     mask = _mouth_mask(s, local) if region == "mouth" else _face_mask(s, local)
     if mask is None:
         return frame
-    mask = mask * opacity
+    mask = mask * opacity * _fade_out(s)
     x0, y0, x1, y1 = max(0, x), max(0, y), min(w, x + s), min(h, y + s)
     if x1 <= x0 or y1 <= y0:
         return frame

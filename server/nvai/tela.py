@@ -41,10 +41,10 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable
 
-from . import cleanup, config, gpu, remote, resume, workflows
+from . import cleanup, config, gpu, lanes, remote, resume, workflows
 from .i18n import t
 
-VERSION = "0.5.26"
+VERSION = "0.6.3"
 LICENSE = "BUSL-1.1 (Sfumato AI)"
 LOG = config.DATA_DIR / "tela.log"
 # Unsere Workflows -> tela-Fassung. FastH3 (eigene PDD-Köpfe, VSA) und H3-Tiny (eigener Lader) bleiben bei ComfyUI.
@@ -305,6 +305,51 @@ def handles(entry: dict[str, Any], kind: str, p: dict[str, Any] | None = None) -
     return True
 
 
+# Zweite Karte (seit 1.16.0): Rechnet die Hauptkarte an einem Clip, nimmt sie den nächsten. tela kommt mit 8 GB Grafikspeicher
+# aus (nach eigener Messung rund 2 % langsamer als mit 24 GB), weil es das Modell aus dem Arbeitsspeicher nachlädt. Davon
+# bekommt es hier nur einen festen Teil, den Rest liest es von der SSD: Nebenan hält ComfyUI bis zu 37 GB.
+SECOND_RAM_GB = 16
+SECOND_COMMIT_GB = 26.0    # Arbeitsspeicher nach dieser Grenze, 8 GB Grafikspeicher (Windows sagt ihn mit zu), 2 GB Luft
+SECOND_MAX_FRAMES = 129    # rund 5,4 s am Stück; längere könnte tela auf 8 GB in Fenster teilen (Sprünge)
+
+
+def second_ok(entry: dict[str, Any], p: dict[str, Any]) -> bool:
+    """Kann die zweite Karte diesen Clip ganz rechnen? In der zweiten Spur aufrufen (lanes.on_second)."""
+    from . import engine
+    return (handles(entry, "video", p) and int(p.get("frames") or 0) <= SECOND_MAX_FRAMES
+            and engine.installed("tela") and engine.current("tela"))
+
+
+def same_clip(entry: dict[str, Any], p: dict[str, Any]) -> bool:
+    """Gäbe die zweite Karte zum selben Seed denselben Clip wie die Hauptkarte? Nur, wenn beide mit tela und derselben Datei rechnen:
+    INT8 auf der RTX 4060 gab eine andere Szene als NVFP4 auf der 5060 Ti (31.12.2026: 21 dB, andere Jacke, anderer Steg)."""
+    with lanes.on_second():
+        there = _checkpoint(entry)
+    return handles(entry, "video", p) and _checkpoint(entry) == there
+
+
+def second_state() -> dict[str, Any] | None:
+    """Für die Auswahl der zweiten Karte (GET /api/gpus, second.clips): Kann sie MiniMax-Clips rechnen, und fehlt tela dafür noch?
+    Auf RTX 50 rechnet die Hauptkarte MiniMax in ComfyUI, tela käme dort nie von selbst. None, wo „Clips“ aus ist oder kein
+    MiniMax-Modell liegt, das tela dort liest."""
+    from . import engine, registry
+    if gpu.second_card("clips") is None:
+        return None
+    with lanes.on_second():
+        if not any(e.get("workflow") in WORKFLOWS and registry.is_installed(e) and handles(e, "video") for e in registry.all_entries()):
+            return None
+    return {"missing": engine.missing("tela")}
+
+
+def _second_args() -> list[str]:
+    """Zusätzliche Angaben in der zweiten Spur: fester Anteil am Arbeitsspeicher, der Rest liegt neben den Daten."""
+    if not lanes.second.get():
+        return []
+    spill = config.DATA_DIR / "tela" / "spill"
+    spill.mkdir(parents=True, exist_ok=True)
+    return ["--ram-budget", f"{SECOND_RAM_GB}gb", "--spill-dir", str(spill)]
+
+
 def exe() -> Path:
     from . import engine
     return engine.exe("tela")
@@ -433,7 +478,7 @@ def render_args(entry: dict[str, Any], p: dict[str, Any], out: Path, tmp: Path,
                     spec += f":{gw * gh * scale * scale / 1e6:.3f}mp"
                 args += ["--ref", spec]
         meta.update({"frames": frames, "spark": accel})
-    args += ["-o", str(out)]
+    args += ["-o", str(out), *_second_args()]
     meta.update({"engine": "tela", "engine_version": VERSION, "seed": seed, "width": width, "height": height})
     if loras:
         meta["loras"] = [{"model_id": lo["model_id"], "strength": lo["strength"]} for lo in loras]
@@ -464,7 +509,7 @@ def refine_args(entry: dict[str, Any], p: dict[str, Any], canvas: Path, out: Pat
     if p.get("end_image"):
         args += ["--last-frame", _input(p["end_image"], tmp, "last")]
     args += ["--size", f"{size[0]}x{size[1]}", "--frames", str(frames), "--canvas", str(canvas), "--audio", "forced",
-             "--crf", "0", "--pix-fmt", "yuv444p", "-o", str(out)]
+             "--crf", "0", "--pix-fmt", "yuv444p", "-o", str(out), *_second_args()]
     return args, {"way": way, "steps": len(w["knots"].split(",")) - 1, "strength": w["strength"], "dit": dit}
 
 
@@ -475,7 +520,8 @@ def _env() -> dict[str, str]:
     home = config.DATA_DIR / "tela"
     (home / "models").mkdir(parents=True, exist_ok=True)
     env = {**os.environ, "TELA_MODELS": str(home / "models"), "COMFYUI_MODELS": str(config.COMFY_MODEL_DIR),
-           "HF_HUB_CACHE": "off", "HF_HOME": "off", "TELA_CACHE": str(home / "cache"), "TELA_OFFLINE": "1",
+           "HF_HUB_CACHE": "off", "HF_HOME": "off", "TELA_OFFLINE": "1",
+           "TELA_CACHE": str(home / ("cache-second" if lanes.second.get() else "cache")),  # zwei Programme, zwei Ordner
            "NO_COLOR": "1", "TELA_OVERWRITE": "1", "CUDA_DEVICE_ORDER": "PCI_BUS_ID"}
     for tool in ("ffmpeg", "ffprobe"):
         path = engine.ffmpeg_tool(tool)

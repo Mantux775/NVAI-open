@@ -103,6 +103,11 @@ FLUX3_FILES_SHARED = [
     {"repo": "black-forest-labs/flux-3-image-klein-comfy",
      "file": "vae/flux2-vae.safetensors", "target": "vae"},
 ]
+# Für eine zweite Karte, die das Sprachmodell übernimmt (seit 1.16.0): In 8 GB passt nur BFLs kleine Fassung ganz (RTX 4060: 7,5 bis 8,6 s
+# je Prompt, mit der großen 134 bis 203 s)
+FLUX3_SECOND = {"repo": "black-forest-labs/flux-3-image-klein-comfy",
+                "file": "text_encoders/qwen3.5_9b_flux3_prompt_upsampler_w4a8.safetensors", "target": "text_encoders",
+                "optional": "second_text", "second_card": True}
 # Für Karten ohne FP4 (RTX 20/30/40) und mit wenig Speicher: BFLs eigene INT8-Vorlage
 # (workflows/flux3_klein_int8_t2i.json im Repo) nimmt den w4a8-Upsampler, 3 GB kleiner.
 FLUX3_FILES_SMALL = [
@@ -730,6 +735,7 @@ IMAGE_MODELS: list[dict[str, Any]] = [
              "file": "diffusion_models/flux3-image-klein-nvfp4.safetensors",
              "target": "diffusion_models"},
             *FLUX3_FILES_SHARED,
+            FLUX3_SECOND,
         ],
         "size_gb": 20.23,
         "model_gb": 5.28,
@@ -860,6 +866,7 @@ IMAGE_MODELS: list[dict[str, Any]] = [
              "file": "diffusion_models/flux3-image-klein-base-nvfp4.safetensors",
              "target": "diffusion_models"},
             *FLUX3_FILES_SHARED,
+            FLUX3_SECOND,
         ],
         "size_gb": 20.21,
         "vram_gb": 12,
@@ -1856,8 +1863,8 @@ LTX25_SHARED_FILES: list[dict[str, Any]] = [
      "file": "ltx-2.5-22b-ic-lora-layout-to-render-1.0.safetensors",
      "target": "loras", "optional": "layout"},
     # Schnelles Dekodieren (seit 1.7.0): das Faltungs-VAE (dasselbe wie für die Vulkan-Fassung, 1,45 GB), zeitlich am
-    # Stück dekodiert. Gemessen RTX 5060 Ti, 5 s: 1080p 32,6 statt 76,7 s, 720p 15,8 statt 33,9 s (samt Laden und
-    # verlustfreier Kopie), Spitze unter 9 GB; Bild etwas kontrastreicher, keine Nähte. Ohne die Datei bleibt es beim
+    # Stück und seit 1.16.0 ohne Kacheln. Gemessen RTX 5060 Ti, 5 s: 1080p 20,2 statt 72,4 s, 720p 8,4 statt 28,9 s,
+    # Spitze 5,5 GB; Bild etwas kontrastreicher, keine Nähte. Ohne die Datei bleibt es beim
     # Diffusions-Decoder.
     {"repo": "unsloth/LTX-2.5-GGUF", "file": "vae/ltx-2.5-video-vae-conv-bf16.safetensors", "target": "vae",
      "optional": "fast_decode"},
@@ -1907,11 +1914,11 @@ LTX25_FEATURES: dict[str, Any] = {
     # und auf AMD aus Auswahl und Empfehlung.
     "int8_attention": True, "min_compute": {"int8_attention": 7.5, "spark-attn": 8.0},
     # Spark (seit 1.13.0, ComfyUI ab 0.50): rechnet in Stufe 2 nur die wichtigsten 20 % der Attention. Gemessen an einer Szene mit
-    # Startbild, 1080p, 5 s, RTX 5060 Ti: DFR 217 statt 249 s, Standard 192 statt 206 s, Bild gleichwertig. Vorgewählt seit 1.14.0
+    # Startbild, 1080p, 5 s, RTX 5060 Ti: DFR 217 statt 249 s, Standard 192 statt 206 s, Bild gleichwertig (seit 1.16.0 mit eigenen Kernen: DFR 107, Standard 81 s). Vorgewählt seit 1.14.0
     # (Nutzer 28.12.2026, _LTX25_BEST). Der Schritt-Cache bringt hier nichts: er rechnet die ersten drei Schritte immer.
     "sparse_attention": ["spark-attn"],
-    # Entwurf und Final (27.11.2026): schnell im Standardweg prüfen (5 s 1280 × 704 ~76 s), den besten Take mit
-    # gleichem Seed final in 1080p DFR (5 s ~240 s auf 16 GB mit INT8-Attention, 30.11.)
+    # Entwurf und Final (27.11.2026): schnell im Standardweg prüfen (5 s 1280 × 704 ~36 s), den besten Take mit
+    # gleichem Seed final in 1080p DFR (5 s ~107 s auf 16 GB, 31.12.)
     "draft_final": {"draft": {"w": 1280, "h": 704, "quality": "standard"},
                     "final": {"w": 1920, "h": 1088, "quality": "dfr"}},
     "prompt_hint": (
@@ -3942,7 +3949,7 @@ RECOMMENDED: dict[str, dict[str, Any]] = {
     # HiDream-O1 ist auf rund 4 MP trainiert, darunter laut Hersteller deutlich schlechter
     "hidream-o1-dev-fp8": {"size": [2048, 2048]},
     "hidream-o1-fp8": {"size": [2048, 2048]},
-    # LTX-2.5: 1080p mit DFR, gemessen Gesicht und Stoff über den ganzen Clip scharf (5 s: rund 240 statt 160 s)
+    # LTX-2.5: 1080p mit DFR, gemessen Gesicht und Stoff über den ganzen Clip scharf (5 s: rund 107 statt 81 s)
     "ltx25-distilled-nvfp4": _LTX25_BEST,
     "ltx25-distilled-int8": _LTX25_BEST,
     "ltx25-distilled-w4a8": _LTX25_BEST,

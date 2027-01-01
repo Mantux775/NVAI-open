@@ -225,8 +225,9 @@ picks the right versions there: INT8 for FLUX 3 and W4A8 for LTX-2.5. The NVFP4 
 - **Free memory first:** close games, browser tabs with videos and other large programs. In 1080p, LTX-2.5 needed about
   34 GB of RAM on a test computer with 64 GB. With 32 GB, Windows moves a part to the page file, which works but takes
   time; how much has not been measured yet. Leave the page file on "automatic", on an SSD with 50 GB of free space.
-- **Scenes of up to 7 seconds:** with a start image, the Studio computes 1.4 seconds of lead-in on top, and in 1080p 16 GB
-  of graphics memory hold about 8.5 seconds in one go. Two short shots tell more than one long one anyway.
+- **Scenes of up to 18 seconds:** with a start image, the Studio computes 1.4 seconds of lead-in on top, and in 1080p 16 GB
+  of graphics memory hold 20 seconds in one go (NVIDIA from RTX 30, 8 GB hold 10). Two short shots tell more than one long one
+  anyway.
 - **Draft first, final overnight:** four final clips take about 20 to 25 minutes. Windows stays awake while NVAI-open
   computes; leave the lid open.
 - **If a final clip crawls or stops with a memory error:** close other programs that use the graphics card, shorten the

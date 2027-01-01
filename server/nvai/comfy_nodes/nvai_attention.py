@@ -95,6 +95,10 @@ class NVAIAttentionBackend:
                 out = container(*args, **kwargs)
                 stats["int8" if backend == KITCHEN else "pytorch"] += 1
                 return out
+            if backend == KITCHEN:
+                def note():
+                    stats["int8"] += 1
+                counted_containers.nvai_int8 = note  # NVAIImageFast ruft denselben Kern selbst und zählt so mit
             counted.container_function = counted_containers
 
         def outer(executor, *args, **kwargs):

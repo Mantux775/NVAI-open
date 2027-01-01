@@ -559,6 +559,8 @@ try {
         }
     } else {
         Step (L "ComfyUI mit PyTorch (CUDA 13) - der grosse Teil" "ComfyUI with PyTorch (CUDA 13) - the big part")
+        # The list includes triton-windows since 1.16.0: NVAI-open's own kernels for LTX-2.5 (comfy_nodes\nvai_ltx_*.py)
+        # compile on first use with the small C compiler inside that package, no Visual Studio needed.
         $comfyPy = New-Venv (Join-Path $App "external\comfyui\.venv") (Join-Path $App "locks\comfyui.lock") `
             @("--index-strategy", "unsafe-best-match")
     }

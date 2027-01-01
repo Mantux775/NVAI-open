@@ -13,11 +13,11 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
     {
       head: t('Modell nach Aufgabe', 'Model by task'),
       text: t(
-        'Qwen-Image-2512 (volle Fassung) für Endassets, Schrift im Bild und Konstruktion, rund 100 s. '
-          + 'FLUX 3 zum Bearbeiten und mit Referenzbildern, 13–30 s. Krea 2 für Fotos mit wenig KI-Look, rund 20 s. '
+        'Qwen-Image-2512 (volle Fassung) für Endassets, Schrift im Bild und Konstruktion, rund 53 s. '
+          + 'FLUX 3 zum Bearbeiten und mit Referenzbildern, 8–20 s. Krea 2 für Fotos mit wenig KI-Look, rund 11 s. '
           + 'MOSS-Image für Plakate, Schilder und Grafiken mit Schrift, rund 51 s.',
-        'Qwen-Image-2512 (full version) for final assets, text in the image and construction, about 100 s. '
-          + 'FLUX 3 for editing and reference images, 13–30 s. Krea 2 for photos with little AI look, about 20 s. '
+        'Qwen-Image-2512 (full version) for final assets, text in the image and construction, about 53 s. '
+          + 'FLUX 3 for editing and reference images, 8–20 s. Krea 2 for photos with little AI look, about 11 s. '
           + 'MOSS-Image for posters, signs and graphics with text, about 51 s.',
       ),
     },
@@ -350,12 +350,12 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
     {
       head: t('LTX-2.5: Bild und Ton in einem Durchgang', 'LTX-2.5: picture and sound in one pass'),
       text: t(
-        '5 s in 1920 × 1088 in höchster Qualität (DFR, vorgewählt) dauern auf einer RTX 5060 Ti gut 3,5 Minuten; 16 GB halten bis 8 s am '
-          + 'Stück. Spark ist vorgewählt und spart umso mehr, je länger der Clip ist: ' + '8 s in 6:13 min (ohne Spark reichen 16 GB dafür nicht, dann 24 min). '
-          + 'Mit „Entwurf zuerst“ steht die Bewegung nach rund 85 s, „⇧ Final“ rechnet genau diesen Clip fertig.',
-        '5 s at 1920 × 1088 at the best quality (DFR, preselected) take a good 3.5 minutes on an RTX 5060 Ti; 16 GB hold up to 8 s in '
-          + 'one go. Spark is preselected and saves more the longer the clip is: ' + '8 s in 6:13 min (without Spark 16 GB are not enough for that, then 24 min). '
-          + 'With “Draft first” you see the motion after about 85 s, and “⇧ Final” finishes exactly this clip.',
+        '5 s in 1920 × 1088 in höchster Qualität (DFR, vorgewählt) dauern auf einer RTX 5060 Ti rund 107 s, 8 s rund 172 s, 15 s rund 6:15 min. Am '
+          + 'Stück gehen auf NVIDIA-Karten ab RTX 30 bis 20 s mit 16 GB und 10 s mit 8 GB. Der erste Clip braucht rund 25 s länger, bis das Modell geladen ist. '
+          + 'Mit „Entwurf zuerst“ steht die Bewegung nach rund 38 s, „⇧ Final“ rechnet genau diesen Clip fertig.',
+        '5 s at 1920 × 1088 at the best quality (DFR, preselected) take about 107 s on an RTX 5060 Ti, 8 s about 172 s, 15 s about 6:15 min. In '
+          + 'one go, NVIDIA cards from the RTX 30 on hold up to 20 s with 16 GB and 10 s with 8 GB. The first clip takes about 25 s longer, until the model is loaded. '
+          + 'With “Draft first” you see the motion after about 38 s, and “⇧ Final” finishes exactly this clip.',
       ),
     },
     {
@@ -428,16 +428,16 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
     {
       // Gemessen 12.12.2026 (notizen/gpu.md, Musikvideo-Shorts in 1088 × 1920 mit DFR): 5,7 s 12,8–16,0 min, bis 5 s
       // 2,8–4,8 min; der doppelte Vorlauf der Song-Clips (bis 1.9.4) machte 4-s-Bestellungen zu 5,7 s. Seit 1.10.0
-      // (ohne Auslagern, LTX_MP_FRAMES) hält DFR auf 16 GB 8,5 s; Vorlauf der Musiker: f728
+      // (ohne Auslagern, LTX_MP_FRAMES) hielt DFR auf 16 GB 8,5 s, seit 1.16.0 20 s (LTX_MP_FRAMES_OWN); Vorlauf der Musiker: f728
       head: t('Musikvideo auf 16 GB: Länge samt Vorlauf', 'Music video on 16 GB: length with the lead-in'),
       text: t(
         'Szenen mit Startbild rechnet das Studio 1,4 s länger, wer zum Lied spielt, 2,7 s (den Vorlauf überspringt der '
-          + 'Schnitt). In 1080p tragen 16 GB rund 8,5 s am Stück: 5 s in 4 min, 8 s in 8:40 min; 10 s lagern aus und '
-          + 'kriechen. Szenen mit Startbild also bis rund 7 s. Bis 1.9.4 bekamen Song-Clips den Vorlauf doppelt (seit 1.9.5 behoben; „An den Song angleichen“ findet auch '
+          + 'Schnitt). In 1080p mit höchster Qualität tragen 16 GB 20 s am Stück, 8 GB 10 s (NVIDIA ab RTX 30): auf der RTX 5060 Ti '
+          + '5 s in 1:47 min, 8 s in 2:52, 15 s in 6:15 min; Längeres lagert aus und kriecht. Bis 1.9.4 bekamen Song-Clips den Vorlauf doppelt (seit 1.9.5 behoben; „An den Song angleichen“ findet auch '
           + 'die alten).',
         'The Studio renders scenes with a start image 1.4 s longer, players in a music video 2.7 s (the edit skips the '
-          + 'lead-in). At 1080p, 16 GB hold about 8.5 s in one go: 5 s took 4 min, 8 s 8:40 min; 10 s spilled over and '
-          + 'crawled. So scenes with a start image may be up to about 7 s long. Up to 1.9.4 song clips got the lead-in twice (fixed in 1.9.5; “Align to the song” finds the old ones too).',
+          + 'lead-in). At 1080p with the best quality 16 GB hold 20 s in one go, 8 GB 10 s (NVIDIA from RTX 30): on the RTX 5060 Ti '
+          + '5 s took 1:47 min, 8 s 2:52, 15 s 6:15 min; anything longer spills over and crawls. Up to 1.9.4 song clips got the lead-in twice (fixed in 1.9.5; “Align to the song” finds the old ones too).',
       ),
     },
     {
@@ -735,8 +735,8 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
     {
       head: t('Höchste Qualität (DFR)', 'Best quality (DFR)'),
       text: t(
-        'Details bleiben über die ganze Länge, dauert rund anderthalbmal so lang (1080p, 5 s: rund 240 statt 160 s).',
-        'Detail holds over the whole length, takes about one and a half times as long (1080p, 5 s: about 240 instead of 160 s).',
+        'Details bleiben über die ganze Länge, dauert rund 33 % länger (1080p, 5 s: rund 107 statt 81 s).',
+        'Detail holds over the whole length, takes about 33% longer (1080p, 5 s: about 107 instead of 81 s).',
       ),
     },
     {
@@ -762,12 +762,12 @@ const TIPS: Record<RecommendationMode, Tip[]> = {
     {
       head: t('Schnell dekodieren für Entwürfe', 'Fast decoding for drafts'),
       text: t(
-        '„Dekodieren: schnell“ unter den Zusätzen nimmt das Faltungs-VAE (1,45 GB): 5 s in 1080p dekodiert in 33 statt '
-          + '77 s, ein ganzer 720p-Clip 74 statt 87 s. Das Bild wird etwas kontrastreicher und farbiger, ohne Nähte. Für '
-          + 'Endergebnisse bleibt „genau“ die Vorgabe.',
-        '“Decoding: fast” under the extras uses the convolutional VAE (1.45 GB): 5 s at 1080p decoded in 33 instead of '
-          + '77 s, a whole 720p clip 74 instead of 87 s. The picture gets a little more contrast and colour, without '
-          + 'seams. For final results “exact” stays the default.',
+        '„Dekodieren: schnell“ unter den Zusätzen nimmt das Faltungs-VAE (1,45 GB): 5 s in 1080p dekodiert in 20 s. '
+          + 'Auf NVIDIA-Karten ab der RTX 30 lohnt es sich kaum, „genau“ braucht dort nur 23 s; auf anderen Karten spart es rund '
+          + 'zwei Drittel der Dekodierzeit. Das Bild wird etwas kontrastreicher und farbiger, ohne Nähte.',
+        '“Decoding: fast” under the extras uses the convolutional VAE (1.45 GB): 5 s at 1080p decoded in 20 s. '
+          + 'On NVIDIA cards from the RTX 30 on it hardly pays off, “exact” needs only 23 s there; on other cards it saves about '
+          + 'two thirds of the decoding time. The picture gets a little more contrast and colour, without seams.',
       ),
     },
     {
@@ -1344,8 +1344,8 @@ const TIP_BY_FAMILY: Record<string, TipText> = {
       ? t('Vorgewählt: 1080p mit DFR, 5 s (Details über die ganze Länge, rund anderthalbfache Zeit).',
         'Preselected: 1080p with DFR, 5 s (detail over the whole clip, about 1.5 times the time).')
       : m.features?.dfr_caution
-        ? t(`Vorgewählt: ${presetSize(m)} ohne DFR, 5 s; DFR in 1080p braucht 10 GB Grafikspeicher.`,
-          `Preselected: ${presetSize(m)} without DFR, 5 s; DFR at 1080p needs 10 GB of graphics memory.`)
+        ? t(`Vorgewählt: ${presetSize(m)} ohne DFR, 5 s; DFR in 1080p braucht ${m.features.dfr_needs_gb ?? 10} GB Grafikspeicher.`,
+          `Preselected: ${presetSize(m)} without DFR, 5 s; DFR at 1080p needs ${m.features.dfr_needs_gb ?? 10} GB of graphics memory.`)
         : rec(m)?.quality === 'standard'
           ? t(`Vorgewählt: ${presetSize(m)} ohne DFR, 5 s; größer lief auf Radeons noch nicht sicher.`,
             `Preselected: ${presetSize(m)} without DFR, 5 s; larger has not run safely on Radeons yet.`)

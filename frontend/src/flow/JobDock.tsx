@@ -205,12 +205,13 @@ export function JobDock({ open, pinned = false, onClose, onShow, tab, studioEven
     const l = label(j)
     const est = estimates[j.id]
     const left = remainingSeconds(j, est?.seconds ?? null, now)
-    if (usesGpuQueue(j.kind)) { gpuAny = true; gpuLeft += left ?? est?.seconds ?? 0 }
+    const second = !!j.params?.second_card  // rechnet neben dem Auftrag der stärksten Karte, die Schlange wartet nicht darauf
+    if (usesGpuQueue(j.kind)) { gpuAny = true; if (!second) gpuLeft += left ?? est?.seconds ?? 0 }
     const pct = Math.round(j.progress * 100)
     const ph = currentPhase(j)
     rows.push({
       key: j.id, state: 'run', label: l.label, title: l.title, job: j, cancel: true,
-      sub: ph === 'run' && pct > 2 ? [`${pct} %`, fmtLeft(left)].filter(Boolean).join(' · ') : [phaseText(j), fmtLeft(left)].filter(Boolean).join(' · '),
+      sub: [ph === 'run' && pct > 2 ? `${pct} %` : phaseText(j), fmtLeft(left), second && t('zweite Karte', 'second card')].filter(Boolean).join(' · '),
     })
   }
   for (const j of queued) {

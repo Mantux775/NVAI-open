@@ -136,7 +136,7 @@ OVERVIEW = (
         "DRAFT, THEN FINAL (since 1.10.0, where features.draft_stage is true: LTX-2.5, MiniMax H3 with 'refine'): "
         "generate_video(draft=True) computes only the first stage of the finished clip, a soft picture with the real motion, "
         "framing and sound; finalize_video(asset_id) goes on from exactly there. Both together take hardly longer than the "
-        "direct way (RTX 5060 Ti: LTX-2.5, 5 s at 1920x1088 with DFR: draft 84 s, final 232 s, direct 240 s; MiniMax H3, 5.2 s at "
+        "direct way (RTX 5060 Ti: LTX-2.5, 5 s at 1920x1088 with DFR: draft 38 s, final 82 s, direct 107 s; MiniMax H3, 5.2 s at "
         "1920x1056: 303, 161, 418 s), so render "
         "several drafts, let the user choose, finish only the chosen one. "
         "MiniMax H3 suits calm shots with large faces "
@@ -177,14 +177,14 @@ OVERVIEW = (
         "a stored token; if download_model reports 'No access ... gated', send the user to "
         "the illustrated guide in the error message instead of retrying.\n\n"
         "IMAGE MODELS -- the four recommended ones (times measured on an RTX 5060 Ti 16 GB):\n"
-        "1. qwen-image-2512-nvfp4 (Qwen-Image-2512, 50 steps, cfg 4, Apache-2.0, ~100 s "
+        "1. qwen-image-2512-nvfp4 (Qwen-Image-2512, 50 steps, cfg 4, Apache-2.0, ~53 s "
         "at 1024x1024): for final assets, text in the image (letter-perfect) and structural "
         "details. Prompt in full English sentences: medium and style, then the subject with "
         "material, color and condition, construction stated explicitly ('rope handles pass "
         "through drilled holes'), then lighting and background. Text in quotation marks. "
         "The negative prompt works; empty = Qwen's recommended one.\n"
-        "2. flux3-klein-nvfp4 (FLUX 3 Image Klein, 16 steps, ~30 s for a new prompt, "
-        "13-16 s for a known one): editing and combining with up to 10 reference images "
+        "2. flux3-klein-nvfp4 (FLUX 3 Image Klein, 16 steps, ~20 s for a new prompt, "
+        "~8 s for a known one): editing and combining with up to 10 reference images "
         "(reference_asset_ids), keeping characters consistent across several images, "
         "placement by bounding box. An upsampler first expands the prompt into a full image "
         "description (returned as 'caption') -- a short, complete description is enough, "
@@ -196,7 +196,7 @@ OVERVIEW = (
         "prompt has no effect. LICENSE: FLUX Kommunity "
         "License -- images may be used commercially only below US$5M annual revenue, and "
         "every image must be reviewed before publishing; point this out for final assets.\n"
-        "3. krea2-turbo-nvfp4 (Krea 2 Turbo, 8 steps, ~20 s at 1 MP, 37 s at 2 MP): the most "
+        "3. krea2-turbo-nvfp4 (Krea 2 Turbo, 8 steps, ~11 s at 1 MP, 21 s at 2 MP): the most "
         "photographic of the three, natural hands and faces, letter-perfect text; reference "
         "images set only a style (with a style LoRA), not a person. State the framing explicitly ('medium shot from the waist up, his whole head "
         "inside the frame'): without it the head of a man mending a net was cut off in three of "
@@ -256,8 +256,8 @@ OVERVIEW = (
         "flux3-klein-* from a frontal, sharp reference, hold framing and face with an end image "
         "edited from the start image ('static camera' alone still pushed in, 3 of 3; for an action "
         "with objects fill only its result into the start image with a mask), never "
-        "extend a clip whose face matters, and keep 1920x832 to 6 s on 16 GB (8 s with dfr: "
-        "20-60 min). VOICES: LTX-2.5 invents a new voice per clip (measured for a real person: 0.76 "
+        "extend a clip whose face matters, and stay within features.mp_frames (1080p with dfr: 20 s on 16 GB, 10 s on 8 GB; longer "
+        "clips crawl). VOICES: LTX-2.5 invents a new voice per clip (measured for a real person: 0.76 "
         "similarity, a line an octave too low). For a REAL person, speak the lines first with "
         "generate_speech(voice_asset_id=<recording of them>, language=...) (Chatterbox, 0.92-0.96) or use their own "
         "recording, let the user pick a take, then pass it as audio_asset_id: the lips follow it. Otherwise let "
@@ -301,9 +301,9 @@ OVERVIEW = (
         "image; leave size, length, steps and int8_attention empty (1280x720, 5 s, Lightning 4 steps, INT8 "
         "attention, ~290 s, no sound), name the number of people ('exactly one dancer', otherwise two came), "
         "In a gymnastics test the body stayed anatomically right where LTX-2.5 smeared it.\n"
-        "Prefer the higher quality and say so: final videos at 1920x1088 (5 s in ~160 s, about "
+        "Prefer the higher quality and say so: final videos at 1920x1088 (5 s in ~81 s, about "
         "twice 720p), start images in that size too, and quality='dfr' when the model's "
-        "features.dfr is true (detail stays sharp over the whole clip, about 1.4 times the time: ~217 s; not "
+        "features.dfr is true (detail stays sharp over the whole clip, about 33% more time: ~107 s; not "
         "with an end image or loop). On an AMD Radeon keep what features.recommended says instead (LTX-2.5 "
         "in 1280x704 without dfr: 5 s take about 6 minutes on an RX 9060 XT, a 1080p run crashed Windows "
         "there). If the face has to stay recognizable "
@@ -396,7 +396,7 @@ OVERVIEW = (
         "STUDIO: studio_* tools build a whole video in a project with two timelines: a composition of scenes "
         "(prompt, model, duration on the lanes video/voice/music/sfx) with markers, and an edit with real clips "
         "on V1/V2/A1/A2. From an idea: ask only what changes the plan (length, format, look, who speaks, music), "
-        "plan one scene of 4-5 s per shot (on 16 GB up to 8 s at 1080p fit) and show the plan; make start images first for people and recurring looks "
+        "plan one scene of 4-5 s per shot (up to 20 s at 1080p fit into 16 GB, 10 s into 8 GB) and show the plan; make start images first for people and recurring looks "
         "(FLUX 3 or Krea 2, batch_size=4, the same person via reference_asset_ids; photo-real ones end with 'The "
         "picture fills the whole frame from edge to edge.'), or put the project's character cards on the scene "
         "(params.characters, params.cast_views) and call studio_start_image, which picks the model that keeps them "
@@ -445,7 +445,7 @@ OVERVIEW = (
         "hand stays unless you pass clips=[id]). It compares sound, not the picture: when somebody drums out of time, "
         "generate that scene again with another seed. With a start image the Studio renders 1.4 s more (the lead-in "
         "the edit skips); the scene hints say when a scene is too long for the graphics memory (features.mp_frames: 16 GB "
-        "hold 8 s at 1080p with DFR). On an AMD Radeon (health().hardware) make the project 1280x720 with video_quality 'standard' (the "
+        "hold 20 s at 1080p with DFR, 8 GB 10 s). On an AMD Radeon (health().hardware) make the project 1280x720 with video_quality 'standard' (the "
         "assistant does both; 5 s at 720p took about 6 minutes on an RX 9060 XT, a 1080p run crashed Windows) and keep "
         "the same scene lengths; estimate() is rough there, tell the user. Up to 1.9.4 song clips were rendered 1.33 s "
         "too long (the lead-in twice), which cost Radeons the most time. Use only songs "
@@ -973,7 +973,11 @@ async def health() -> dict[str, Any]:
     'gpu_busy' (since 1.9.11, checked fresh here, about 3 s): is the GPU free? free=false lists other programs that
     compute on the card or hold much of its memory (busy: name, pid, load_pct, vram_mb); 'others' also lists smaller
     users. Check it FIRST before any GPU work and tell the user when it is not free; NVAI-open itself refuses long
-    video and Studio runs then (gpu_busy) until the user says to compute anyway.
+    video and Studio runs then (gpu_busy) until the user says to compute anyway. With two cards only programs on the
+    card that computes count (since 1.16.0).
+    'second_job' (since 1.16.0): the job a second NVIDIA card (8 GB or more) computes beside current_job: images, sounds,
+    decoding finished LTX-2.5 clips, MiniMax H3 clips up to 5.4 s. A waiting job goes there only when that ends sooner.
+    What it takes over is the user's choice, see compute_engine(second_card).
     'card_setup' (since 1.9.15): not null = the graphics card is another one than NVAI-open was set up for (kind setup),
     is no longer found (missing), has no driver (driver) or is new and already works (new: other models may suit it
     better, see list_models recommended). Pass 'title' and 'text' on to the user before any GPU work: with setup and
@@ -1021,7 +1025,8 @@ async def free_vram(restart: bool = False) -> dict[str, Any]:
 
 @_tool()
 async def compute_engine(engine: str | None = None, sdcpp_backend: str | None = None,
-                         minimax_engine: str | None = None, vulkan_vram_gb: float | None = None) -> dict[str, Any]:
+                         minimax_engine: str | None = None, vulkan_vram_gb: float | None = None,
+                         second_card: list[str] | None = None, install: str | None = None) -> dict[str, Any]:
     """Reads or sets what computes images and videos (since 0.5.35; the same choice as Models -> Your hardware and
     the memory bar in the web interface). Call it without arguments to read the state.
 
@@ -1043,6 +1048,14 @@ async def compute_engine(engine: str | None = None, sdcpp_backend: str | None = 
             the default: `vulkan_vram.recommended_gb` in the state, worked out before every job from the card's memory minus
             what other programs hold minus a reserve. A smaller number leaves room for other programs and makes large or
             long videos slower. `vulkan_vram` is null on cards where nothing computes through Vulkan.
+        second_card: what a second NVIDIA card (8 GB or more) takes off the strongest one (since 1.16.0), any of "clips"
+            (decodes finished LTX-2.5 clips while the strongest card computes the next one, and computes MiniMax H3 clips
+            with tela), "jobs" (images, sounds, music and prompt expansion beside a long video) and "text" (its language
+            model expands the prompts for FLUX 3 and MOSS-Image, the next one ahead). [] = the second card rests. All three
+            are on by default. `second` in the state shows the choice; `second.text.missing` names the model whose small
+            language model is not installed yet (download_model, ask first), without it FLUX 3 prompts stay on the main card.
+            `second.clips.missing`: the second card lacks tela for MiniMax clips.
+        install: "tela" downloads tela for the second card (about 600 MB, ask first); the main card keeps what it uses.
 
     Only the options listed in `engines` and `backends` run on this card. A missing program downloads on the first
     switch (Vulkan 30 MB, CUDA about 1 GB with its runtime): `install` shows the progress and `ready` turns true when
@@ -1052,13 +1065,23 @@ async def compute_engine(engine: str | None = None, sdcpp_backend: str | None = 
     """
     async with await _client() as c:
         body = {k: v for k, v in (("engine", engine), ("sdcpp_backend", sdcpp_backend),
-                                  ("minimax_engine", minimax_engine), ("vulkan_vram_gb", vulkan_vram_gb)) if v is not None}
-        if not body:
-            return (await c.get("/api/engine")).json()
-        r = await c.put("/api/engine", json=body)
+                                  ("minimax_engine", minimax_engine), ("vulkan_vram_gb", vulkan_vram_gb),
+                                  ("install", install)) if v is not None}
+        if install is not None and len(body) > 1:
+            return {"ok": False, "error": "install: call it on its own, without another choice"}
+        if second_card is not None:
+            unknown = sorted(set(second_card) - {"clips", "jobs", "text"})
+            if unknown:
+                return {"ok": False, "error": f"second_card: {', '.join(unknown)} (possible: clips, jobs, text)"}
+            r = await c.put("/api/gpus", json={"second": {u: u in second_card for u in ("clips", "jobs", "text")}})
+            if r.status_code >= 400:
+                return {"ok": False, "error": r.json().get("detail", r.text)}
+        r = await (c.put("/api/engine", json=body) if body else c.get("/api/engine"))
         if r.status_code >= 400:
             return {"ok": False, "error": r.json().get("detail", r.text)}
-        return {"ok": True, **r.json()}
+        second = (await c.get("/api/gpus")).json().get("second") or {}
+        return {**({"ok": True} if body or second_card is not None else {}), **r.json(),
+                **({"second": second} if second.get("available") else {})}
 
 
 @_tool(reads=True)
@@ -2709,8 +2732,8 @@ async def generate_video(
 
     Takes one to several minutes, depending on the model. The frame count is rounded to the
     grid the model requires (Wan 4n+1, LTX 8n+1). Blocks until done (up to 65 min of render time;
-    queue time does not count). Long renders -- 1080p with quality='dfr' takes ~4 min for 5 s and ~9 min for 8 s on
-    an RTX 5060 Ti 16 GB (since 1.10.0) -- or several clips in a row: pass wait=False, which returns the
+    queue time does not count). Long renders -- 1080p with quality='dfr' takes ~2 min for 5 s and ~6 min for 15 s on
+    an RTX 5060 Ti 16 GB (since 1.16.0) -- or several clips in a row: pass wait=False, which returns the
     job_id at once, then call job_status(job_id, wait_s=600) until done. A blocking call that runs
     out of time also returns pending=true with the job_id instead of an error; never submit again.
 
@@ -2768,8 +2791,8 @@ async def generate_video(
         second fish"). LTX exaggerates reactions: "he flinches briefly, his head and shoulders jerk
         back" looked like a sneeze, so describe them small and physical;
       - no extend_asset_id (see there); keep explosions, flying dirt and hands away from the face;
-      - on a 16 GB card at most 8 s (193 frames) in 1920x1088 with quality='dfr' (373 s with Spark);
-        10 s no longer fit into the graphics memory and crawl. Build longer scenes from parts.
+      - in 1920x1088 with quality='dfr' at most 20 s (481 frames) on a 16 GB card and 10 s (241) on 8 GB (NVIDIA
+        from RTX 30, others 8 s on 16 GB): longer ones leave the graphics memory and crawl. Build longer scenes from parts.
 
     MINIMAX H3: see the instructions (license!). Leave width, height, frames and fps empty: they then come from
     the model (features.sizes[0], features.default_frames, 24 fps; frames on the 17k+5 grid, 124 = 5.2 s, up to
@@ -2880,7 +2903,7 @@ async def generate_video(
         temporal_upscale: LTX-2.5 with quality='dfr': double frame rate at the same
             duration (24 -> 48 fps).
         fast_decode: LTX-2.5: decode with the convolutional VAE (features.fast_decode), measured 5 s at 1080p in
-            about 33 instead of 77 s; the picture is a little more contrasty, no seams. Default off: the
+            about 20 instead of 72 s; the picture is a little more contrasty, no seams. Default off: the
             diffusion decoder is the more faithful one; use it for drafts and long runs.
         auto_duration: LTX-2.5: the model picks the length from the described action
             (1-20 s); `frames` is ignored. Write pauses ("a beat of silence") into the
@@ -2933,7 +2956,7 @@ async def generate_video(
             count the new part, the clip is 24 frames longer (meta.carry_frames). Join the two with
             a crossfade over those frames (studio_command edit.conform does that for chained scenes).
             Not together with a start or end image, loop, sound, extend_asset_id or 48 fps.
-        draft: True (since 1.10.0) computes only the first stage of the finished clip (LTX-2.5 84 instead of 240 s for
+        draft: True (since 1.10.0) computes only the first stage of the finished clip (LTX-2.5 38 instead of 107 s for
             5 s in 1080p, MiniMax H3 'refine' 303 instead of 418 s): soft, with the real motion, faces and sound.
             finalize_video(asset_id) then finishes exactly
             this clip. Models with features.draft_stage; not with an end image, a loop, a layout or an extension.
@@ -3271,6 +3294,7 @@ GUIDE_TOPICS: dict[str, tuple[str, ...] | str] = {
     "workflow": ("Workflow", "Run times"),
     "hardware": ("VRAM: one card, one model", "Remote GPU: a rented server computes"),
     "remote_gpu": ("Remote GPU: a rented server computes",),
+    "performance": "PERFORMANCE.md",
     "licenses": ("Licenses",),
     "errors": ("Reading errors correctly",),
 }
@@ -3292,11 +3316,12 @@ GUIDE_ABOUT = {
     "workflow": "the order of a job and the run times",
     "hardware": "graphics cards, their memory, and rented servers",
     "remote_gpu": "the rules for jobs on a rented server",
+    "performance": "what makes it fast: where the seconds of a clip go, every option with its measured gain, two graphics cards, what was tried and dropped",
     "licenses": "licenses and commercial use",
     "errors": "what the error messages mean",
 }
 GUIDE_NAMES = {"musicvideo": "music_video", "music": "music_video", "green_screen": "greenscreen", "keying": "greenscreen",
-               "minimax_h3": "minimax", "minimax_quality": "minimax", "h3": "minimax", "instructions": "rules"}
+               "speed": "performance", "fast": "performance", "optimization": "performance", "minimax_h3": "minimax", "minimax_quality": "minimax", "h3": "minimax", "instructions": "rules"}
 RESOURCE_BYTES = 30_000  # ein Teil einer MCP-Ressource; dort ist das Programm des Agenten nicht bekannt
 
 
@@ -3691,7 +3716,7 @@ async def estimate(kind: str, params: dict[str, Any] | None = None) -> dict[str,
                                  if feats["draft_final"].get("final_beyond") == "unmeasured" else
                                  "on cards with up to 16 GB the picture can jump midway; split it into several clips or "
                                  "compute it at 768p"))
-        fits = (feats.get("mp_frames") or {}).get("dfr" if p.get("quality") == "dfr" else "standard")
+        fits = (feats.get("mp_frames") or {}).get("standard" if p.get("quality") != "dfr" else "dfr48" if p.get("temporal_upscale") else "dfr")
         if fits and w and w * h / 1e6 * frames > fits:
             deviations.append(f"too long for this card's graphics memory at {w}x{h}: up to {fits / (w * h / 1e6) / fps:.1f} s fit, "
                               "beyond that it takes many times longer; compute shorter clips, then extend_asset_id or "

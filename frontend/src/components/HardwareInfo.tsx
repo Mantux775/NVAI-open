@@ -8,6 +8,7 @@ import { api, type CardSetup, type HardwareDevice, type HardwareInfo } from '../
 import { CardChangeBox } from './CardChange'
 import { EngineChoice, engineShort, useEngine } from './EngineChoice'
 import { GpuPicker, useGpusChanged } from './GpuPicker'
+import { TwoCards } from './TwoCards'
 import { useRemoteActive } from './RemoteGpu'
 import { decimal, t } from '../i18n'
 
@@ -114,6 +115,7 @@ export function HardwareSection({ card, onSwitching, onSetup }: {
       {open && (
         <div className="folder-body small">
           {!remote && <GpuPicker onSwitching={() => onSwitching?.()} />}
+          <TwoCards full />
           {/* Rechenweg (seit 0.5.35): ComfyUI oder stable-diffusion.cpp über CUDA/Vulkan, nur was hier läuft */}
           <EngineChoice />
           <p>{d.name

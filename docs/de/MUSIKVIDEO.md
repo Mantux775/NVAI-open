@@ -103,11 +103,11 @@ Grafikspeicher passen, bleibt es bei 1,4 s.
 Szene für Szene oder alle auf einmal erzeugen (Videos mit Startbild zuerst). Jeden Take prüfen, bevor du ihn wählst:
 die Prüfung unter dem Take (Bewegung, Gesichtsgröße, stehender Anfang), die Augen vergrößert, jede sichtbare Hand.
 
-**Auf einer Karte mit 16 GB auf die Länge samt Vorlauf achten.** Eine Szene mit Startbild rechnet 1,4 s länger (den
-Vorlauf überspringt der Schnitt), und in 1080p mit höchster Qualität tragen 16 GB seit 1.10.0 rund 8,5 s am Stück: 5 s
-brauchten 4 Minuten, 8 s 8:40 Minuten; 10 s passten nicht mehr und krochen, weil der Grafiktreiber Speicher auslagerte.
-Szenen mit Startbild dürfen dort also bis rund 7 s lang sein; das Studio warnt an jeder längeren und bietet an, sie zu
-kürzen. Clips aus der Zeit bis 1.9.4, die dem Song folgen, können den Vorlauf doppelt enthalten; „An den Song
+**Auf einer Karte mit 16 GB oder weniger auf die Länge samt Vorlauf achten.** Eine Szene mit Startbild rechnet 1,4 s
+länger (den Vorlauf überspringt der Schnitt). In 1080p mit höchster Qualität tragen 16 GB 20 s am Stück und 8 GB 10 s
+(NVIDIA ab RTX 30, seit 1.16.0; andere Karten mit 16 GB rund 8,5 s). Auf einer RTX 5060 Ti brauchen 5 s 1:47 Minuten,
+8 s 2:52, 12 s 4:36 und 15 s 6:15. Was nicht mehr passt, kriecht, weil der Grafiktreiber Speicher auslagert; das Studio
+warnt an jeder solchen Szene und bietet an, sie zu kürzen. Clips aus der Zeit bis 1.9.4, die dem Song folgen, können den Vorlauf doppelt enthalten; „An den Song
 angleichen“ findet sie.
 
 ### 8. Übernehmen
@@ -204,7 +204,7 @@ Kamera, Ton.
 | Gesichtsgröße | ab 70 px Augenabstand bei 1080 Zeilen für Gesang; unter 40 px zerfällt es |
 | Ton je Einstellung | Gesang: Song; Band und Action: Begleitung; Intro: eigener Ton |
 | Mischung | Song auf A1 unangetastet, Clips stumm, Effekte unter der Musik |
-| Karte mit 16 GB in 1080p | Szenen mit Startbild bis rund 7 s (mit 1,4 s Vorlauf höchstens 8,5 s gerechnet) |
+| Karte mit 16 GB in 1080p | Szenen mit Startbild bis rund 18 s (mit 1,4 s Vorlauf höchstens 20 s gerechnet), mit 8 GB bis rund 8 s |
 | AMD Radeon (ROCm) | Projekt 1280 × 720 in Standardqualität, ohne DFR (wählt der Assistent): 5 s brauchten auf einer RX 9060 XT rund 6 min, 1080p stürzte ab; Szenen mit Startbild bis rund 3,6 s |
 
 ## Für Agenten: alles über MCP

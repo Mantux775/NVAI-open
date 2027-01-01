@@ -63,6 +63,7 @@ Copy-Item "$repo\docs\MUSIC_VIDEO.md" "$app\docs\"
 Copy-Item "$repo\docs\GREENSCREEN.md" "$app\docs\"
 # ... since 1.9.14 the MiniMax H3 page with the overview for agents, guide("minimax")
 Copy-Item "$repo\docs\MINIMAX_QUALITY.md" "$app\docs\"
+Copy-Item "$repo\docs\PERFORMANCE.md" "$app\docs\"
 
 # Web interface - must be built beforehand (npm run build); testers need no Node
 # A plain `vite build` empties dist, and the check player goes missing with it: only `npm run build` makes both

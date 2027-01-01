@@ -1925,10 +1925,10 @@ function SceneFine({ p, s, model, models, update }: {
             )}
           </div>
           {f?.fast_decode && (
-            <label className="st-check" title={t('Schnell: Das Faltungs-VAE dekodiert 5 s in 1080p in rund 33 statt 77 s (720p: 16 statt 34 s), das Bild wird '
-            + 'etwas kontrastreicher. Genau: der Diffusions-Decoder von LTX-2.5. Beide ohne Nähte.',
-          'Fast: the convolutional VAE decodes 5 s at 1080p in about 33 instead of 77 s (720p: 16 instead of 34 s), '
-            + 'the picture becomes a little more contrasty. Exact: the diffusion decoder of LTX-2.5. Both without seams.')}>
+            <label className="st-check" title={t('Schnell: Das Faltungs-VAE dekodiert 5 s in 1080p in rund 20 s, das Bild wird etwas kontrastreicher. '
+            + 'Genau: der Diffusions-Decoder von LTX-2.5, auf NVIDIA-Karten ab der RTX 30 rund 23 s, sonst rund dreimal so lang. Beide ohne Nähte.',
+          'Fast: the convolutional VAE decodes 5 s at 1080p in about 20 s, the picture becomes a little more contrasty. '
+            + 'Exact: the diffusion decoder of LTX-2.5, about 23 s on NVIDIA cards from the RTX 30 on, otherwise about three times as long. Both without seams.')}>
               <input type="checkbox" checked={!!params.fast_decode}
                 onChange={(e) => set({ fast_decode: e.target.checked ? true : null })} />
               <span>{t('Schnell dekodieren (Faltungs-VAE, etwas kontrastreicher)', 'Fast decoding (convolutional VAE, a little more contrasty)')}</span>
@@ -2100,6 +2100,8 @@ function generationRows(m: Record<string, any>): [string, string][] {
   if (engine === 'tela') rows.push([t('Rechenweg', 'Engine'), `tela ${m.engine_version || ''}`.trim()])
   else if (engine === 'comfyui') rows.push([t('Rechenweg', 'Engine'), 'ComfyUI'])
   else if (engine) rows.push([t('Rechenweg', 'Engine'), engine])
+  if (m.computed_on) rows.push([t('Karte', 'Card'), String(m.computed_on)])  // seit 1.16.0: nur wenn es die zweite war
+  if (m.decoded_on) rows.push([t('Dekodiert auf', 'Decoded on'), String(m.decoded_on)])
   if (m.dit) rows.push([t('Gewichte (DiT)', 'Weights (DiT)'), String(m.dit).toUpperCase()])
   const acc: string[] = []
   if (engine === 'tela') {

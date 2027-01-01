@@ -19,11 +19,11 @@ import shutil
 import subprocess
 import sys
 import time
-from typing import Any
+from typing import Any, Callable
 
 from pathlib import Path
 
-from . import config, display, memo, remote
+from . import config, display, lanes, memo, remote
 from .i18n import t
 
 # Ergebnis kurz halten: die Karte wechselt nicht waehrend der Laufzeit, aber ein
@@ -48,7 +48,7 @@ def _nvidia() -> list[dict[str, Any]]:
         return []
     try:
         out = subprocess.run(
-            [exe, "--query-gpu=index,name,memory.total,compute_cap", "--format=csv,noheader,nounits"],
+            [exe, "--query-gpu=index,name,memory.total,compute_cap,pci.bus", "--format=csv,noheader,nounits"],
             capture_output=True, text=True, errors="replace", timeout=8, check=True,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         ).stdout.strip()
@@ -64,10 +64,14 @@ def _nvidia() -> list[dict[str, Any]]:
             compute_cap = float(parts[3])
         except (IndexError, ValueError):
             compute_cap = None
+        try:
+            bus = int(parts[4], 16)  # Steckplatz („0x08“): daran erkennt gpu_busy, welche Karte ein Programm benutzt
+        except (IndexError, ValueError):
+            bus = None
         total_mb = int(parts[2])
         cards.append({"index": int(parts[0]), "vendor": "nvidia", "name": parts[1],
                       "vram_total_mb": total_mb, "vram_total_gb": round(total_mb / 1024, 1),
-                      "compute_cap": compute_cap})
+                      "compute_cap": compute_cap, "bus": bus})
     pcie = _nvidia_pcie(exe)
     for card in cards:
         card.update(pcie.get(card["index"], {"pcie_gen": None, "pcie_width": None, "pcie_gbps": None}))
@@ -527,9 +531,78 @@ def _simulated() -> int:
     return n if n > 1 else 0
 
 
+def index_for(role: str) -> int:
+    """Auf welcher Karte eine Aufgabe rechnet; in der zweiten Spur (lanes.py) immer auf der zweiten."""
+    if lanes.second.get() and (card := second_card()) is not None:
+        return card["index"]
+    return assignment()[role]
+
+
 def device_for(role: str) -> int:
     """Die echte Karte fuer eine Aufgabe -- mit NVAI_SIMULATE_GPUS immer Karte 0."""
-    return 0 if _simulated() else assignment()[role]
+    return 0 if _simulated() else index_for(role)
+
+
+SECOND_MIN_GB = 7.5  # eine Karte mit 8 GB meldet 8188 MB
+
+
+# Was die zweite Karte übernimmt, einzeln wählbar (Nutzer 31.12.2026: „sinnvolle auswahl … wie clips parallel rechen, modelle aufteilen
+# (sprach model in die kleine GPU) und weiteres“): clips = fertige LTX-Clips dekodieren und MiniMax-Clips rechnen, jobs = Bilder, Töne und
+# Prompts neben einem langen Auftrag, text = das Sprachmodell liest dort, während das Bild- oder Videomodell auf der Hauptkarte bleibt
+SECOND_USES = ("clips", "jobs", "text")
+
+
+def second_uses() -> dict[str, bool]:
+    """Eigene Wahl aus gpus.json: "second": "off" schaltet alles ab, {"text": false} nur das Genannte."""
+    own = _stored().get("second")
+    if own == "off":
+        return dict.fromkeys(SECOND_USES, False)
+    own = own if isinstance(own, dict) else {}
+    return {use: own.get(use) is not False for use in SECOND_USES}
+
+
+def second_card(use: str | None = None) -> dict[str, Any] | None:
+    """Karte der zweiten Spur (seit 1.16.0), None ohne sie oder abgeschaltet; mit `use` nur, wenn sie genau das übernimmt."""
+    uses = second_uses()
+    return second_candidate() if (uses.get(use, False) if use else any(uses.values())) else None
+
+
+def second_candidate() -> dict[str, Any] | None:
+    """Die staerkste NVIDIA-Karte neben der, die Bilder und Videos rechnet, ab 8 GB und mit Matrix-Einheiten. None mit einer
+    Remote-GPU oder wenn die eigene Verteilung ihr schon eine Aufgabe gibt (dann gilt die Wahl des Nutzers)."""
+    if remote.active():
+        return None
+    cards = list_gpus()
+    if len(cards) < 2:
+        return None
+    roles = assignment()
+    if len(set(roles.values())) > 1:
+        return None
+    rest = [c for c in cards if c["index"] != roles["image"] and c["vendor"] == "nvidia" and not nvidia_unsupported(c)
+            and not no_tensor_cores(c) and (c.get("vram_total_gb") or 0) >= SECOND_MIN_GB]
+    return max(rest, key=strength) if rest else None
+
+
+def second_state() -> dict[str, Any]:
+    """Für die Oberfläche: Gibt es eine Karte, die mitrechnen kann, ist sie an, welche ist es und was übernimmt sie?"""
+    card = second_candidate()
+    return {"available": card is not None, "on": second_card() is not None, "card": card["index"] if card else None,
+            "name": card["name"] if card else None, "vram_gb": card.get("vram_total_gb") if card else None, "uses": second_uses()}
+
+
+def set_second(on: bool | dict[str, bool]) -> None:
+    """Zweite Karte ein- oder ausschalten (True, False) oder einzeln wählen, was sie übernimmt ({"text": false}, Teilangaben genügen);
+    die Verteilung der Aufgaben bleibt, wie sie ist."""
+    if isinstance(on, dict):
+        if unknown := [k for k in on if k not in SECOND_USES]:
+            raise ValueError(t(f"Unbekannte Wahl für die zweite Karte: {unknown[0]} (erlaubt: {', '.join(SECOND_USES)})",
+                               f"Unknown choice for the second card: {unknown[0]} (allowed: {', '.join(SECOND_USES)})"))
+        uses = {**second_uses(), **{k: bool(v) for k, v in on.items()}}
+    else:
+        uses = dict.fromkeys(SECOND_USES, bool(on))
+    data = {k: v for k, v in _stored().items() if k != "second"} or {"auto": True}
+    off = {k: False for k, v in uses.items() if not v}
+    _store_assignment({**data, "second": "off"} if len(off) == len(SECOND_USES) else {**data, "second": off} if off else data)
 
 
 def usage() -> dict[int, int]:
@@ -597,7 +670,7 @@ def strength(card: dict[str, Any]) -> tuple[bool, float, float]:
 @memo.once
 def compute_cap(role: str = "image") -> float | None:
     """CUDA compute capability der Karte fuer eine Aufgabe (8.9 = RTX 40, 12.0 = RTX 50); None bei AMD oder ohne Karte."""
-    index = device_for(role)
+    index = 0 if _simulated() else index_for(role)
     card = next((c for c in list_gpus() if c["index"] == index), None)
     cap = card.get("compute_cap") if card else None
     return float(cap) if cap else None
@@ -668,19 +741,19 @@ def set_assignment(values: dict[str, Any]) -> dict[str, int]:
     """Eigene Verteilung speichern; {"auto": true} schaltet zur Automatik zurueck. {"vendor": "intel", "index": 0} (seit
     1.9.15) laesst alles auf dieser Karte rechnen, auch neben einer GeForce; {"vendor": "auto"} nimmt das zurueck."""
     old = _stored()
-    keep = {"vendor": old["vendor"]} if old.get("vendor") else {}
+    keep = {k: old[k] for k in ("vendor", "second") if old.get(k)}
     if "vendor" in values:
         want, index = values["vendor"], values.get("index")
         mine = [c for c in choices() if c["vendor"] == want]
         if want in (None, "", "auto"):
-            _store_assignment({"auto": True})
+            _store_assignment({"auto": True, **{k: v for k, v in keep.items() if k != "vendor"}})
         elif not mine or (index is not None and index not in [c["index"] for c in mine]):
             raise ValueError(t(f"Diese Grafikkarte steckt nicht im Rechner: {want} {index if index is not None else ''}",
                                f"This graphics card is not in the computer: {want} {index if index is not None else ''}"))
         elif index is None or len(mine) == 1:
-            _store_assignment({"auto": True, "vendor": want})
+            _store_assignment({**keep, "auto": True, "vendor": want})
         else:
-            _store_assignment({**{role: index for role in ROLES}, "auto": False, "vendor": want})
+            _store_assignment({**keep, **{role: index for role in ROLES}, "auto": False, "vendor": want})
         return assignment()
     if values.get("auto") is True:
         _store_assignment({"auto": True, **keep})
@@ -739,7 +812,7 @@ def detect(force: bool = False) -> dict[str, Any] | None:
     cards = list_gpus(force)
     if not cards:
         return None
-    idx = assignment()["image"] if len(cards) > 1 else 0
+    idx = index_for("image") if len(cards) > 1 else 0
     return next((c for c in cards if c["index"] == idx), cards[0])
 
 
@@ -777,6 +850,49 @@ def commit_free_gb() -> float | None:
         return None
     status = _memory_status()
     return round(status.ullAvailPageFile / 1024 ** 3, 1) if status else None
+
+
+def _page_file_limit(lines: list[str], ram: int, disk: Callable[[str], tuple[int, int]]) -> tuple[int, int]:
+    """Höchstgröße aller Auslagerungsdateien und freier Platz auf ihren Laufwerken, in Byte. lines wie in der Registry:
+    „?:\\pagefile.sys“ und „c:\\pagefile.sys 0 0“ verwaltet Windows selbst (bis zum Dreifachen des Arbeitsspeichers, höchstens ein
+    Achtel des Laufwerks), sonst stehen Anfangs- und Höchstgröße in MB dahinter. disk(laufwerk) -> (groß, frei)."""
+    limit = room = 0
+    for line in lines:
+        path, *sizes = line.split()
+        drive = os.environ.get("SystemDrive", "C:") if path.startswith("?") else path[:2]
+        total, free = disk(drive + "\\")
+        top = int(sizes[1]) * 1024 ** 2 if len(sizes) > 1 else 0
+        limit += top or min(max(3 * ram, 4 * 1024 ** 3), total // 8)
+        room += max(0, free - PAGE_FILE_DISK_RESERVE)
+    return limit, room
+
+
+PAGE_FILE_DISK_RESERVE = 10 * 1024 ** 3
+
+
+def commit_room_gb() -> float | None:
+    """Wie commit_free_gb, dazu, was Windows die Auslagerungsdatei noch vergrößern darf (seit 1.16.0): Fordert ein Programm mehr an, als gerade
+    frei ist, wächst sie von selbst (gemessen am 31.12.2026: 67 GB angefordert, 8 mehr als frei, nach 0,1 s bekommen). Nicht für tela:
+    Es prüft vorher selbst, was in diesem Moment frei ist."""
+    free = commit_free_gb()
+    if free is None or os.getenv("NVAI_SIMULATE_COMMIT_GB") or (status := _memory_status()) is None:
+        return free
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,
+                            r"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management") as key:
+            lines = [s for s in winreg.QueryValueEx(key, "PagingFiles")[0] if s.strip()]
+        limit, room = _page_file_limit(lines, status.ullTotalPhys, lambda d: shutil.disk_usage(d)[::2])
+    except (OSError, ValueError, IndexError):
+        return free
+    now = max(0, status.ullTotalPageFile - status.ullTotalPhys)
+    return round(free + max(0, min(limit - now, room)) / 1024 ** 3, 1)
+
+
+def ram_free_gb() -> float | None:
+    """Arbeitsspeicher, den Windows gerade hergeben kann (samt Dateicache), in GiB; None auf anderen Systemen."""
+    status = _memory_status() if sys.platform == "win32" and not os.getenv("NVAI_SIMULATE_COMMIT_GB") else None
+    return round(status.ullAvailPhys / 1024 ** 3, 1) if status else None
 
 
 def ram_gb() -> float | None:

@@ -128,6 +128,7 @@ class SwapMeter:
         self.samples = 0
         self.swap_samples = 0
         self.started = 0.0
+        self.ended = 0.0
         self._task: asyncio.Task[None] | None = None
 
     async def __aenter__(self) -> "SwapMeter":
@@ -136,9 +137,15 @@ class SwapMeter:
             self._task = asyncio.create_task(self._run(), name="nvai-swap-meter")
         return self
 
-    async def __aexit__(self, *exc: Any) -> None:
+    def stop(self) -> None:
+        """Fertig gerechnet: Was danach auf der Karte läuft, gehört schon dem nächsten Auftrag (seit 1.16.0)."""
+        self.ended = self.ended or time.time()
         if self._task is not None:
             self._task.cancel()
+
+    async def __aexit__(self, *exc: Any) -> None:
+        self.stop()
+        if self._task is not None:
             try:
                 await self._task
             except asyncio.CancelledError:
@@ -158,7 +165,7 @@ class SwapMeter:
         return self.swap_samples * SAMPLE_S
 
     def too_slow(self) -> bool:
-        elapsed = max(1.0, time.time() - self.started)
+        elapsed = max(1.0, (self.ended or time.time()) - self.started)
         return self.swap_s >= SWAP_MIN_S and self.swap_s >= SWAP_SHARE * elapsed
 
     def meta(self) -> dict[str, Any]:

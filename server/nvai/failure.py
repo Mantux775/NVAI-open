@@ -117,7 +117,10 @@ def _known(text: str, path: object = None) -> str | None:
 def _lost_engine(log: list[str]) -> str:
     """Das Rechenprogramm antwortet mitten im Auftrag nicht mehr; steht der Grund im Log, gehört er dazu."""
     why = logtail.reason(log)
-    head = _known("\n".join(log[-40:])) or t("Das Rechenprogramm hat mitten im Auftrag aufgehört zu antworten. Noch einmal "
+    # PyTorch half sich noch einmal selbst, ComfyUIs Speicherplan gilt danach aber als gescheitert, und der Prozess endet bei der nächsten
+    # Freigabe (notizen/tempo.md, „Fallen“). Im Log stehen dahinter über hundert Zeilen Absturzbericht
+    full = any("recovered from an allocation failure" in line for line in log)
+    head = _known("out of memory" if full else "\n".join(log[-40:])) or t("Das Rechenprogramm hat mitten im Auftrag aufgehört zu antworten. Noch einmal "
                                             "starten; NVAI-open startet es dafür neu.",
                                             "The compute program stopped responding in the middle of the job. Start again; "
                                             "NVAI-open restarts it for that.")

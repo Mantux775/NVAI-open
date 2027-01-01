@@ -26,6 +26,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -40,7 +41,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from . import comfy, config, db, gpu, i18n, imagesize, jobs, loras, mesh_workers, registry, workflows
+from . import comfy, config, db, display, gpu, i18n, imagesize, jobs, loras, mesh_workers, registry, workflows
 from .i18n import t
 from .schemas import Job
 
@@ -1115,9 +1116,12 @@ def _kill_tree(proc: asyncio.subprocess.Process) -> None:
     if proc.returncode is not None:
         return
     if sys.platform == "win32":
-        # accelerate launch startet das Training als Kindprozess; nur /T beendet beide
-        subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True,
-                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        # accelerate launch startet das Training als Kindprozess, also alle beenden, die von ihm abstammen. Nicht mit
+        # „taskkill /T“ (bis 1.15.0): Das geht nur nach der Elternnummer, und die kann auch bei einem fremden, verwaisten
+        # Programm stehen.
+        for pid in display.family(proc.pid) - {proc.pid}:
+            with contextlib.suppress(OSError):
+                os.kill(pid, signal.SIGTERM)  # unter Windows sofortiges Ende (TerminateProcess)
     with contextlib.suppress(ProcessLookupError):
         proc.kill()
 

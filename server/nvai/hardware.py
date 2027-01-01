@@ -56,7 +56,7 @@ MODEL_REF: dict[str, tuple[float, str]] = {
     "jeveration": (0.21, "image_512"),          # Jeveration: 193-235 ms je Entwurf, nur 512 × 512
 
     "qwenimage": (98, "image_1024"),            # Qwen-Image-2512 NVFP4, 1024², 50 Schritte
-    "flux3": (30, "image_1024"),                # FLUX 3 Klein, 1024², neuer Prompt (bekannter 13–16 s)
+    "flux3": (26, "image_1024"),                # FLUX 3 Klein, 1024², neuer Prompt mit Laden, bis 1.15.0 (seither 20 bis 24 s, bekannter 7 s)
     "krea2": (20, "image_1mp"),
     "sdxl": (20, "image_1024"),                 # SDXL Base, 28 Schritte (Juggernaut, Pony, Illustrious, NoobAI: dieselbe Familie)
     "qwen-image-2.1-int8": (26, "image_1024"),  # 25 Schritte
@@ -65,7 +65,7 @@ MODEL_REF: dict[str, tuple[float, str]] = {
     "boogu-image-edit-nvfp4": (147, "image_1mp"),   # Bearbeiten 832 × 1216
     "moss_image": (51, "image_1mp"),
     "wan21-t2v-1.3b": (117, "video_2s_480"),    # 832 × 480, 33 Bilder, 30 Schritte
-    "ltx25": (159, "video_5s_1080"),            # 1920 × 1088, 5 s, Standard mit INT8-Attention (30.11.; ohne 209 s), DFR 240 s
+    "ltx25": (85, "video_5s_1080"),             # 1920 × 1088, 5 s, Standard, dichte INT8-Attention (31.12.: 81 s mit Spark; bis 1.15.0 159 s)
     "wan22-i2v-a14b": (308, "video_5s_720"),    # 1280 × 720, 5 s, Lightning + INT8-Attention (30.11.; ohne INT8 ~541 s)
     "wan22-t2v-a14b": (288, "video_5s_720"),    # dasselbe aus Text (ohne INT8 541 s)
     # Rapid AIO Mega v12 (Phr00t, VACE, reines fp8): 720p, 5 s, euler_a, INT8 (30.11.; dpmpp_sde 849 s)
@@ -192,9 +192,55 @@ def minimax_factor(entry: dict[str, Any], p: dict[str, Any]) -> float:
         accel = TELA_NVFP4 if nvfp4 else TELA_ACCEL
         if p.get("step_cache") is False:
             accel *= TELA_NO_CACHE
-        return (0.1 + 0.9 * steps / MINIMAX_REF_STEPS) * (accel if sparse else TELA_DENSE)
+        same = 1 / INT8_STEP if not nvfp4 and profile().get("path") == "int8" else 1.0
+        return (0.1 + 0.9 * steps / MINIMAX_REF_STEPS) * (accel if sparse else TELA_DENSE) * same
     faster = (MINIMAX_SPARK if has_sparse and sparse == "spark-attn" else 1.0) * (MINIMAX_CACHE if meta.get("step_cache") else 1.0)
     return (0.1 + 0.9 * steps / MINIMAX_REF_STEPS * lora * faster) * MINIMAX_ACCEL[(has_int8, has_sparse)]
+
+
+# LTX-2.5 rechnet seit 1.16.0 mit eigenem Dekoder und eigenen Blöcken (comfy_nodes/nvai_ltx_decode.py, nvai_ltx_fast.py), die Referenz
+# hat beides. In W4A8 und INT8 („-d“: RTX 30 und 40) rechnet ComfyUI die Matrizen und die Blöcke bringen weniger, ohne beides („“:
+# RTX 20, Radeon) dauert es länger, aus den Teilzeiten vom 31.12.2026: DFR in 1080p 112 und 178 statt 107 s, 720p 40 und 55 statt 38 s
+def ltx_way(model_id: str, cap: float | None = None) -> str:
+    """Was von den eigenen Kernen für LTX-2.5 die Karte nutzt: „-b“ Dekoder und Blöcke in FP4, „-d“ Dekoder und Blöcke um ComfyUIs Matrizen, „“ nichts davon."""
+    if cap is None:
+        if gpu.vendor() != "nvidia" or gpu.cpu_mode():
+            return ""
+        cap = gpu.compute_cap()
+    if (cap or 0.0) < 8.0:
+        return ""
+    return "-b" if (cap or 0.0) >= 12.0 and "nvfp4" in model_id else "-d"
+
+
+def ltx_slower(model_id: str, guided: bool = False) -> float:
+    """Aufschlag auf die Referenzzeit von LTX-2.5 für das, was diese Karte von den eigenen Kernen nicht nutzt."""
+    return {"-b": 1.0, "-d": 1.06 if guided else 1.08, "": 1.65}[ltx_way(model_id)]
+
+
+# Qwen-Image, FLUX 3 und Krea 2 rechnen in NVFP4 seit 1.16.0 mit eigenen Blöcken (comfy_nodes/nvai_image_fast.py). Die Referenzen sind ohne sie
+# gemessen: was von der Zeit bleibt (31.12.2026, RTX 5060 Ti, je ein Bild alt und neu), bei FLUX 3 nur von den Schritten. In INT8 rechnet ComfyUI die
+# Matrizen, die Blöcke bringen weniger (RTX 4060, je Block 15 und 18 %), FLUX 3 bleibt dort ganz bei ComfyUI
+IMAGE_LEFT = {"qwenimage": 0.63, "krea2": 0.67, "flux3": 0.75}
+IMAGE_LEFT_ALL = {**IMAGE_LEFT, "flux3": 0.95}  # am ganzen Auftrag mit neuem Prompt
+IMAGE_LEFT_INT8 = {"qwenimage": 0.87, "krea2": 0.84}
+
+
+def image_way(model_id: str, family: str, cap: float | None = None) -> str:
+    """Womit die Karte dieses Bildmodell rechnet: „-b“ eigene Blöcke in FP4 (NVFP4 auf RTX 50), „-d“ eigene Blöcke um ComfyUIs INT8-Matrizen (ab RTX 30), sonst leer."""
+    if family not in IMAGE_LEFT:
+        return ""
+    if cap is None:
+        if gpu.vendor() != "nvidia" or gpu.cpu_mode():
+            return ""
+        cap = gpu.compute_cap()
+    if "nvfp4" in model_id:
+        return "-b" if (cap or 0.0) >= 12.0 else ""
+    return "-d" if "int8" in model_id and family in IMAGE_LEFT_INT8 and (cap or 0.0) >= 8.0 else ""
+
+
+def image_left(way: str, family: str, whole: bool = False) -> float:
+    """Was mit diesem Rechenweg (image_way) von der Zeit bis 1.15.0 bleibt; whole: ganzer Auftrag mit neuem Prompt, sonst nur die Schritte."""
+    return {"b": IMAGE_LEFT_ALL if whole else IMAGE_LEFT, "d": IMAGE_LEFT_INT8}.get(way[-1:], {}).get(family, 1.0)
 
 
 def _accel_factor(model: Any) -> float:
@@ -405,8 +451,22 @@ def _tela_card() -> bool:
 # Ersatz-Attention, weil ComfyUIs Flash-Attention-Probe auf RDNA 4 scheiterte), geschätzt waren 235 s; Wan 2.2
 # A14B mit Lightning in 1280 × 720, 81 Bilder 487 s, geschätzt waren rund 890 s (Startbild oder Text nicht genannt).
 DEVICE_REF: dict[str, dict[str, tuple[float, str]]] = {
+    # RTX 4060 8 GB an PCIe 4.0 x4 (31.12.2026), geschätzt war das Anderthalb- bis Doppelte: FLUX 3 NVFP4 19 s mit bekanntem Prompt
+    # (bis 1.15.0 28), dazu rund 9 s fürs Ausbauen mit der W4A8-Fassung (INT8 passt nicht hinein: 106 s, jobs.TEXT_SLOW_S); Krea 2 26 bis 30 s (36), MOSS-Image mit
+    # 50 Schritten 75 s samt Ausbau, LTX-2.5 W4A8 in 1280 × 704, 5 s mit Ton, 122 s samt Laden
+    "rtx-4060": {
+        "flux3": (28, "image_1024"),
+        "krea2": (28, "image_1024"),
+        "moss_image": (75, "image_1024"),
+        "ltx25": (64, "video_5s_720"),  # seit 1.16.0 mit eigenem Dekoder, davor 122 s
+        # mit tela aus dem Arbeitsspeicher (INT8): „Bestes Bild“ 5,2 s in 492 s neben der RTX 5060 Ti, 1280 × 704 in 316 s; geschätzt
+        # waren 615 und 416 s, bei nur zwei wartenden Clips hätte sie deshalb keinen genommen
+        "minimax_h3": (660, "video_5s_768"),
+        "minimax_h3_ref2va": (660, "video_5s_768"),
+        "expand_prompt": (9, ""),
+    },
     "rx-9060-xt-16": {
-        "ltx25": (349, "video_5s_720"),
+        "ltx25": (340, "video_5s_720"),  # gemessen 349 s, seit 1.16.0 speichert NVAI-open schneller
         "wan22-t2v-a14b": (487, "video_5s_720"),
         "wan22-i2v-a14b": (487, "video_5s_720"),
     },
@@ -415,7 +475,7 @@ DEVICE_REF: dict[str, dict[str, tuple[float, str]]] = {
     # mit neuem Prompt 23,6 s (bekannter Prompt 4,7 s), LTX-2.5 INT8 in 1920 × 1088, 5 s, Standard 107,6 s (DFR 152 s)
     "rtx-4080-super@32": {
         "flux3": (24, "image_1024"),
-        "ltx25": (108, "video_5s_1080"),
+        "ltx25": (76, "video_5s_1080"),  # gemessen 107,6 s mit ComfyUIs Dekoder, umgerechnet auf den eigenen
         "longcat_avatar": (513, "video_5s_720"),
     },
 }
@@ -455,12 +515,14 @@ def estimates(models: list[Any]) -> dict[str, dict[str, Any]]:
         dev = device_ref(m.id, m.family or "", prof.get("catalog_id"), prof.get("vram_gb"))
         if dev:
             ref = dev  # auf diesem Kartenmodell gemessen (seit 1.8.3), mit seiner eigenen Aufgabe (Format)
-            seconds = dev[0] * _accel_factor(m)
+            # ohne INT8-Attention gemessen, wo die Karte sie nicht kann: der Aufschlag steckt schon darin
+            seconds = dev[0] * (_accel_factor(m) if int8_attention_here() or (m.family or "") in MINIMAX_FAMILIES else 1.0)
         else:
-            seconds = ref[0] / speed_for(prof, m.family or "") * _accel_factor(m)
+            seconds = ref[0] / speed_for(prof, m.family or "") * _accel_factor(m) * (ltx_slower(m.id) if m.family == "ltx25" else 1.0)
+            seconds *= image_left(image_way(m.id, m.family or ""), m.family or "", True)
         rough_here = ((m.family or "") in MINIMAX_FAMILIES and not int8_attention_here()
                       or (m.family or "") in ROUGH_REF and not dev)
-        if m.fits_vram == "nein" and smaller:
+        if m.fits_vram == "nein" and smaller and not dev:
             seconds *= 1.5  # wird je Schritt nachgeladen (gpu.fits); auf der Referenz schon in den Messwerten
         out[m.id] = {"seconds": round(seconds, 1), "task": ref[1],
                      "measured": (prof["catalog_id"] == REFERENCE_ID and (m.family or "") not in ROUGH_REF) or bool(dev),

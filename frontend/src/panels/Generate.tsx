@@ -4274,10 +4274,10 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
             { value: 'fast', label: t('Schnell (Faltungs-VAE, etwas kontrastreicher)', 'Fast (convolutional VAE, a little more contrasty)'),
               disabled: !vfeat?.fast_decode }]}
           onChange={(v) => setFastDecode(v === 'fast')}
-          title={t('Schnell: Das Faltungs-VAE dekodiert 5 s in 1080p in rund 33 statt 77 s (720p: 16 statt 34 s), das Bild wird '
-            + 'etwas kontrastreicher. Genau: der Diffusions-Decoder von LTX-2.5. Beide ohne Nähte.',
-          'Fast: the convolutional VAE decodes 5 s at 1080p in about 33 instead of 77 s (720p: 16 instead of 34 s), '
-            + 'the picture becomes a little more contrasty. Exact: the diffusion decoder of LTX-2.5. Both without seams.')
+          title={t('Schnell: Das Faltungs-VAE dekodiert 5 s in 1080p in rund 20 s, das Bild wird etwas kontrastreicher. '
+            + 'Genau: der Diffusions-Decoder von LTX-2.5, auf NVIDIA-Karten ab der RTX 30 rund 23 s, sonst rund dreimal so lang. Beide ohne Nähte.',
+          'Fast: the convolutional VAE decodes 5 s at 1080p in about 20 s, the picture becomes a little more contrasty. '
+            + 'Exact: the diffusion decoder of LTX-2.5, about 23 s on NVIDIA cards from the RTX 30 on, otherwise about three times as long. Both without seams.')
             + (vfeat?.fast_decode ? '' : t(' Das Faltungs-VAE (1,45 GB) fehlt noch: unter „Modelle“ bei LTX-2.5 „Zusätze laden“.',
               ' The convolutional VAE (1.45 GB) is still missing: “Download extras” for LTX-2.5 under “Models”.'))}
           display={effFastDecode ? t('Schnell dekodieren', 'Fast decoding') : t('Genau dekodieren', 'Exact decoding')} />,
@@ -4357,7 +4357,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     // Zu lang für den Grafikspeicher dieser Karte (features.mp_frames, seit 1.10.0)
     const fits = isLtx25 && way !== 'extend' && !effAudio && !effAuto ? vfeat?.mp_frames : undefined
     const mp = (vidSize.w * vidSize.h) / 1e6
-    const room = fits?.[effQuality === 'dfr' ? 'dfr' : 'standard'] ?? 0
+    const room = (effQuality !== 'dfr' ? fits?.standard : effTemporal ? fits?.dfr48 ?? fits?.dfr : fits?.dfr) ?? 0
     if (mode === 'video' && fits && mp * ltxFrames > room) {
       const secs = Math.floor(room / mp / ltxFps)
       return (

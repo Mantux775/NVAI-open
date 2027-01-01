@@ -28,6 +28,10 @@ uv pip install --python $py -r (Join-Path $comfy "requirements.txt")
 # keine Haar-Kaskaden mehr. Ohne Abhängigkeiten, damit numpy bleibt, wie ComfyUI es braucht.
 uv pip install --python $py --no-deps "opencv-python-headless>=4.10,<5"
 
+# LTX-2.5 schneller dekodieren und auf RTX 50 schneller rechnen (seit 1.16.0, server/nvai/comfy_nodes/nvai_ltx_decode.py
+# und nvai_ltx_fast.py): eigene Kerne in Triton (MIT). Fassung passend zu PyTorch 2.14 (triton 3.8), ohne Visual Studio.
+uv pip install --python $py --no-deps "triton-windows==3.8.0.post29"
+
 Write-Host "== Check ==" -ForegroundColor Cyan
 & $py -c "import torch; print('torch', torch.__version__); print('cuda', torch.cuda.is_available()); print('device', torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'n/a'); print('capability', torch.cuda.get_device_capability(0) if torch.cuda.is_available() else 'n/a')"
 

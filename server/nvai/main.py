@@ -679,6 +679,8 @@ async def health(gpu: bool = False) -> dict[str, Any]:
         "active_models": await asyncio.to_thread(registry.get_active_models),  # kann Hugging Face fragen, s. o.
         "queue_depth": jobs.queue_depth(),
         "current_job": jobs.current_job_id(),
+        # rechnet gleichzeitig auf der zweiten Karte (seit 1.16.0, lanes.py), sonst null
+        "second_job": jobs.second_job_id(),
         "download_queue_depth": jobs.download_queue_depth(),
         "current_download": jobs.current_download_id(),
         "hf_token": registry.hf_token() is not None,
@@ -764,12 +766,17 @@ def _gpus_overview() -> list[dict[str, Any]]:
 async def get_gpus() -> dict[str, Any]:
     """Karten und Zuordnung: image (Bildmodelle), text (Sprachmodelle: Prompt-Upsampler,
     Prompt ausbauen), mesh (3D). Experimentell seit 0.5."""
+    from . import tela
     return {"gpus": _gpus_overview(), "assignment": gpu_info.assignment(),
             "recommended": gpu_info.recommended(), "auto": gpu_info.is_auto(),
             "vendor": gpu_info.vendor(),
             # Alle eigenen Karten im Rechner, auch anderer Hersteller (seit 1.9.15): „Auf welcher Karte rechnen?“
             "cards": await asyncio.to_thread(card_change.options), "chosen_vendor": gpu_info.chosen_vendor(),
             "separate_text_backend": gpu_info.separate_text_backend(),
+            # Zweite Karte (seit 1.16.0): {"available", "on", "card", "name", "vram_gb", "uses": {"clips", "jobs", "text"}}
+            # "text": für welche Modelle sie Prompts liest und was dafür fehlt; "clips": ob ihr für MiniMax-Clips tela fehlt
+            "second": {**gpu_info.second_state(), "text": await asyncio.to_thread(jobs.second_text_state),
+                       "clips": await asyncio.to_thread(tela.second_state)},
             "upsampler": jobs.upsampler_fit()}
 
 
@@ -778,7 +785,18 @@ async def put_gpus(body: dict[str, Any]) -> dict[str, Any]:
     """Neue Zuordnung speichern ({"image": 1, ...}, Teilangaben genuegen) oder mit
     {"auto": true} zur automatischen Verteilung zurueck. {"vendor": "intel", "index": 0} (seit 1.9.15) nimmt alles auf
     diese Karte; braucht sie eine andere Einrichtung, geht das nur mit POST /api/setup/runtime (409). Laufende Backends
-    werden beendet und starten beim naechsten Job auf der neuen Karte -- deshalb nur, wenn gerade nichts rechnet."""
+    werden beendet und starten beim naechsten Job auf der neuen Karte -- deshalb nur, wenn gerade nichts rechnet.
+    {"second": true|false} (seit 1.16.0): ob die zweite Karte mitrechnet, oder einzeln {"second": {"clips": true, "jobs": true,
+    "text": false}} (Teilangaben genügen): clips = Clips parallel (fertige LTX-Clips dekodieren, MiniMax-Clips rechnen), jobs = Bilder,
+    Töne und Prompts neben einem langen Auftrag, text = das Sprachmodell liest dort. Das geht jederzeit, ein laufender Auftrag dort
+    wird noch fertig."""
+    if set(body) == {"second"}:
+        want = body["second"]
+        try:
+            await asyncio.to_thread(gpu_info.set_second, want if isinstance(want, dict) else bool(want))
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return await get_gpus()
     if jobs.current_job_id():
         raise HTTPException(409, t("Gerade läuft ein Job. Danach noch einmal versuchen.",
                                    "A job is running. Please try again afterwards."))
@@ -1092,8 +1110,18 @@ async def put_engine(body: dict[str, Any]) -> dict[str, Any]:
     "minimax_engine": "auto"|"tela"|"comfyui", "vulkan_vram_gb": Zahl|null}, Teilangaben genuegen). Gilt ab dem naechsten
     Auftrag; fehlt das Programm, laedt der Server es (state()["install"]). minimax_engine (seit 1.9.11, tela.py): Rechenweg
     fuer MiniMax H3. vulkan_vram_gb (seit 1.9.15): wie viel Grafikspeicher sd.cpp ueber Vulkan belegen darf, null oder 0 =
-    automatisch (state()["vulkan_vram"]["recommended_gb"], aus dem freien Speicher ermittelt)."""
+    automatisch (state()["vulkan_vram"]["recommended_gb"], aus dem freien Speicher ermittelt). {"install": "tela"} (seit
+    1.16.0) laedt tela fuer die zweite Karte, ohne die Wahl fuer die staerkste zu aendern."""
     from . import tela
+    if "install" in body:
+        if body["install"] != "tela" or not await asyncio.to_thread(tela.card_ok):
+            raise HTTPException(400, f"install: {body['install']}")
+        if await asyncio.to_thread(engine.missing, "tela") is not None:
+            engine.start_install("tela")
+            if (engine.missing("tela") or {}).get("loading") is False:
+                raise HTTPException(409, t("Gerade lädt schon ein anderes Programm. Danach noch einmal versuchen.",
+                                           "Another program is downloading right now. Please try again afterwards."))
+        return await asyncio.to_thread(engine.state)
     for key, allowed in (("engine", engine.ENGINES), ("sdcpp_backend", engine.BACKENDS),
                          ("minimax_engine", tela.ENGINES)):
         if body.get(key) is not None and body[key] not in allowed:
@@ -2233,7 +2261,7 @@ async def expand_prompt(req: ExpandPromptRequest) -> ExpandPromptResult:
                     detail = t("Prompt ausbauen dauerte zu lange.", "Expanding the prompt took too long.")
                 raise HTTPException(504, detail)
     finally:
-        if jobs.current_job_id() != job.id:
+        if not jobs.is_running(job.id):
             db.delete_job(job.id)
     if current is None or current.status != "done" or not current.params.get("expanded"):
         detail = (current.error if current else None) or t("abgebrochen", "cancelled")
@@ -2259,7 +2287,7 @@ async def _expand_text(params: dict[str, Any], limit: float = 900.0) -> str:
                 raise HTTPException(504, t("Das Drehbuch dauerte zu lange (Warteschlange der Grafikkarte?).",
                                            "The storyboard took too long (GPU queue?)."))
     finally:
-        if jobs.current_job_id() != job.id:
+        if not jobs.is_running(job.id):
             db.delete_job(job.id)
     if current is None or current.status != "done":
         raise HTTPException(500, (current.error if current else None) or t("abgebrochen", "cancelled"))
@@ -2416,7 +2444,7 @@ async def delete_job(job_id: str, forever: bool = False) -> dict[str, Any]:
     job = db.get_job(job_id)
     # Auch Exporte und VHS-Aufbereitung (eigene Warteschlange) und Downloads: Ein laufender Auftrag liefe weiter und
     # legte am Ende ein Asset ohne Verlaufseintrag an. Wartende darf man löschen, sie werden dann übersprungen.
-    if jobs.current_job_id() == job_id or (job is not None and job.status == "running"):
+    if jobs.is_running(job_id) or (job is not None and job.status == "running"):
         raise HTTPException(409, t("Dieser Job läuft gerade. Erst abbrechen, dann löschen.",
                                    "This job is running right now. Cancel it first, then delete it."))
     # Was ein Studio-Projekt benutzt, bleibt (als Asset ohne Auftrag), sonst fehlte dort der Clip; sonst wird auch im
@@ -3334,7 +3362,8 @@ if _frontend_dist.exists():
 def run() -> None:
     import uvicorn
 
-    uvicorn.run(app, host=config.API_HOST, port=config.API_PORT, log_level="info")
+    # Frist beim Beenden wie in serve.py: Ohne sie wartet uvicorn auf jede offene Verbindung, und ComfyUI bleibt liegen
+    uvicorn.run(app, host=config.API_HOST, port=config.API_PORT, log_level="info", timeout_graceful_shutdown=5)
 
 
 if __name__ == "__main__":

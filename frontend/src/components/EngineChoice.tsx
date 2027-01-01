@@ -280,9 +280,17 @@ export function EngineChoice({ onChanged }: { onChanged?: () => void }) {
       )}
       {st.vulkan_vram && <VulkanMemory v={st.vulkan_vram} busy={busy} onChange={(n) => set({ vulkan_vram_gb: n })} />}
       {mm && (
-        <>
+        // zugeklappt, damit das Menü kurz bleibt (Wunsch des Nutzers); ein Punkt zeigt, dass eine
+        // empfohlene Fassung zum Laden bereitsteht
+        <details className="gpu-tasks engine-more">
+          <summary>
+            MiniMax H3: {mm.choice === 'auto' ? `Auto (${mm.auto === 'comfyui' ? 'ComfyUI' : 'tela'})` : mm.choice === 'tela' ? 'tela' : 'ComfyUI'}
+            {((mm.nvfp4?.missing.length ?? 0) > 0 || (mm.int4?.missing.length ?? 0) > 0) && (
+              <span className="badge">{t('Fassung empfohlen', 'version recommended')}</span>
+            )}
+          </summary>
           <label className="engine-row">
-            <span>MiniMax H3</span>
+            <span>Engine</span>
             <select value={mm.choice} disabled={busy}
               onChange={(e) => set({ minimax_engine: e.target.value as MinimaxEngine })}>
               {mm.choices.map((id) => <option key={id} value={id}>{minimaxLabel(id, mm)}</option>)}
@@ -313,7 +321,7 @@ export function EngineChoice({ onChanged }: { onChanged?: () => void }) {
             <p className="engine-tip muted small">{t(`INT4-Fassung für tela ist da und wird genutzt (empfohlen bei ${int4Ram} GB Arbeitsspeicher).`,
               `The INT4 version for tela is installed and used (recommended with ${int4Ram} GB of system memory).`)}</p>
           ))}
-        </>
+        </details>
       )}
       {inst && !inst.error && (
         <div className="engine-install">

@@ -220,7 +220,7 @@ def list_jobs(limit: int = 50, offset: int = 0, exclude: str | None = None, fold
         args.append(asset_kind)
     q = "SELECT * FROM jobs" + (" WHERE " + " AND ".join(where) if where else "")
     with _lock:
-        rows = _c().execute(q + " ORDER BY created_at DESC LIMIT ? OFFSET ?", (*args, limit, offset)).fetchall()
+        rows = _c().execute(q + " ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?", (*args, limit, offset)).fetchall()
     return [_row_to_job(r) for r in rows]
 
 
@@ -229,7 +229,7 @@ def recent_done_jobs(kind: str, limit: int = 400) -> list[tuple[str, dict[str, A
     die Schätzungen des Assistenten (wizard.py, seit 0.5.28)."""
     with _lock:
         rows = _c().execute("SELECT kind, params, started_at, finished_at FROM jobs WHERE kind = ? AND status = 'done' "
-                            "ORDER BY created_at DESC LIMIT ?", (kind, limit)).fetchall()
+                            "ORDER BY created_at DESC, rowid DESC LIMIT ?", (kind, limit)).fetchall()
     out = []
     for r in rows:
         try:
@@ -390,7 +390,7 @@ def list_assets(kind: str | None = None, limit: int = 100, offset: int = 0, medi
         where.append("(nvai_fold(prompt) LIKE ? OR nvai_fold(filename) LIKE ? OR nvai_fold(meta) LIKE ?)")
         args += [pattern, pattern, pattern]
     q = "SELECT * FROM assets" + (" WHERE " + " AND ".join(where) if where else "")
-    q += " ORDER BY created_at DESC LIMIT ? OFFSET ?"
+    q += " ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?"
     args += [limit, offset]
     with _lock:
         rows = _c().execute(q, args).fetchall()
@@ -400,7 +400,7 @@ def list_assets(kind: str | None = None, limit: int = 100, offset: int = 0, medi
 def assets_for_job(job_id: str) -> list[Asset]:
     with _lock:
         rows = _c().execute(
-            "SELECT * FROM assets WHERE job_id = ? ORDER BY created_at", (job_id,)
+            "SELECT * FROM assets WHERE job_id = ? ORDER BY created_at, rowid", (job_id,)
         ).fetchall()
     return [_row_to_asset(r) for r in rows]
 

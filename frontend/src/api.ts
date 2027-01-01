@@ -822,11 +822,12 @@ export interface ModelFeatures {
   /** Größtes Format, das auf dieser Karte sicher durchlief (seit 1.6.2: LTX-2.5 auf Radeons 1280 × 704); darüber
    *  warnt Generieren unter der Formatwahl */
   size_caution?: { max: [number, number] }
-  /** LTX-2.5 auf NVIDIA-Karten unter 10 GB (seit 1.9.16): DFR in 1080p passt nicht in den Grafikspeicher */
+  /** LTX-2.5 auf kleinen NVIDIA-Karten (seit 1.9.16): DFR in 1080p passt nicht in den Grafikspeicher; ab wie viel GB es geht, steht in dfr_needs_gb */
   dfr_caution?: boolean
+  dfr_needs_gb?: number
   /** LTX-2.5 (seit 1.10.0): Megapixel mal Bilder, die je Qualität in den Grafikspeicher dieser Karte passen; darüber
    *  weicht Windows in den Arbeitsspeicher aus, und der Clip dauert ein Vielfaches */
-  mp_frames?: { dfr: number; standard: number }
+  mp_frames?: { dfr: number; standard: number; dfr48?: number }
   /** Turbo-LoRAs (MiniMax H3): Schritte, Shift, Sampler; immer nur eine aktiv */
   turbo: { steps: number; shift?: number[]; sampler?: string; scheduler?: string; ref_image_size?: string }
   /** MiniMax H3 (seit 1.9.15): „Bestes Bild“, zwei Durchgänge mit NVIDIAs Refiner (quality "refine"); fehlen
@@ -865,6 +866,8 @@ export interface Health {
   active_models: Record<GenKind, string | null>
   queue_depth: number
   current_job: string | null
+  /** rechnet gleichzeitig auf der zweiten Karte (seit 1.16.0) */
+  second_job?: string | null
   download_queue_depth: number
   current_download: string | null
   hf_token: boolean
@@ -1714,6 +1717,21 @@ export function errorText(body: string): string {
 }
 
 /** Welche Upsampler-Fassung die Karte der Sprachmodelle bekommt und ob sie ganz hineinpasst. */
+/** Was die zweite Karte übernimmt (seit 1.16.0): Clips parallel, Bilder und Ton nebenher, das Sprachmodell */
+export type SecondUse = 'clips' | 'jobs' | 'text'
+export interface SecondCard {
+  available: boolean
+  on: boolean
+  card: number | null
+  name?: string | null
+  vram_gb?: number | null
+  uses?: Record<SecondUse, boolean>
+  /** ready: Modelle, deren Prompts sie lesen kann; missing: Zusatzdatei, ohne die FLUX 3 dort nicht liest */
+  text?: { ready: string[]; missing: { model_id: string; size_gb: number } | null } | null
+  /** null ohne MiniMax-Modell; missing: Ihr fehlt noch tela, das MiniMax-Clips dort rechnet */
+  clips?: { missing: { size_mb: number; loading: boolean; error: string | null } | null } | null
+}
+
 export interface UpsamplerFit {
   variant: 'int8' | 'w4a8' | 'bf16'
   need_gb: number
@@ -1763,10 +1781,13 @@ export const api = {
   gpus: () =>
     req<{ gpus: GpuInfo[]; assignment: Record<GpuRole, number>; vendor: GpuInfo['vendor'] | null; cards?: GpuChoice[];
       separate_text_backend: boolean; recommended?: Record<GpuRole, number>; auto?: boolean
+      /** zweite Karte, die der stärksten Arbeit abnimmt (seit 1.16.0) */
+      second?: SecondCard
       upsampler?: UpsamplerFit | null }>('/api/gpus'),
   /** Teilangaben verschieben einzelne Aufgaben; {auto: true} stellt die automatische Verteilung her; {vendor, index} (seit
    *  1.9.15) nimmt alles auf diese Karte. Danach laden die Anzeigen neu (useGpusChanged). */
-  setGpus: (a: Partial<Record<GpuRole, number>> | { auto: true } | Pick<GpuChoice, 'vendor' | 'index'>) =>
+  setGpus: (a: Partial<Record<GpuRole, number>> | { auto: true } | { second: boolean | Partial<Record<SecondUse, boolean>> }
+    | Pick<GpuChoice, 'vendor' | 'index'>) =>
     req<{ assignment: Record<GpuRole, number>; separate_text_backend: boolean; auto?: boolean }>(
       '/api/gpus', { method: 'PUT', body: JSON.stringify(a) },
     ).then((r) => { window.dispatchEvent(new Event('nvai-gpus')); return r }),
@@ -1813,8 +1834,9 @@ export const api = {
   /** Rechenweg für Bilder und Videos (seit 0.5.35) */
   engine: () => req<EngineState>('/api/engine'),
   /** vulkan_vram_gb (seit 1.9.15): null = automatisch */
+  /** install (seit 1.16.0): tela für die zweite Karte laden, ohne die Wahl der stärksten zu ändern */
   setEngine: (a: { engine?: EngineId; sdcpp_backend?: 'auto' | SdcppBackend; minimax_engine?: MinimaxEngine;
-    vulkan_vram_gb?: number | null }) =>
+    vulkan_vram_gb?: number | null } | { install: 'tela' }) =>
     req<EngineState>('/api/engine', { method: 'PUT', body: JSON.stringify(a) })
       // Menü der Speicher-Anzeige und „Deine Hardware“ können zugleich offen sein: beide zeigen den neuen Stand (useEngine)
       .then((r) => { window.dispatchEvent(new CustomEvent('nvai-engine', { detail: r })); return r }),

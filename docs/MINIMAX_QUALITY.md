@@ -373,6 +373,7 @@ on other cards `estimate()` gives the time.
 | Lively shot: shouting, big gestures, a shaking car | LTX-2.5 DFR from the start image | MiniMax moved head, body and face 21 to 47 % as much in six shots |
 | Calm close-up with speech, without the two extra files | MiniMax H3 FL2VA at 1920 × 1088 in one pass, `quality="standard"` | face about 200 px wide or more (medium close-up or closer); 2.3 s in 3:28 min (NVFP4) or 4:14 min (INT8) |
 | Several takes to choose from, then the best one sharp | `draft=True`, then `finalize_video` for the chosen one | 5.2 s: about 4:30 min each, then about 3:15 min (tela 5:00 and 2:40 min) |
+| Several clips on a computer with two NVIDIA cards (since 1.16.0) | submit them all at once and leave `seed` empty | the second card computes whole clips of up to 5 s with tela ([details](CARDS.md#two-nvidia-cards)): three in 11:02 instead of about 16 min; with a `seed` a clip stays with the first card |
 | Up to 10.1 s in one piece | the same with `quality="refine"` in ComfyUI 0.50 | 13:39 min, 44 GB of system RAM; `features.draft_final.final_max_frames` names the limit |
 | Two speakers in the picture | MiniMax H3, speakers `(S1)` and `(S2)` | not measured |
 | Wide shot with small faces, chase | not MiniMax on 16 GB | below about 150 px head height the eyes go wrong with every model; plan closer, cut into shots |

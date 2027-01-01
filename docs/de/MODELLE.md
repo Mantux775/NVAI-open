@@ -46,7 +46,7 @@ Gemma 4 (Apache-2.0), alle Teile von Wan 2.2 stehen unter Apache-2.0.
 | Dieselbe Figur oder dasselbe Objekt in mehreren Bildern | **FLUX 3** mit Referenzbild |
 | Mehrere Objekte an festen Positionen | **FLUX 3** mit Bounding-Boxen |
 | Startbilder, in denen Richtung und Bauweise stimmen müssen (Fahrzeuge in einer Verfolgung, eine Figur in einem Rahmen) | **MiniMax H3-Image** (in EU, UK, Südkorea und USA eigene Lizenz nötig), die Karten als `<Picture n>` |
-| Schnelle Entwürfe | **Jeveration** (8 Entwürfe in ~2,5 s, NVIDIA 16 GB, dann „⇧ Fertigstellen“), FLUX 3 (13–16 s), Krea 2 (~20 s) oder `qwen-image-2512-lightning` (~17 s) |
+| Schnelle Entwürfe | **Jeveration** (8 Entwürfe in ~2,5 s, NVIDIA 16 GB, dann „⇧ Fertigstellen“), FLUX 3 (~8 s), Krea 2 (~11 s) oder `qwen-image-2512-lightning` (~17 s) |
 | Nur ein paar Worte Prompt | erst **✨ Prompt ausbauen**, dann jedes Modell |
 | Video mit Ton | **LTX-2.5** |
 | Video mit Ton für private Projekte, wenn du Zeit hast | **MAGI-2** (nur nicht kommerziell, 134 GB, rund 15 Minuten für 5 s) |
@@ -492,8 +492,8 @@ Speicher passte.
 
 **INT8-Attention für Bilder (seit 1.6.0, ein Schalter):** Im Klappmenü der Speicher-Anzeige oben rechnet „INT8-Attention
 auch für Bilder“ die Attention von Qwen-Image-2512, FLUX 3 Klein und Krea 2 in INT8, wie es LTX-2.5 und Wan schon tun.
-Gemessen auf der RTX 5060 Ti, warm, gleiche Seeds: Qwen 50 Schritte 73,5 statt 88,7 s, FLUX 3 6,7 statt 7,9 s, Krea 2
-14,3 statt 15,4 s. Bei gleichem Seed entsteht ein anderes Bild (die Schrift stimmte in allen acht Bildern mit Schrift,
+Gemessen auf der RTX 5060 Ti mit 1.16.0, 1024 × 1024, warm: Qwen 50 Schritte 46 statt 53 s, FLUX 3 12 % und Krea 2
+5 % weniger Zeit. Bei gleichem Seed entsteht ein anderes Bild (die Schrift stimmte in allen acht Bildern mit Schrift,
 ein Seilgriff saß falsch), deshalb ist er aus. Er erscheint auf NVIDIA ab RTX 20 und auf Radeons mit eingeschaltetem
 RDNA-Schalter.
 
@@ -522,10 +522,10 @@ RTX 20 (sie entpackte W4A8 Schicht für Schicht), auf RTX 50 NVFP4.
 
 | Weg | Parameter | Gemessen |
 |---|---|---|
-| Text zu Video | – | 5 s in 1280 × 704 in 76 s, 1920 × 1088 in rund 160 s |
-| Startbild | `image_asset_id` | 5 s in 1280 × 704 in 86 s |
-| Start- und Endbild | `end_image_asset_id` | 5 s in 1280 × 704 in 104 s; erstes und letztes Bild treffen die zwei Bilder |
-| Schleife | `loop=True` | 4 s in 78 s mit INT8-Attention; nur mit ruhiger Kamera, sonst zerfallen die letzten Bilder |
+| Text zu Video | – | 5 s in 1280 × 704 in 36 s, 1920 × 1088 in rund 81 s |
+| Startbild | `image_asset_id` | 5 s in 1280 × 704 in 41 s |
+| Start- und Endbild | `end_image_asset_id` | 5 s in 1280 × 704 in 55 s, 5 s in 1920 × 1088 in rund 115 s; erstes und letztes Bild treffen die zwei Bilder |
+| Schleife | `loop=True` | 4 s in 1280 × 704 in 40 s, 5 s in 1920 × 1088 in 111 s; nur mit ruhiger Kamera, sonst zerfallen die letzten Bilder |
 | Vorgegebener Ton | `audio_asset_id` | 20 s Blasmusik → ein Clip von 20 s in 1024 × 576 in 270 s, der Ton unverändert. LTX-2.5 bewegt die Lippen 0,09 bis 0,25 s zu früh; seit 1.11.0 wird das ausgeglichen (`lip_delay_ms`) |
 | Mehrere Einstellungen | `expand_prompt(target="video_multishot")` | 8 s in 1280 × 704 in 113 s, zwei Einstellungen mit sauberem Schnitt, dieselbe Person |
 | Verlängern | `extend_asset_id` | 5 s + 4 s in 1920 × 1088 in 212 s, keine sichtbare Naht |
@@ -533,18 +533,18 @@ RTX 20 (sie entpackte W4A8 Schicht für Schicht), auf RTX 50 NVFP4.
 | Länge automatisch | `auto_duration=True` | eine Tür, die langsam aufgeht: 3 s |
 | Layout to Render (seit 0.5.36) | `guide_asset_id` | eine graue Blocking-Animation, 57 Bilder in 1280 × 704, in 101 s |
 | Schnellere Attention (vorgewählt) | `int8_attention` | NVIDIA ab RTX 20: 1080p 5 s in 168 statt 209 s, DFR mit Startbild 300 statt 404 s, 720p 5 s in 76 statt 93 s, Schleife 78 statt 94 s; dieselben Gesichter, gleich scharf |
-| Spark, Sparse Attention (vorgewählt seit 1.14.0) | `sparse_attention`, `"off"` rechnet ohne | Ab RTX 30, 1080p mit DFR: 5 s in 217 statt 249 s, 8 s in 6:13 min, ohne Spark reichen 16 GB nicht und es dauert 24 min. Je länger der Clip, desto mehr spart es; bei Endbild und Schleife ohne Wirkung |
-| Nahtloses Dekodieren (seit 1.6.1) | automatisch | ComfyUIs gekacheltes Dekodieren gab dem Decoder von LTX-2.5 je Block von 64 Bildern neues Rauschen: In einem 5-s-Clip waren die Bilder bei 2,3 und 4,7 s eine Überlagerung zweier Fassungen, ein Viertel weniger scharf, und danach änderte sich das Gesicht. NVAI-opens eigener Knoten dekodiert den Clip zeitlich in einem Stück, in derselben Zeit (5 s in 1080p in rund 78 s) |
+| Spark, Sparse Attention (vorgewählt seit 1.14.0) | `sparse_attention`, `"off"` rechnet ohne | Ab RTX 30, 1080p mit DFR: 5 s in 107 statt 140 s, 8 s in 172 s, 15 s in 375 s. Je länger der Clip, desto mehr spart es; seit 1.16.0 auch mit Endbild, Schleife und 48 B/s |
+| Nahtloses Dekodieren (seit 1.6.1) | automatisch | ComfyUIs gekacheltes Dekodieren gab dem Decoder von LTX-2.5 je Block von 64 Bildern neues Rauschen: In einem 5-s-Clip waren die Bilder bei 2,3 und 4,7 s eine Überlagerung zweier Fassungen, ein Viertel weniger scharf, und danach änderte sich das Gesicht. NVAI-opens eigener Knoten dekodiert den Clip zeitlich in einem Stück, seit 1.16.0 mit eigenen Rechenkernen: 5 s in 1080p in 23 statt 69 s auf NVIDIA-Karten ab der RTX 30 ([wie](TEMPO.md#der-decoder-von-ltx-25)). Seine Kacheln überlappen um 128 Pixel und lassen den äußeren Rand weg, wo der Decoder um bis zu 42 von 255 Stufen danebenliegt: keine Stufen in Helligkeit oder Farbe, wo zwei Kacheln aneinanderstoßen |
 
 ![Das Gesicht bei 2,25 bis 2,42 s eines 5-s-Clips, aus demselben Latent dekodiert: bis 1.6.0 ist Bild 56 eine Überlagerung und danach ändert sich das Gesicht, in 1.6.1 bleibt es gleich](../images/ltx-decode-161-de.jpg)
 
-**Schnell dekodieren (seit 1.7.0, `fast_decode`):** Unter den Video-Zusätzen nimmt „Dekodieren: schnell“ das Faltungs-VAE von LTX-2.5 (1,45 GB, „Zusätze laden“) statt des Diffusions-Decoders, ebenfalls zeitlich am Stück. Gemessen für 5 s: in 1080p dekodiert in 32,6 statt 76,7 s, in 720p in 15,8 statt 33,9 s (samt Laden und verlustfreier Kopie), ein ganzer 720p-Auftrag 74 statt 87 s, die Karte höchstens 8,8 GB. Das Bild wird etwas kontrastreicher und farbiger (34 dB zum genauen Decoder), keine Nähte. Gut für Entwürfe und lange Läufe; der genaue Decoder bleibt die Vorgabe.
+**Schnell dekodieren (seit 1.7.0, `fast_decode`):** Unter den Video-Zusätzen nimmt „Dekodieren: schnell“ das Faltungs-VAE von LTX-2.5 (1,45 GB, „Zusätze laden“) statt des Diffusions-Decoders, ebenfalls zeitlich am Stück und auf einer NVIDIA-Karte ohne Kacheln. 5 s in 1080p sind in 20 s dekodiert, in 720p in 8 s. Der genaue Decoder braucht auf einer NVIDIA-Karte ab der RTX 30 seit 1.16.0 nur 23 und 10 s, dort lohnt sich der schnelle also kaum; auf anderen Karten spart er rund zwei Drittel der Dekodierzeit. Der Decoder braucht höchstens 5,5 GB, das schafft auch eine Karte mit 8 GB. Das Bild wird etwas kontrastreicher und farbiger (34 dB zum genauen Decoder), keine Nähte. Gut für Entwürfe und lange Läufe; der genaue Decoder bleibt die Vorgabe.
 
 ![Derselbe 720p-Clip bei Bild 60: links der genaue Diffusions-Decoder, rechts das schnelle Faltungs-VAE](../images/ltx-fast-decode-de.jpg)
 
 - **Höchste Qualität (DFR)** (`quality="dfr"`): Vorgabe, sobald das Detail-LoRA von Lightricks installiert ist.
-  Gesichter und Stoffe bleiben über den ganzen Clip scharf (Kantenschärfe nach 2 s 625 statt 211), dafür rund
-  anderthalbmal so lang (5 s in 1080p: rund 240 statt 160 s, mit INT8-Attention). Nicht mit Endbild oder Schleife.
+  Gesichter und Stoffe bleiben über den ganzen Clip scharf (Kantenschärfe nach 2 s 625 statt 211), in rund
+  33 % mehr Zeit (5 s in 1080p: rund 107 statt 81 s). Nicht mit Endbild oder Schleife.
 
 ![Das Gesicht nach 2 s in voller Auflösung: DFR in 0.5.8, der Standardweg und DFR in 0.5.9](../images/dfr-before-after-de.jpg)
 

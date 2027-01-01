@@ -12,10 +12,17 @@ import functools
 from contextvars import ContextVar
 from typing import Any, Callable, Iterator, TypeVar
 
+from . import lanes
+
 F = TypeVar("F", bound=Callable[..., Any])
 _store: ContextVar[dict[Any, Any] | None] = ContextVar("nvai_memo", default=None)
 # Wofür die Antwort gilt: dieser PC oder eine Remote-GPU (remote.py setzt es), beides kann in einem Aufruf vorkommen
 context: Callable[[], Any] = lambda: None
+
+
+def where() -> tuple[Any, bool]:
+    """Wo gerade gerechnet wird: dieser PC oder eine Remote-GPU, Hauptkarte oder zweite Spur."""
+    return context(), lanes.second.get()
 
 
 @contextlib.contextmanager
@@ -45,7 +52,7 @@ def value(key: Any, make: Callable[[], Any]) -> Any:
     store = _store.get()
     if store is None:
         return make()
-    key = (key, context())
+    key = (key, where())
     if key not in store:
         store[key] = make()
     return store[key]

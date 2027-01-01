@@ -75,10 +75,9 @@ Das Setup prüft Grafikkarte und Treiber und warnt, wenn es keine passende Karte
   Mit einer unterstützten Karte oder einem aktuellen Treiber richtet „NVAI-open reparieren“ die Grafikkarte wieder ein.
 - **Mehrere Karten:** Alles rechnet auf der stärksten Karte oder auf der, die du unter „Auf welcher Karte rechnen?“ wählst
   (Menü der Speicher-Anzeige, „Modelle“ → „Deine Hardware“ und Einrichtungsassistent; seit 1.9.15 auch zwischen GeForce,
-  Radeon und Arc im selben Rechner, [Einzelheiten](KARTEN.md#andere-karte-oder-mehrere)). Bei mehreren Karten eines
-  Herstellers bekommen Bildmodelle, Sprachmodelle und 3D unter „Modelle“ → „Grafikkarten“ auf Wunsch eine eigene Karte. In
-  unserem Test mit zwei Karten brachte das Aufteilen keinen Gewinn
-  ([Issue #1](https://github.com/Mantux775/NVAI-open/issues/1#issuecomment-6373776729)).
+  Radeon und Arc im selben Rechner, [Einzelheiten](KARTEN.md#andere-karte-oder-mehrere)). Bei zwei NVIDIA-Karten
+  nimmt die zweite der ersten von selbst Arbeit ab: vier 5-s-Clips in 1080p in 9:17 statt 13:05 Minuten
+  ([so geht es](KARTEN.md#zwei-nvidia-karten)).
 - **Später eine andere Karte:** Seit 1.9.15 merkt NVAI-open das beim nächsten Start und bietet an, sich dafür umzustellen;
   eine Neuinstallation ist nicht nötig ([Einzelheiten](KARTEN.md#andere-karte-oder-mehrere)).
 

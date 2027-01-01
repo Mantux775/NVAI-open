@@ -333,8 +333,11 @@ async def _video_edit(job: Job, ctx: JobContext) -> list[str]:
             "prompt": prompt, "seed": seed, "width": gw, "height": gh, "frames": frames, "fps": fps,
             "start_image": comfy.stage_input(start),
             "int8_attention": bool((feats.get("recommended") or {}).get("int8_attention")),
+            "sparse_attention": (feats.get("recommended") or {}).get("sparse_attention"),
             "master": False,
         }
+        if pp["sparse_attention"] and not await comfy.has_node(workflows.CACHE_NODE):
+            pp["sparse_attention"] = None  # älteres ComfyUI, etwa auf einem gemieteten Server
         if mode != "pose_edit":
             pp["motion_video"] = comfy.stage_input(source)
         kept = await _keep(ctx, pp, source, start, instruction, tmp, label) if mode == "restyle" else {"keep": False}

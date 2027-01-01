@@ -313,7 +313,7 @@ class GenerateVideoRequest(BaseModel):
     temporal_upscale: bool = Field(
         False, description="LTX-2.5 mit quality=dfr: doppelte Bildrate bei gleicher Dauer (24 -> 48 fps)")
     fast_decode: bool = Field(
-        False, description="LTX-2.5: schnell dekodieren mit dem Faltungs-VAE (1080p 5 s rund 33 statt 77 s), "
+        False, description="LTX-2.5: schnell dekodieren mit dem Faltungs-VAE (1080p 5 s rund 20 statt 72 s), "
                            "Bild etwas kontrastreicher; sonst der genauere Diffusions-Decoder")
     auto_duration: bool = Field(
         False, description="LTX-2.5: Laenge aus dem Prompt vorhersagen; frames gilt dann nicht")

@@ -75,8 +75,8 @@ export function AttentionSwitches({ onChanged }: { onChanged: () => void }) {
           <span>
             <b>{t('INT8-Attention auch für Bilder', 'INT8 attention for images too')}</b>
             <span className="muted small">
-              {t('Qwen-Image, FLUX 3 und Krea 2 rechnen 7 bis 21 % schneller (gemessen auf einer RTX 5060 Ti). Bei gleichem Seed entsteht ein anderes Bild.',
-                'Qwen-Image, FLUX 3 and Krea 2 compute 7 to 21 % faster (measured on an RTX 5060 Ti). The same seed gives a different picture.')}
+              {t('Qwen-Image, FLUX 3 und Krea 2 rechnen 5 bis 14 % schneller (gemessen auf einer RTX 5060 Ti). Bei gleichem Seed entsteht ein anderes Bild.',
+                'Qwen-Image, FLUX 3 and Krea 2 compute 5 to 14 % faster (measured on an RTX 5060 Ti). The same seed gives a different picture.')}
             </span>
           </span>
         </label>

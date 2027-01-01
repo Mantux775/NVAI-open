@@ -1323,9 +1323,6 @@ LTX25_SIGMAS_1 = "1.0, 0.99375, 0.9875, 0.98125, 0.975, 0.909375, 0.725, 0.42187
 LTX25_SIGMAS_2 = "0.85, 0.7250, 0.4219, 0.0"
 LTX25_SIGMAS_DFR2 = "0.909375, 0.725, 0.421875, 0.0"
 LTX25_SIGMAS_DFR3 = "0.975, 0.909375, 0.725, 0.421875, 0.0"
-# Aus video_ltx2_5_t2v.json. Bei CFG 1 wirkt er nicht; die FLF-Vorlage bringt einen langen mit, der
-# sichtbar aus einer anderen Demo stammt ("JUST DO IT", Mikrofon) -- nicht uebernommen.
-LTX25_NEGATIVE = "pc game, console game, video game, cartoon, childish, ugly"
 LTX25_MAX_SECONDS = 20.0
 # Latent-Kette (seit 0.5.17): So viele Bilder des vorigen Clips stehen fest am Anfang des neuen (1 + 3 x 8 = 4
 # Latent-Bilder, wie Lightricks' ltx-pipelines verketten). Gemessen 30.10.: Die Naht ragte dann nur 1,4-1,6-fach ueber
@@ -1476,8 +1473,7 @@ class _LTX:
             from . import minimax
             self.model = [self.add("BlockSparseAttention", model=self.model, **minimax.spark_inputs()), 0]
         self.pos_text = self.add("CLIPTextEncode", text=self.p["prompt"], clip=self.clip)
-        self.neg_text = self.add("CLIPTextEncode", text=self.p.get("negative_prompt") or LTX25_NEGATIVE,
-                                 clip=self.clip)
+        self.neg_text = self.pos_text  # cfg 1: ComfyUI rechnet die Gegenprobe nicht, sie zu kodieren kostete 2,5 s
         name = self.p.get("audio_input")
         if name:
             # Ton vorgegeben: auf die Videolaenge kuerzen (LTXVEmptyLatentAudio rechnet mit
@@ -1697,20 +1693,20 @@ class _LTX:
 
     def decode(self, video: Ref, tile: int, temporal_size: int, temporal_overlap: int) -> str:
         """Video-Latent zu Bildern. LTX-2.5 mit NVAILTXDecode, wenn das laufende ComfyUI ihn kennt (jobs setzt dann
-        p["seamless_decode"]): ein Rauschen für das ganze Video, zeitlich am Stück, räumlich 512er-Kacheln. Sonst
+        p["seamless_decode"]): ein Rauschen für das ganze Video, zeitlich am Stück, räumlich ohne Nähte. Sonst
         ComfyUIs VAEDecodeTiled wie bisher (bei LTX-2.5 mit Nähten an den Zeitblöcken, siehe LTX_DECODE_NODE)."""
         if self.p.get("fast_decode") and not self.is23:
             # Schnell dekodieren (seit 1.7.0): Faltungs-VAE, zeitlich am Stück (in Zeitblöcken hätte es dieselben
             # Nähte an Bild 56/112); ohne den eigenen Knoten über VAEDecodeTiled mit einem Block länger als das Video
             conv: Ref = [self.add("VAELoader", vae_name=LTX25_CONV_VAE), 0]
             if self.p.get("seamless_decode"):
-                return self.add(LTX_DECODE_NODE, samples=video, vae=conv, tile_size=LTX25_DECODE_TILE, overlap=64,
+                # die Kacheln gelten nur, wenn das ganze Bild nicht in den Grafikspeicher passt
+                return self.add(LTX_DECODE_NODE, samples=video, vae=conv, tile_size=LTX25_DECODE_TILE, overlap=128,
                                 temporal_size=0)
-            return self.add("VAEDecodeTiled", samples=video, vae=conv, tile_size=tile, overlap=64,
+            return self.add("VAEDecodeTiled", samples=video, vae=conv, tile_size=tile, overlap=128 if tile >= 512 else 64,
                             temporal_size=4096, temporal_overlap=8)
         if self.p.get("seamless_decode") and not self.is23:
-            return self.add(LTX_DECODE_NODE, samples=video, vae=self.vae, tile_size=LTX25_DECODE_TILE, overlap=64,
-                            temporal_size=0)
+            return self.add(LTX_DECODE_NODE, samples=video, vae=self.vae, **LTX25_SEAMLESS)
         return self.add("VAEDecodeTiled", samples=video, vae=self.vae, tile_size=tile, overlap=64,
                         temporal_size=temporal_size, temporal_overlap=temporal_overlap)
 
@@ -1792,7 +1788,11 @@ class _LTX:
                              image=self.image(name), frame_idx=idx, strength=0.7)
             pos, neg, lat = [guide, 0], [guide, 1], [guide, 2]
         av = self.add("LTXVConcatAVLatent", video_latent=lat, audio_latent=self.audio_latent(length))
-        guider = self.add("LTXVDualCFGGuider", model=self.model, positive=pos, negative=neg,
+        seen: tuple[Ref, Ref] = (pos, neg)
+        if start_image or end_image:  # seit 1.16.0: die Bilder voll in der Attention, sonst rechneten weder Spark noch INT8
+            whole = self.add(FULL_GUIDE_NODE, positive=pos, negative=neg)
+            seen = ([whole, 0], [whole, 1])
+        guider = self.add("LTXVDualCFGGuider", model=self.model, positive=seen[0], negative=seen[1],
                           video_cfg=1.0, audio_cfg=1.0)
         # Wie in der Vorlage: Euler Ancestral ohne Rauschen (eta 0) -- im Ergebnis ein Euler-Schritt.
         sampler = self.add("SamplerEulerAncestral", eta=0.0, s_noise=1.0)
@@ -1888,12 +1888,15 @@ class _LTX:
             kf3 = self.add("LTXVAddGeneratedKeyframes", positive=[kfg, 0], negative=[kfg, 1], vae=self.vae,
                            latent=[kfg, 2], interval_frames=LTX25_KEYFRAME_INTERVAL, keyframes=lat3,
                            frame_indices="")
-            cond3 = self.add("LTXVConditioning", positive=[kf3, 0], negative=[kf3, 1],
-                             frame_rate=2 * self.cond_fps)
-            frozen = self.add("LTXVFreezeLatent", latent=[s2, 1])
+            rate = 2 * self.cond_fps
+            known = LTX_RATE_HIGH if rate > LTX_RATE_LOW else rate
+            cond3 = self.add("LTXVConditioning", positive=[kf3, 0], negative=[kf3, 1], frame_rate=known)
+            cond3 = self.add(DOUBLE_RATE_NODE, positive=[cond3, 0], negative=[cond3, 1], audio=[s2, 1], speed=round(rate / known, 4))
+            frozen = self.add("LTXVFreezeLatent", latent=[cond3, 2])
             av3 = self.add("LTXVConcatAVLatent", video_latent=[kf3, 2], audio_latent=[frozen, 0])
             g3 = self.add("CFGGuider", model=[detail, 0], positive=[cond3, 0], negative=[cond3, 1], cfg=1.0)
-            s3 = self.sample([av3, 0], LTX25_SIGMAS_DFR3, g3, euler, self.seed, "d3", "3/3")
+            stir = self.add("SamplerEulerAncestral", eta=LTX_RATE_ETA, s_noise=1.0)
+            s3 = self.sample([av3, 0], LTX25_SIGMAS_DFR3, g3, stir, self.seed, "d3", "3/3")
             sk3 = self.add("LTXVSeparateGeneratedKeyframes", positive=[kf3, 0], negative=[kf3, 1],
                            latent=[s3, 0], keyframes_to_batch=False)
             crop3 = self.add("LTXVCropGuides", positive=[sk3, 0], negative=[sk3, 1], latent=[sk3, 2])
@@ -2537,12 +2540,22 @@ MASTER_NODE = "NVAISaveMaster"
 MASTER_PREFIX = "nvai_master"
 # Rauschmaske 1 fuer DFR aus Text (nvai/comfy_nodes/nvai_video.py, siehe _LTX.dfr)
 FULL_MASK_NODE = "NVAIFullNoiseMask"
+# Stufe mit doppelter Bildrate wie im Original (seit 1.16.0, ebenda); Lightricks: „rates the model never saw (48, 50, 120, ...) decode as a
+# motion spike at each latent border followed by a stall. Anything above 30 snaps to 60“. Dazu gehört ihr Abtaster mit frischem Rauschen je
+# Schritt: Mit reinem Euler war in einer ruhigen Szene jedes sechste Bild doppelt (30 von 192), so noch eines (1.1.2027, notizen/tempo.md)
+DOUBLE_RATE_NODE = "NVAIDoubleRate"
+# Seit 1.16.0, Endbild und Schleife (comfy_nodes/nvai_video.py): Führungsbilder voll in der Attention, wie im Original
+FULL_GUIDE_NODE = "NVAIFullGuides"
+LTX_RATE_LOW, LTX_RATE_HIGH = 30.0, 60.0
+LTX_RATE_ETA = 0.5
 # Zwischenstände (seit 1.6.0, resume.py): sichern nach einer Stufe, laden statt sie neu zu rechnen
 CHECKPOINT_NODE = "NVAILatentCheckpoint"
 LOAD_CHECKPOINT_NODE = "NVAILoadLatentCheckpoint"
 # Nahtloses Dekodieren des LTX-2.5-VAE (Diffusions-Decoder, nvai/comfy_nodes/nvai_ltx_decode.py, 5.12.2026): ComfyUIs
 # VAEDecodeTiled gab jedem Zeitblock eigenes Rauschen, an den Blockgrenzen wechselten Gesicht und Feinzeichnung.
 LTX_DECODE_NODE = "NVAILTXDecode"
+# Größte Kachel und Überlappung dafür (seit 1.16.0, vorher 512/64 mit sichtbaren Stufen an den Kachelrändern)
+LTX25_SEAMLESS = {"tile_size": 768, "overlap": 128, "temporal_size": 0}
 # Faltungs-VAE für „Schnell dekodieren“ (seit 1.7.0, optionale Datei fast_decode der LTX-2.5-Einträge)
 LTX25_CONV_VAE = "ltx-2.5-video-vae-conv-bf16.safetensors"
 # Wege mit Zwischenständen: LTX-2.5 (Standard, Endbild/Schleife, DFR) und Wan 2.2 A14B (zwei Experten)
@@ -2574,6 +2587,56 @@ def _wan_resume(graph: Graph, entry: dict[str, Any], p: dict[str, Any], seed: in
     graph["31"] = {"class_type": CHECKPOINT_NODE, "inputs": {
         "latent": ["12", 0], "path": resume.stage_path(p, "w2"), "tag": t2, "label": "2/2"}}
     graph["13"]["inputs"]["samples"] = ["31", 0]
+
+
+_DECODERS = (LTX_DECODE_NODE, "VAEDecodeTiled", "VAEDecode", "LTXVAudioVAEDecode")
+# Was beim Dekodieren nicht mehr vorkommen darf, damit es sich abtrennen lässt: Sampler, Diffusionsmodell, Text-Encoder
+_COMPUTES = ("KSampler", "SamplerCustom", "UNETLoader", "CheckpointLoader", "CLIPLoader", "DualCLIPLoader", "CLIPTextEncode")
+
+
+def _needed(graph: Graph, ends: list[str]) -> set[str]:
+    """Diese Knoten und alles, wovon sie abhängen."""
+    seen: set[str] = set()
+    todo = list(ends)
+    while todo:
+        nid = todo.pop()
+        if nid in seen or nid not in graph:
+            continue
+        seen.add(nid)
+        todo += [str(v[0]) for v in graph[nid].get("inputs", {}).values()
+                 if isinstance(v, (list, tuple)) and len(v) == 2 and str(v[0]) in graph]
+    return seen
+
+
+def split_decode(graph: Graph, folder: str | None) -> tuple[Graph, Graph] | None:
+    """Einen Videograph vor dem Dekodieren teilen (seit 1.16.0): Teil 1 rechnet und sichert die fertigen Latents (Bild und Ton) in
+    `folder`, Teil 2 lädt sie, dekodiert und speichert. Teil 2 braucht weder Diffusionsmodell noch Text-Encoder und passt damit auf
+    eine zweite Karte mit 8 GB. Geschnitten wird direkt vor dem Decoder, nicht an der letzten gesicherten Stufe: DFR schneidet
+    dahinter noch seine Führungsbilder ab und bräuchte dafür den Text-Encoder. None, wenn danach noch ein Modell rechnet."""
+    if not folder:
+        return None
+    ends = [nid for nid, n in graph.items() if str(n.get("class_type", "")).startswith("Save") or n.get("class_type") == MASTER_NODE]
+    first, rest = dict(graph), dict(graph)
+    marks: list[str] = []
+    number = max((int(nid) for nid in graph if str(nid).isdigit()), default=0)
+    for nid in sorted(_needed(graph, ends)):
+        node = graph[nid]
+        source = node.get("inputs", {}).get("samples")
+        if node.get("class_type") not in _DECODERS or not isinstance(source, (list, tuple)):
+            continue
+        number += 1
+        path = str(Path(folder) / f"decode_{len(marks) + 1}{resume.HANDOVER}")
+        first[str(number)] = {"class_type": CHECKPOINT_NODE, "inputs": {"latent": list(source), "path": path, "tag": "decode",
+                                                                       "label": ""}}
+        rest[str(number)] = {"class_type": LOAD_CHECKPOINT_NODE, "inputs": {"path": path}}
+        rest[nid] = {**node, "inputs": {**node["inputs"], "samples": [str(number), 0]}}
+        marks.append(str(number))
+    keep = _needed(rest, ends)
+    rest = {nid: n for nid, n in rest.items() if nid in keep}
+    if not marks or any(str(n.get("class_type", "")).startswith(_COMPUTES) for n in rest.values()):
+        return None
+    before = _needed(first, marks)
+    return {nid: n for nid, n in first.items() if nid in before}, rest
 
 
 def resumed_stages(graph: Graph) -> int:

@@ -54,9 +54,55 @@ Seit 1.9.15 prüft NVAI-open bei jedem Start, ob die Karte, für die es eingeric
   einer eigenen Karte. Die Wahl steht in `gpus.json` im Datenordner, Updates und „NVAI-open reparieren“ behalten sie.
 - **Eine Neuinstallation** folgt derselben Reihenfolge.
 
-NVAI-open rechnet immer auf Karten eines Herstellers. Zwei Karten legen ihren Speicher nicht für ein Modell zusammen.
+NVAI-open rechnet immer auf Karten eines Herstellers. Zwei NVIDIA-Karten teilen sich die Arbeit ([unten](#zwei-nvidia-karten)).
 
 ![Auf welcher Karte rechnen? GeForce neben Intel Arc, vor dem Umstellen (nachgestellter Rechner)](../images/card-choice-de.jpg)
+
+## Zwei NVIDIA-Karten
+
+Stecken zwei NVIDIA-Karten im Rechner (seit 1.16.0, die zweite ab 8 GB), rechnet die stärkere, und die zweite nimmt ihr von selbst Arbeit
+ab. Welche, wählst du im Menü der Speicher-Anzeige oben oder unter „Modelle“ → „Deine Hardware“. Das gilt sofort, auch während ein Auftrag
+läuft:
+
+| Schalter | Was die zweite Karte macht |
+|---|---|
+| **Clips parallel rechnen** | dekodiert fertige LTX-2.5-Clips, während die erste Karte schon den nächsten rechnet, und rechnet Clips von MiniMax H3 bis 5 Sekunden ganz |
+| **Bilder und Ton nebenher** | nimmt Bilder, Musik, Geräusche und „Prompt ausbauen“ aus der Schlange, solange ein langes Video rechnet, aber nur, was dort früher fertig ist |
+| **Sprachmodell auf die zweite Karte** | baut die Prompts für FLUX 3 und MOSS-Image aus, auch schon den nächsten; das Bildmodell bleibt auf der ersten Karte geladen |
+
+Ein einzelner Clip wird dadurch nicht schneller, eine Reihe schon: Leg alle Aufträge auf einmal in die Schlange. Gemessen mit RTX 5060 Ti
+16 GB (PCIe 5.0 x8) und RTX 4060 8 GB (PCIe 4.0 x4), Core i7-14700K, 64 GB Arbeitsspeicher:
+
+| Alles auf einmal in der Schlange | nur RTX 5060 Ti | mit der RTX 4060 |
+|---|---|---|
+| vier LTX-2.5-Clips, 1920 × 1088, 5 s, DFR | 7:31 min | **6:18 min** |
+| drei Clips von MiniMax H3, „Bestes Bild“, 5,2 s | 16:07 min (aus einzelnen Clips gerechnet) | **11:02 min** |
+| ein solcher LTX-Clip, dann zwei Bilder von FLUX 3 und zwei von Krea 2 | 3:17 min, erstes Bild nach 2:34 min | **2:38 min**, erstes Bild nach **52 s** |
+| fünf Bilder von MOSS-Image, jedes mit neuem Prompt | 4:17 min | **4:05 min** |
+
+Derselbe Auftrag auf jeder der beiden Karten:
+
+| Auftrag | RTX 5060 Ti | RTX 4060 |
+|---|---|---|
+| FLUX 3 Klein, 1024 × 1024, bekannter Prompt | 8 s | 19 s |
+| Krea 2 Turbo, 1024 × 1024 | 11 s | 26 s |
+| MOSS-Image, 1024 × 1024, 50 Schritte | 44 s | 78 s mit Laden |
+| LTX-2.5 mit Ton, 1280 × 704, 5 s | 36 s | 64 s |
+| MiniMax H3, „Bestes Bild“, 5,2 s | 5:37 min mit Laden | 8:12 min mit Laden, neben der ersten Karte |
+
+- **Arbeitsspeicher:** Die zweite Karte braucht ihren eigenen Anteil, 11 GB fürs Dekodieren eines 5-s-Clips in 1080p. Reicht er nicht,
+  lässt NVAI-open die Arbeit bei der ersten Karte.
+- **MiniMax H3** rechnet auf der zweiten Karte das Programm [tela](https://github.com/sfumato-ai/tela), aus dem Arbeitsspeicher und mit wenig Grafikspeicher. Fehlt es,
+  bietet NVAI-open es direkt unter dem Schalter an (605 MB). Die zweite Karte nimmt dabei eine andere Fassung des Modells als eine RTX 50,
+  derselbe Seed zeigt dort also eine andere Szene: Ein Clip mit selbst eingetragenem Seed bleibt deshalb auf der ersten Karte.
+- **FLUX 3** braucht für eine Karte mit 8 GB eine kleinere Fassung seines Sprachmodells (6,7 GB, vom Hersteller). NVAI-open bietet sie
+  direkt unter den Schaltern an.
+- **Feste Karte für eine Aufgabe:** Unter „Modelle“ → „Grafikkarten“ bekommen Bildmodelle, Sprachmodelle und 3D auf Wunsch eine eigene Karte.
+  Die zweite rechnet dann nicht mehr mit.
+- **Wärme:** Mit beiden Karten wurde die erste hier 84 °C warm statt 80 °C. Wenn es geht, lass zwischen ihnen einen Steckplatz frei.
+
+Zwei Karten legen ihren Speicher nicht für ein Modell zusammen, ein größeres Modell passt dadurch also nicht. Was eine zweite Karte höchstens bringen kann, was ComfyUI
+und tela für mehrere Karten bieten, und was ausprobiert wurde: [Was NVAI-open schnell macht](TEMPO.md#zwei-grafikkarten).
 
 ## Grafikspeicher über Vulkan
 

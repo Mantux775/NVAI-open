@@ -5338,7 +5338,7 @@ def _lead_frames(p: dict[str, Any], s: dict[str, Any], params: dict[str, Any], m
         return usual
     entry = registry.get_entry(model_id) if model_id else None
     feats = registry.features_for(entry or {})
-    fits = (feats.get("mp_frames") or {}).get("dfr" if _video_quality(p, params, entry or {}, feats) == "dfr" else "standard")
+    fits = (feats.get("mp_frames") or {}).get(registry.ltx_limit(_video_quality(p, params, entry or {}, feats), params.get("temporal_upscale")))
     size = _video_size(model_id, p, params)
     if frames + longer > workflows.LTX25_MAX_FRAMES or fits and (frames + longer) * size["width"] * size["height"] / 1e6 > fits:
         return usual
@@ -7321,10 +7321,10 @@ def _hints(p: dict[str, Any], s: dict[str, Any], vram: float | None) -> list[str
                          f"{seconds(s['duration']):.1f} s long: beyond that the picture can jump midway. Split the scene or "
                          "set its quality to “One pass” (768p, up to 13.7 s in one go)."))
     dfr = _video_quality(plan_p, plan, registry.get_entry(model_id) or {}, feats) == "dfr" if model_id else False
-    # Zu lang für den Grafikspeicher dieser Karte (features.mp_frames, seit 1.10.0: 16 GB halten 8 s in 1080p mit DFR)
+    # Zu lang für den Grafikspeicher dieser Karte (features.mp_frames, seit 1.16.0: 16 GB halten 20 s in 1080p mit DFR, 8 GB 10 s)
     area = size["width"] * size["height"] / 1e6 * float(feats.get("fps") or 24)
     fits = feats.get("mp_frames") or {}
-    most = fits.get("dfr" if dfr else "standard", 0) / area
+    most = fits.get(registry.ltx_limit("dfr" if dfr else "", plan.get("temporal_upscale")), 0) / area
     if most and rendered > most + 0.05:
         part = (t(f" (die Szene plus {lead:.1f} s Vorlauf, die der Schnitt überspringt)",
                   f" (the scene plus a lead-in of {lead:.1f} s that the edit skips)") if lead else

@@ -336,6 +336,7 @@ async def _face_pass(job: Job, ctx: JobContext, src: Any) -> list[str]:
         "width": crop["crop_size"], "height": crop["crop_size"],
         "frames": crop["padded"], "fps": crop["fps"], "face_crops": comfy.stage_input(keep / "crops.mp4"),
         "int8_attention": bool((feats.get("recommended") or {}).get("int8_attention")),
+        "sparse_attention": (feats.get("recommended") or {}).get("sparse_attention"),
     }
     if redraw:
         pp["face_mask"] = comfy.stage_input(keep / "mask.mp4")
@@ -344,6 +345,8 @@ async def _face_pass(job: Job, ctx: JobContext, src: Any) -> list[str]:
     await _ensure_backend(ctx)
     if await comfy.has_node(workflows.LTX_DECODE_NODE):
         pp["seamless_decode"] = True
+    if pp["sparse_attention"] and not await comfy.has_node(workflows.CACHE_NODE):
+        pp["sparse_attention"] = None  # älteres ComfyUI, etwa auf einem gemieteten Server
     graph = workflows.ltx_face_pass(entry, pp)
     comfy.set_loaded_model(_name(entry))
 

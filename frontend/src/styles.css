@@ -843,6 +843,14 @@ kbd {
 .gpu-tasks > summary { cursor: pointer; font-size: 12px; color: var(--muted); user-select: none; }
 .gpu-tasks > summary:hover { color: var(--text); }
 .gpu-tasks[open] > summary { margin-bottom: 6px; }
+.engine-more > summary .badge { margin-left: 6px; }
+.engine-more .engine-tip, .engine-more .engine-install { margin-top: 6px; }
+
+/* Zwei Karten: was die zweite übernimmt (TwoCards.tsx), im RAM-Menü und unter „Deine Hardware“ */
+.two-cards { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
+.two-cards.full { max-width: 640px; gap: 9px; padding: 0 0 10px; margin-bottom: 12px; border-top: none; border-bottom: 1px solid var(--line); }
+.two-cards.full p { margin: 0; }
+.two-cards-missing { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-left: 25px; line-height: 1.4; }
 
 /* Modellseite: Aufgaben als Zeilen, Karten als Spalten */
 .gpu-matrix { display: grid; gap: 8px; margin: 10px 0; align-items: stretch; }

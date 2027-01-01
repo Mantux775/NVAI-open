@@ -54,9 +54,55 @@ Since 1.9.15 NVAI-open checks at every start whether the card it was set up for 
   keep it.
 - **A new installation** follows the same order.
 
-NVAI-open always computes on cards of one maker. Two cards do not pool their memory for one model.
+NVAI-open always computes on cards of one maker. Two NVIDIA cards share the work ([below](#two-nvidia-cards)).
 
 ![Which card should compute? A GeForce next to an Intel Arc, before switching (recreated computer)](images/card-choice.jpg)
+
+## Two NVIDIA cards
+
+With two NVIDIA cards (since 1.16.0, the second one with 8 GB or more) the stronger one computes, and the second takes work off it by
+itself. What it takes, you choose in the menu of the memory display at the top or under "Models" → "Your hardware". A change applies at
+once, also while a job is running:
+
+| Switch | What the second card does |
+|---|---|
+| **Compute clips in parallel** | decodes finished LTX-2.5 clips while the first card already computes the next one, and computes whole MiniMax H3 clips of up to 5 seconds |
+| **Images and sound alongside** | takes images, music, sounds and "Expand prompt" out of the queue while a long video is running, but only what is finished sooner there |
+| **Language model on the second card** | expands the prompts for FLUX 3 and MOSS-Image, already the next one too; the image model stays loaded on the first card |
+
+A single clip does not get faster, a series does: put all jobs into the queue at once. Measured with an RTX 5060 Ti 16 GB (PCIe 5.0 x8)
+and an RTX 4060 8 GB (PCIe 4.0 x4), Core i7-14700K, 64 GB of RAM:
+
+| All in the queue at once | RTX 5060 Ti alone | with the RTX 4060 |
+|---|---|---|
+| four LTX-2.5 clips, 1920 × 1088, 5 s, DFR | 7:31 min | **6:18 min** |
+| three MiniMax H3 clips, "Best picture", 5.2 s | 16:07 min (worked out from single clips) | **11:02 min** |
+| one such LTX clip, then two FLUX 3 and two Krea 2 images | 3:17 min, first image after 2:34 min | **2:38 min**, first image after **52 s** |
+| five MOSS-Image pictures, each with a new prompt | 4:17 min | **4:05 min** |
+
+The same job on each of the two cards:
+
+| Job | RTX 5060 Ti | RTX 4060 |
+|---|---|---|
+| FLUX 3 Klein, 1024 × 1024, known prompt | 8 s | 19 s |
+| Krea 2 Turbo, 1024 × 1024 | 11 s | 26 s |
+| MOSS-Image, 1024 × 1024, 50 steps | 44 s | 78 s with loading |
+| LTX-2.5 with sound, 1280 × 704, 5 s | 36 s | 64 s |
+| MiniMax H3, "Best picture", 5.2 s | 5:37 min with loading | 8:12 min with loading, next to the first card |
+
+- **RAM:** the second card needs its own share, 11 GB for decoding a 5-second clip in 1080p. Where it is short, NVAI-open leaves the
+  work with the first card.
+- **MiniMax H3** is computed on the second card by the program [tela](https://github.com/sfumato-ai/tela), from the main memory and with little graphics memory. If it is
+  missing, NVAI-open offers it right below the switch (605 MB). The second card then uses another version of the model than an RTX 50, so the
+  same seed shows another scene there: a clip with a seed you entered yourself stays with the first card.
+- **FLUX 3** needs a smaller version of its language model for a card with 8 GB (6.7 GB, from the makers). NVAI-open offers it right
+  below the switches.
+- **A fixed card for a kind of task:** "Models" → "Graphics cards" can give image models, language models and 3D a card of their own. The
+  second one then no longer helps out.
+- **Heat:** with both cards at work the first one reached 84 °C here instead of 80 °C. Leave a slot free between them if you can.
+
+Two cards do not pool their memory for one model, so a larger model does not fit because of them. What a second card can bring at most, what ComfyUI and tela offer
+for several cards, and what was tried: [What makes NVAI-open fast](PERFORMANCE.md#two-graphics-cards).
 
 ## Graphics memory through Vulkan
 

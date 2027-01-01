@@ -479,7 +479,8 @@ def _build(description: str) -> dict[str, Any]:
     out.append(f"Models:       {models_drive}")
     out += _comfy_launch()
     if len(gpus) > 1:
-        out.append(f"Assignment:   {gpu.assignment()} (separate text backend: {gpu.separate_text_backend()})")
+        out.append(f"Assignment:   {gpu.assignment()} (separate text backend: {gpu.separate_text_backend()}, "
+                   f"second card: {gpu.second_state()})")
     mode = gpu.cpu_mode()
     if mode:
         # Karte ohne CUDA/ROCm (GitHub-Issue #3): Bilder und Videos ueber die Vulkan-Engine, sonst der Prozessor

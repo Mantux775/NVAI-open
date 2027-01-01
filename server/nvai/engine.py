@@ -75,10 +75,10 @@ PACKAGES: dict[str, dict[str, Any]] = {
     # SHA-256 von GitHub; dazu ffmpeg und ffprobe (Gyan 9.1, GPL), die tela für MP4 und Referenzvideos aufruft. Der
     # Paketaufbau bleibt (bin/, assets/, presets/): tela sucht seine Vorgaben neben bin/.
     # stamp: Fassung, wenn der Paketname in jedem Release gleich heißt (seit 1.9.15, sonst bliebe 0.5.25 liegen)
-    "tela": {"dir": "tela", "exe": "bin/tela.exe", "keep_layout": True, "exe_size": 0, "stamp": "tela-0.5.26",
-             "url": "https://github.com/sfumato-ai/tela/releases/download/v0.5.26/", "files": [
+    "tela": {"dir": "tela", "exe": "bin/tela.exe", "keep_layout": True, "exe_size": 0, "stamp": "tela-0.6.3",
+             "url": "https://github.com/sfumato-ai/tela/releases/download/v0.6.3/", "files": [
         ("tela-windows-x86_64-cu134.zip",
-         "2c7bd3c4231fe8b67dcc29606f2ab6118b900084d6b5ede31d9263126f03fd8e", 485257715),
+         "c66bb825d6725f7fbb15f4c2f16b22d0a1adbc18f2d5c96681eafb74e1dc0f89", 486208847),
         ("ffmpeg-9.1-essentials_build.zip",
          "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd", 119467219,
          "https://github.com/GyanD/codexffmpeg/releases/download/9.1/")]},
@@ -502,6 +502,15 @@ def ffmpeg_tool(name: str) -> Path | None:
         return found
     which = shutil.which(name)
     return Path(which) if which else None
+
+
+def missing(backend: str) -> dict[str, Any] | None:
+    """Fehlt ein Zusatzprogramm oder ist es veraltet: Größe, ob es gerade lädt, der letzte Fehler. None, wenn es da ist."""
+    if installed(backend) and current(backend):
+        return None
+    mine = _install if _install.get("backend") == backend else {}
+    return {"size_mb": round(sum(f[2] for f in PACKAGES[backend]["files"]) / 1e6),
+            "loading": bool(mine) and not mine.get("error"), "error": mine.get("error")}
 
 
 def start_install(backend: str) -> None:

@@ -23,7 +23,7 @@ import websockets
 
 from urllib.parse import urlparse
 
-from . import cleanup, config, gpu, logtail, remote
+from . import cleanup, config, gpu, lanes, logtail, remote
 from .i18n import t
 
 ProgressCb = Callable[[float, str], None]
@@ -221,8 +221,14 @@ class Backend:
         self.ran: set[str] = set()
         self.own_paths: str | None = None  # Ordner eigener Modelle beim Start (own_models.stamp)
         self._runs: set[str] = set()  # eigene Läufe in der Warteschlange dort; alle übrigen gehören jemand anderem
+        self.saving = 0  # so viele Dateien schreibt er gerade noch im Hintergrund (_written)
         # Womit NVAI-open ihn zuletzt gestartet hat (Argumente, geänderte Umgebung), für „Problem melden“
         self.launch: dict[str, Any] | None = None
+
+    @property
+    def output_dir(self) -> Path:
+        """Wohin dieses ComfyUI seine Dateien schreibt (start: jedes weitere bekommt eigene Ordner)."""
+        return config.COMFY_ROOT / "output" if self.key == "main" else config.DATA_DIR / f"comfy-{self.key}" / "output"
 
     async def is_running(self, timeout: float = 2.0) -> bool:
         # Erst ein schneller Portcheck: Unter Windows wartet ein Verbindungsversuch auf einen geschlossenen Port rund
@@ -361,7 +367,12 @@ class Backend:
         self._proc = None
 
     async def shutdown(self, timeout: float = 20.0) -> None:
-        """Wie stop(), wartet aber, bis der Prozess wirklich beendet ist (sein Grafikspeicher also frei)."""
+        """Wie stop(), wartet aber, bis der Prozess wirklich beendet ist (sein Grafikspeicher also frei). Schreibt er noch einen
+        fertigen Clip (seit 1.16.0, _written), darf er das vorher beenden."""
+        for _ in range(600):
+            if not self.saving:
+                break
+            await asyncio.sleep(0.1)
         proc = self._proc
         self.stop()
         if proc is not None:
@@ -443,12 +454,16 @@ class Backend:
 
 LOCAL = Backend("main", config.COMFY_URL, "image")
 TEXT = Backend("text", config.COMFY_TEXT_URL, "text")
+SECOND = Backend("second", config.COMFY_SECOND_URL, "image")  # zweite Spur auf der zweiten Karte (seit 1.16.0, lanes.py)
 _far: Backend | None = None  # ComfyUI der aktiven Remote-GPU (setzt remote_backend.activate)
 
 
 def main() -> Backend:
     """Das ComfyUI, das Bilder, Videos und Ton rechnet: auf diesem PC oder auf der aktiven Remote-GPU (seit 1.12.0). Was
-    immer hier rechnet (remote.here: Sprache, 3D, Training, Bereich „Audio“ …), bekommt das auf diesem PC."""
+    immer hier rechnet (remote.here: Sprache, 3D, Training, Bereich „Audio“ …), bekommt das auf diesem PC. In der zweiten
+    Spur (seit 1.16.0) das ComfyUI der zweiten Karte."""
+    if lanes.second.get():
+        return SECOND
     return _far if _far is not None and getattr(_far, "server_id", None) == remote.active_id() else LOCAL
 
 
@@ -467,7 +482,7 @@ def set_remote(backend: Backend | None) -> None:
 def text_backend() -> Backend:
     """Wohin Textjobs (Upsampler) gehen: das eigene ComfyUI fuer Sprachmodelle, falls
     eingerichtet, sonst dasselbe wie fuer Bilder."""
-    return TEXT if gpu.separate_text_backend() else main()
+    return TEXT if gpu.separate_text_backend() and not lanes.second.get() else main()
 
 
 # Die bisherige Schnittstelle (ein ComfyUI) -- zeigt auf das Bild-Backend.
@@ -494,6 +509,7 @@ def stop() -> None:
     """Beendet alle ComfyUI-Prozesse von NVAI-open auf diesem PC."""
     LOCAL.stop()
     TEXT.stop()
+    SECOND.stop()
 
 
 async def wait_until_ready(timeout: float = 180.0) -> bool:
@@ -513,8 +529,9 @@ def loaded_model() -> str | None:
 async def free_memory() -> None:
     """Gibt den VRAM aller laufenden ComfyUI frei."""
     await main().free_memory()
-    if await TEXT.is_running(timeout=1.0):
-        await TEXT.free_memory()
+    for other in (TEXT, SECOND):
+        if other is not main() and await other.is_running(timeout=1.0):
+            await other.free_memory()
 
 
 async def interrupt() -> bool:
@@ -569,16 +586,20 @@ async def run_workflow(
     on_progress: ProgressCb | None = None,
     timeout: float = 900.0,
     masters: list[Path] | None = None,
+    on_rendered: Callable[[], None] | None = None,
 ) -> list[Path]:
     """Schickt einen Graphen an ComfyUI, verfolgt den Fortschritt und kopiert die
     Ergebnisse nach data/assets/. Gibt die lokalen Pfade zurueck; verlustfreie Master
-    landen in `masters` (in derselben Reihenfolge wie die Videos)."""
+    landen in `masters` (in derselben Reihenfolge wie die Videos). on_rendered (seit 1.16.0): kommt, sobald ComfyUI
+    fertig gerechnet hat; die Dateien schreibt es dann im Hintergrund, und die Karte ist frei für den nächsten Auftrag."""
     # Für vram_guard (seit 1.9.11): Ohne Modellnamen (Pfade, die set_loaded_model(None) setzen) zählt der Lauf als
     # „anderes Modell“
     main().ran.add(main().loaded or "?")
     graph = _fresh_outputs(workflow)
     await share_ltx_times(graph)
+    await quick_images(graph)
     backend = main()
+    await quick_save(graph, later=on_rendered is not None and not backend.remote)
     if backend.remote:
         if on_progress:
             on_progress(0.0, t("überträgt die Eingaben", "transferring the inputs"))
@@ -587,6 +608,8 @@ async def run_workflow(
         files, _ = await _execute(graph, on_progress, timeout, backend.url, backend)
         if backend.remote and on_progress:
             on_progress(0.99, t("holt das Ergebnis vom Server", "fetching the result from the server"))
+        if on_rendered is not None and not backend.remote:
+            on_rendered()
         paths = await _collect([f for f in files if not f.get("master")])
         extra = [f for f in files if f.get("master")]
         if extra and masters is not None:
@@ -618,7 +641,7 @@ def _clean_output() -> None:
     immer liegen (auch nach dem Loeschen im Verlauf; in einer Installation waren es 3,6 GB). Was juenger als ein Tag
     ist, koennte noch ein laufender Auftrag abholen."""
     cutoff = time.time() - 24 * 3600
-    for old in (config.COMFY_ROOT / "output").glob("nvai*"):
+    for old in main().output_dir.glob("nvai*"):
         try:
             if old.is_file() and old.stat().st_mtime < cutoff:
                 old.unlink()
@@ -643,6 +666,16 @@ async def has_node(name: str) -> bool:
     if known:
         _nodes_seen.add(key)
     return known
+
+
+async def ends_a_graph(name: str) -> bool:
+    """Darf ein Graph im laufenden ComfyUI mit diesem Knoten enden (OUTPUT_NODE)? Sonst lehnt es ihn ab."""
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as c:
+            r = await c.get(f"{main().url}/api/object_info/{name}")
+        return r.status_code == 200 and bool((r.json().get(name) or {}).get("output_node"))
+    except (httpx.HTTPError, ValueError, AttributeError):
+        return False
 
 
 async def run_text_workflow(workflow: dict[str, Any], timeout: float = 600.0) -> list[str]:
@@ -681,8 +714,9 @@ def _shares(workflow: dict[str, Any], stages: int) -> tuple[list[float], float]:
     decode = (0.25 if ltx else 0.05) if kinds & set(DECODE_NODES) else 0.0
     if "MAGI2Refiner" in kinds:  # MAGI-2 (1.15.0), 5 s in 1920 × 1088: acht Schritte 593 s, Refiner 166 s, Dekodieren 100 s
         return [0.69, 0.2], 0.89
-    # „Bestes Bild“ von MiniMax H3 (seit 1.13.0): Durchgang 1 175 s, Durchgang 2 119 s
-    weights = [1.0] + [2.5 if "LTXVLatentUpsampler" in kinds else 0.7 if "MiniMaxH3LatentUpscaleWithModel" in kinds else 1.0] * (stages - 1)
+    # „Bestes Bild“ von MiniMax H3 (seit 1.13.0): Durchgang 1 175 s, Durchgang 2 119 s. LTX-2.5 mit den eigenen Blöcken (1.16.0),
+    # 5 s in 1080p mit DFR: 29 s, 50 s, Dekodieren 25 s
+    weights = [1.0] + [(1.7 if LTX_FAST_NODE in kinds else 2.5) if "LTXVLatentUpsampler" in kinds else 0.7 if "MiniMaxH3LatentUpscaleWithModel" in kinds else 1.0] * (stages - 1)
     return [w * (1 - decode) / sum(weights) for w in weights], 1 - decode
 
 
@@ -781,7 +815,8 @@ async def _execute(
     shares, decode_from = _shares(workflow, stages)
     last_idx = 0
     reached = 0.0  # der Balken läuft nie zurück
-    sampled = False  # der letzte Durchgang ist durch
+    # Der letzte Durchgang ist durch; ohne Sampler (nur noch dekodieren: fortgesetzt oder auf der zweiten Karte) von Anfang an
+    sampled = not sampler_ids and any(str(n.get("class_type", "")) in DECODE_NODES for n in workflow.values())
 
     # ping_timeout (seit 9.12.2026): Mit den Vorgaben (Ping alle 20 s, 20 s Wartezeit) brach ein Bildauftrag nach 51 s mit
     # „1011 keepalive ping timeout“ ab, während ComfyUI kurz nicht antwortete; ComfyUI rechnete dabei weiter. Die
@@ -1000,13 +1035,16 @@ async def _collect(images: list[dict[str, Any]], move: bool = False) -> list[Pat
         for img in images:
             if img.get("type") == "temp":
                 continue
-            src = config.COMFY_ROOT / "output" / (img.get("subfolder") or "") / img["filename"]
+            src = main().output_dir / (img.get("subfolder") or "") / img["filename"]
             dest = cleanup.expect(config.ASSET_DIR / f"{uuid.uuid4().hex[:12]}_{img['filename']}")
+            if img.get("later"):
+                await _written(src)
             if src.exists():
-                (shutil.move if move else shutil.copy2)(src, dest)
+                # im eigenen Thread: Die verlustfreie Kopie hat oft über 100 MB, und bis 1.15.0 stand der Server so lange still
+                await asyncio.to_thread(shutil.move if move else shutil.copy2, src, dest)
             else:
                 r = await c.get(
-                    f"{config.COMFY_URL}/api/view",
+                    f"{main().url}/api/view",
                     params={
                         "filename": img["filename"],
                         "subfolder": img.get("subfolder", ""),
@@ -1051,8 +1089,9 @@ async def chunk_masked_attention(graph: dict[str, Any]) -> bool:
     """Seit 1.9.8: In Graphen mit Guide-Maske (LTXVAddGuide mit Stärke ungleich 1: Endbild, Schleife) auf Radeons den
     Knoten setzen, der maskierte Attention in Stücke teilt (comfy_nodes/nvai_mask_chunks.py). Grund: Auf einer RX
     9060 XT brach die Schleife in `_attention_with_guide_mask` ab (#5), bei 704 x 1280 mit 193 Bildern wären es 16,7 Mrd.
-    Maskenelemente je Aufruf. Ohne Guide-Maske, auf NVIDIA und mit einem ComfyUI ohne den Knoten bleibt der Graph."""
-    if not _needs_mask_chunks():
+    Maskenelemente je Aufruf. Ohne Guide-Maske, auf NVIDIA und mit einem ComfyUI ohne den Knoten bleibt der Graph.
+    Seit 1.16.0 entsteht die Maske bei Endbild und Schleife gar nicht mehr (NVAIFullGuides)."""
+    if not _needs_mask_chunks() or any(n.get("class_type") == "NVAIFullGuides" for n in graph.values()):
         return False
     guides = [n for n in graph.values() if n.get("class_type") == "LTXVAddGuide"
               and float((n.get("inputs") or {}).get("strength", 1.0)) != 1.0]
@@ -1072,6 +1111,7 @@ async def chunk_masked_attention(graph: dict[str, Any]) -> bool:
 
 
 LTX_TIME_NODE = "NVAILTXTimesteps"
+LTX_FAST_NODE = "NVAILTXFast"  # seit 1.16.0, comfy_nodes/nvai_ltx_fast.py: rechnet auf NVIDIA ab RTX 30, sonst reicht er durch
 
 
 async def share_ltx_times(graph: dict[str, Any]) -> bool:
@@ -1079,13 +1119,15 @@ async def share_ltx_times(graph: dict[str, Any]) -> bool:
     Rauschpegel statt einmal je Bildfeld hält (comfy_nodes/nvai_ltx_time.py). Mit einer Führung in halber Größe (DFR,
     Union-Control, Layout) oder einer Maske belegten sie bei 1920 × 1088 und 121 Bildern 5,8 GB, und auf 16 GB lagerte
     Windows aus. Der Graph kommt aus _fresh_outputs: geänderte Knoten werden ersetzt, nicht verändert, sonst zeigte der
-    ursprüngliche (für einen zweiten Versuch) auf einen Knoten, den er nicht hat. NVAI_LTX_TIMES=0 schaltet ab."""
+    ursprüngliche (für einen zweiten Versuch) auf einen Knoten, den er nicht hat. NVAI_LTX_TIMES=0 schaltet ab.
+    Dahinter seit 1.16.0 NVAILTXFast (NVAI_LTX_BLOCKS=0 schaltet ihn ab)."""
     if os.getenv("NVAI_LTX_TIMES") == "0" \
             or not any(str(n.get("class_type") or "").startswith(("LTX", "EmptyLTX")) for n in graph.values()):
         return False
     guiders = [k for k, n in graph.items() if n.get("class_type") in _GUIDERS and "model" in (n.get("inputs") or {})]
     if not guiders or not await has_node(LTX_TIME_NODE):
         return False
+    fast = os.getenv("NVAI_LTX_BLOCKS") != "0" and await has_node(LTX_FAST_NODE)
     done: dict[str, str] = {}
     for k in guiders:
         g = graph[k]
@@ -1094,9 +1136,80 @@ async def share_ltx_times(graph: dict[str, Any]) -> bool:
         if key not in done:
             nid = str(max((int(i) for i in graph if str(i).isdigit()), default=0) + 1)
             graph[nid] = {"class_type": LTX_TIME_NODE, "inputs": {"model": src}}
+            if fast:
+                graph[str(int(nid) + 1)] = {"class_type": LTX_FAST_NODE, "inputs": {"model": [nid, 0]}}
+                nid = str(int(nid) + 1)
             done[key] = nid
         graph[k] = {**g, "inputs": {**g["inputs"], "model": [done[key], 0]}}
     return True
+
+
+IMAGE_FAST_NODE = "NVAIImageFast"  # seit 1.16.0, comfy_nodes/nvai_image_fast.py: rechnet NVFP4-Dateien auf NVIDIA ab RTX 30, sonst reicht er durch
+_IMAGE_FAST_CLIPS = ("qwen_image", "flux3", "krea2")
+
+
+async def quick_images(graph: dict[str, Any]) -> bool:
+    """Seit 1.16.0, in run_workflow für jeden Graphen: Qwen-Image, FLUX 3 und Krea 2 rechnen ihre Blöcke mit eigenen Kernen. Der Knoten sitzt als
+    letzter vor dem Abtaster, damit er auch die LoRAs sieht. NVAI_IMAGE_FAST=0 schaltet ab."""
+    if os.getenv("NVAI_IMAGE_FAST") == "0" or not any(
+            n.get("class_type") == "CLIPLoader" and n["inputs"].get("type") in _IMAGE_FAST_CLIPS for n in graph.values()):
+        return False
+    users = [k for k, n in graph.items() if n.get("class_type") in ("KSampler", "SamplerCustom", "CFGGuider") and "model" in n["inputs"]]
+    if not users or not await has_node(IMAGE_FAST_NODE):
+        return False
+    done: dict[str, str] = {}
+    for k in users:
+        src = graph[k]["inputs"]["model"]
+        key = repr(src)
+        if key not in done:
+            done[key] = str(max((int(i) for i in graph if str(i).isdigit()), default=0) + 1)
+            graph[done[key]] = {"class_type": IMAGE_FAST_NODE, "inputs": {"model": src}}
+        graph[k] = {**graph[k], "inputs": {**graph[k]["inputs"], "model": [done[key], 0]}}
+    return True
+
+
+SAVE_NODE = "NVAISaveVideo"
+
+
+async def quick_save(graph: dict[str, Any], later: bool = False) -> bool:
+    """Seit 1.16.0, in run_workflow für jeden Graphen: MP4 mit H.264 schreibt unser Knoten (comfy_nodes/nvai_video.py), gleiche
+    Bilder in der halben Zeit und neben der verlustfreien Kopie her: 1080p, 5 s rund 4 statt 10 s. NVAI_SAVE=0 schaltet ab.
+    later: beide schreiben im Hintergrund, der Graph endet ohne sie (_written wartet auf die Dateien)."""
+    plain = {"video", "filename_prefix", "format", "format.codec", "format.codec.encoding", "format.codec.encoding.crf"}
+    mine = [k for k, n in graph.items() if n.get("class_type") == "SaveVideo" and set(n["inputs"]) <= plain
+            and n["inputs"].get("format") == "mp4" and n["inputs"].get("format.codec") == "h264"]
+    if not mine or os.getenv("NVAI_SAVE") == "0" or not await has_node(SAVE_NODE):
+        return False
+    for k in mine:
+        i = graph[k]["inputs"]
+        graph[k] = {"class_type": SAVE_NODE, "inputs": {"video": i["video"], "filename_prefix": i["filename_prefix"],
+                                                        "crf": float(i.get("format.codec.encoding.crf", 18.0)), "later": later}}
+    if later:
+        for n in graph.values():
+            if n.get("class_type") == "NVAISaveMaster":
+                n["inputs"] = {**n["inputs"], "later": True}
+    return True
+
+
+async def _written(src: Path) -> None:
+    """Auf eine Datei warten, die ComfyUI noch im Hintergrund schreibt (nvai_video._write): Sie bekommt ihren Namen erst, wenn sie
+    fertig ist. Ein Fehler dabei steht in <Datei>.error."""
+    backend, failed, looks = main(), src.with_name(src.name + ".error"), 0
+    backend.saving += 1
+    try:
+        while not src.exists():
+            if failed.exists():
+                await asyncio.sleep(0.05)  # der Grund kann gerade erst geschrieben werden
+                reason = failed.read_text(encoding="utf-8", errors="replace").strip()
+                failed.unlink(missing_ok=True)
+                raise RuntimeError(t(f"Das Video ließ sich nicht speichern: {reason}", f"The video could not be saved: {reason}"))
+            looks += 1
+            if looks % 50 == 0 and not await backend.is_running():
+                raise RuntimeError(t("ComfyUI wurde beendet, bevor der Clip gespeichert war.",
+                                     "ComfyUI ended before the clip was saved."))
+            await asyncio.sleep(0.1)
+    finally:
+        backend.saving -= 1
 
 
 def attention_meta(tag: str) -> dict[str, Any]:

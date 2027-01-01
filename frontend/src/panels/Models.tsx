@@ -74,6 +74,7 @@ const EXTRAS: Record<string, string> = {
   minimax_writer: t('Prompt-Aufbereitung (Qwen3.5-9B)', 'Prompt preparation (Qwen3.5-9B)'),
   tela_int4: t('INT4-Fassung für tela', 'INT4 version for tela'),
   refine: t('Bestes Bild (NVIDIA-Refiner und Latent-Upscaler, empfohlen)', 'Best picture (NVIDIA refiner and a latent upscaler, recommended)'),
+  second_text: t('Sprachmodell für die zweite Karte', 'Language model for the second card'),
 }
 
 /** Lizenzen der mitgeladenen Teile (seit 1.8.3, server components.py): Für den kommerziellen Einsatz zählt jede, nicht

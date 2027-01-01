@@ -377,6 +377,7 @@ Arbeitsspeicher; auf anderen Karten nennt `estimate()` die Zeit.
 | Lebhafte Einstellung: Schreien, große Gesten, rüttelndes Auto | LTX-2.5 DFR aus dem Startbild | MiniMax bewegte Kopf, Körper und Gesicht in sechs Einstellungen nur 21 bis 47 % so stark |
 | Ruhige Nahaufnahme mit Sprache, ohne die zwei Zusatzdateien | MiniMax H3 FL2VA in 1920 × 1088 in einem Durchgang, `quality="standard"` | Gesicht ab rund 200 px breit (halbnah oder näher); 2,3 s in 3:28 min (NVFP4) bzw. 4:14 min (INT8) |
 | Mehrere Takes zur Auswahl, dann den besten scharf | `draft=True`, danach `finalize_video` für den gewählten | 5,2 s: je rund 4:30 min, dann rund 3:15 min (tela 5:00 und 2:40 min) |
+| Mehrere Clips auf einem Rechner mit zwei NVIDIA-Karten (seit 1.16.0) | alle auf einmal absetzen und `seed` leer lassen | die zweite Karte rechnet mit tela ganze Clips bis 5 s ([Einzelheiten](KARTEN.md#zwei-nvidia-karten)): drei in 11:02 statt rund 16 min; mit `seed` bleibt ein Clip auf der ersten Karte |
 | Bis 10,1 s am Stück | dasselbe mit `quality="refine"` in ComfyUI 0.50 | 13:39 min, 44 GB Arbeitsspeicher; die Grenze nennt `features.draft_final.final_max_frames` |
 | Zwei Sprecher im Bild | MiniMax H3, Sprecher `(S1)` und `(S2)` | nicht gemessen |
 | Weite Einstellung mit kleinen Gesichtern, Verfolgung | nicht MiniMax auf 16 GB | unter rund 150 px Kopfhöhe werden die Augen bei jedem Modell fehlerhaft; näher planen, in Einstellungen schneiden |

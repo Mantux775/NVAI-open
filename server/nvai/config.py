@@ -65,6 +65,8 @@ COMFY_URL = os.getenv("NVAI_COMFY_URL", "http://127.0.0.1:8188")
 # Zweites ComfyUI fuer die Sprachmodelle, nur wenn sie auf einer eigenen Karte liegen
 # (experimentell seit 0.5, siehe gpu.separate_text_backend).
 COMFY_TEXT_URL = os.getenv("NVAI_COMFY_TEXT_URL", "http://127.0.0.1:8189")
+# ComfyUI der zweiten Spur: kurze Auftraege auf einer zweiten Karte neben einem langen Video (seit 1.16.0, jobs._second_loop)
+COMFY_SECOND_URL = os.getenv("NVAI_COMFY_SECOND_URL", "http://127.0.0.1:8190")
 
 API_HOST = os.getenv("NVAI_HOST", "127.0.0.1")
 API_PORT = int(os.getenv("NVAI_PORT") or _INSTALLED.get("Port") or 8100)

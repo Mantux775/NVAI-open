@@ -184,8 +184,32 @@ def _counter(path: str) -> list[tuple[str, int]]:
         return []
 
 
-def _family(root: int) -> set[int]:
-    """root und alle Prozesse, die von ihm abstammen (ComfyUI, Worker, sd.cpp …), aus der Prozessliste von Windows."""
+def _born(pid: int) -> int | None:
+    """Startzeit eines Prozesses in 100-ns-Schritten; None, wenn es ihn nicht gibt oder Windows sie nicht nennt."""
+    import ctypes
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL("kernel32")
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel.GetProcessTimes.argtypes = [wintypes.HANDLE] + [ctypes.POINTER(wintypes.FILETIME)] * 4
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    handle = kernel.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return None
+    try:
+        times = [wintypes.FILETIME() for _ in range(4)]
+        if not kernel.GetProcessTimes(handle, *(ctypes.byref(x) for x in times)):
+            return None
+        return (times[0].dwHighDateTime << 32) | times[0].dwLowDateTime
+    finally:
+        kernel.CloseHandle(handle)
+
+
+def family(root: int) -> set[int]:
+    """root und alle Prozesse, die von ihm abstammen (ComfyUI, Worker, sd.cpp …), aus der Prozessliste von Windows.
+    Die Elternnummer allein genügt nicht: Windows vergibt Nummern neu und lässt sie bei verwaisten Prozessen stehen. Wer
+    älter ist als sein angeblicher Elternprozess, gehört also zu einem früheren mit derselben Nummer (seit 1.16.0)."""
     if sys.platform != "win32":
         return {root}
     try:
@@ -215,13 +239,15 @@ def _family(root: int) -> set[int]:
                 more = kernel.Process32NextW(snap, ctypes.byref(entry))
         finally:
             kernel.CloseHandle(snap)
-        found, todo = set(), [root]
+        found, todo = {root: _born(root)}, [root]
         while todo:
             pid = todo.pop()
-            if pid not in found:
-                found.add(pid)
-                todo += children.get(pid, [])
-        return found
+            for child in children.get(pid, []):
+                born, parent = (None, None) if child in found else (_born(child), found[pid])
+                if born is not None and parent is not None and born >= parent:
+                    found[child] = born
+                    todo.append(child)
+        return set(found)
     except (OSError, AttributeError, ValueError):
         return {root}
 
@@ -247,7 +273,7 @@ def memory_used_mb(instance: str = "", name: str = "", without: int | None = Non
         return None
     mb = sum(used) / (1024 * 1024)
     if without is not None:
-        own = _family(without)
+        own = family(without)
         for n, v in _counter(r"\GPU Process Memory(*)\Dedicated Usage"):
             m = re.match(r"pid_(\d+)_luid_(0x[0-9a-f]+_0x[0-9a-f]+)", n)
             if m and m.group(2) == luid and int(m.group(1)) in own and v / (1024 * 1024) <= total:

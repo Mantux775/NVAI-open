@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import contextvars
+import functools
 import heapq
 import itertools
 import json
@@ -23,7 +25,7 @@ from typing import Any, Awaitable, Callable
 import httpx
 
 from . import nodepacks  # noqa: E402  (Layout-To-Render: Knoten bei Bedarf von GitHub)
-from . import (attention, awake, cleanup, clip_info, comfy, config, db, drafts, failure, flux3_prompt, gpu, i18n, imagesize, kandinsky6, logtail, longcat, magi2,
+from . import (attention, awake, cleanup, clip_info, comfy, config, db, drafts, failure, flux3_prompt, gpu, i18n, imagesize, kandinsky6, lanes, logtail, longcat, magi2,
                loras, mesh_workers,
                minimax, preselect, prompt_targets, registry, remote, resume, sdcpp, vram_guard, workflows)
 
@@ -54,6 +56,22 @@ _current_download_id: str | None = None
 _cancel_requested: set[str] = set()
 # Der Task des laufenden GPU-Jobs -- nur so laesst er sich einzeln abbrechen.
 _current_gpu_task: asyncio.Task | None = None
+# Zweite Spur (seit 1.16.0): der Auftrag, der gerade auf der zweiten Karte neben dem der Hauptkarte rechnet
+_second_job_id: str | None = None
+_second_task: asyncio.Task | None = None
+# Dekodieren auf der zweiten Karte (seit 1.16.0): Der Auftrag gibt die Hauptkarte frei, sobald sein letztes Latent gesichert ist
+_release: dict[str, asyncio.Event] = {}  # Auftrag der Hauptspur → „der nächste darf anfangen“
+_main_card: asyncio.Lock | None = None  # wer auf der Hauptkarte rechnet; ein zurückkommender Auftrag stellt sich an
+_returning: set[str] = set()  # Dekodieren drüben gescheitert: wartet wieder auf die Hauptkarte
+_parked: str | None = None  # Latent gesichert, wartet auf die zweite Karte (höchstens eins, _second_turn)
+_decode_rate: dict[tuple[bool, bool], float] = {}  # gemessen: (zweite Karte, schnelles Dekodieren) -> Sekunden je Million Bildpunkte
+_decode_until: tuple[str, float, float] | None = None  # Auftrag, Beginn und erwartetes Ende (monotonic) des Dekodierens dort
+# Sprachmodell auf der zweiten Karte (seit 1.16.0): der Auftrag, dessen Prompt dort gerade gelesen wird, und die wartenden Bilder, deren
+# Prompt schon vorab gelesen wird
+_second_text: str | None = None
+_ahead: dict[str, asyncio.Task] = {}
+_ahead_tries: dict[str, int] = {}
+_warming: asyncio.Task | None = None  # startet das zweite ComfyUI im Hintergrund
 # Alle Job-Tasks, die noch laufen oder gerade enden (seit 1.6.0): Ein abgebrochener räumt noch auf (ComfyUI anhalten,
 # Status setzen); wer ihn fortsetzt, wartet darauf, sonst setzte das Aufräumen den wartenden Auftrag wieder auf
 # „abgebrochen“ (gemessen im GPU-Test des Fortsetzens)
@@ -81,7 +99,8 @@ class _GpuQueue(asyncio.Queue):
 
     def _init(self, maxsize: int) -> None:
         self._queue: list[tuple[int, int, str]] = []
-        self._seq = itertools.count()
+        self._seq = itertools.count(1)
+        self._front: set[str] = set()
 
     def _put(self, item: str) -> None:
         try:
@@ -89,10 +108,29 @@ class _GpuQueue(asyncio.Queue):
             short = job is not None and job.kind in SHORT_KINDS
         except Exception:  # noqa: BLE001 - im Zweifel hinten anstellen wie bisher
             short = False
-        heapq.heappush(self._queue, (0 if short else 1, next(self._seq), item))
+        place = next(self._seq)
+        if item in self._front:
+            self._front.discard(item)
+            place = -place
+        heapq.heappush(self._queue, (0 if short else 1, place, item))
+
+    def again(self, item: str) -> None:
+        """Wieder in die Reihe, vor alle seiner Stufe: ein Auftrag, der auf der zweiten Karte nicht ging."""
+        self._front.add(item)
+        self.put_nowait(item)
 
     def _get(self) -> str:
         return heapq.heappop(self._queue)[2]
+
+    def take(self, ok: Callable[[str], bool]) -> str | None:
+        """Der erste wartende Auftrag, den ok() annimmt, aus der Reihe genommen (zweite Spur, seit 1.16.0); sonst None.
+        Wer ihn nimmt, ruft danach task_done() wie nach get()."""
+        for entry in sorted(self._queue):
+            if ok(entry[2]):
+                self._queue.remove(entry)
+                heapq.heapify(self._queue)
+                return entry[2]
+        return None
 
 
 # Wohin die Dateien eines fertigen Auftrags gehören, bevor job.done rausgeht: Das Studio legt die seiner Projekte in
@@ -135,8 +173,16 @@ class JobContext:
 
     def _emit(self, value: float, stage: str, phase: str = "") -> None:
         db.update_job(self.job.id, progress=round(value, 4), stage=stage)
+        if value > _reached_at.get(self.job.id, (0.0, 0.0))[0]:
+            _reached_at.pop(self.job.id, None)
+            _reached_at[self.job.id] = (value, time.time())
+            if len(_reached_at) > 16:
+                _reached_at.pop(next(iter(_reached_at)))
         _publish({"type": "job.progress", "job_id": self.job.id, "progress": value, "stage": stage,
                   **({"phase": phase} if phase else {})})
+
+
+_reached_at: dict[str, tuple[float, float]] = {}  # je Auftrag der letzte Fortschritt und wann er erreicht war
 
 
 def register(kind: str) -> Callable[[Handler], Handler]:
@@ -261,8 +307,17 @@ async def submit(kind: str, params: dict[str, Any]) -> Job:
 
 
 def current_job_id() -> str | None:
-    """Der laufende GPU-Job. Downloads zaehlen hier bewusst nicht mit."""
-    return _current_job_id
+    """Der laufende GPU-Job. Downloads zaehlen hier bewusst nicht mit. Rechnet nur die zweite Karte (lanes.py), ist es ihrer."""
+    return _current_job_id or _second_job_id or next(iter(_finishing), None)
+
+
+def second_job_id() -> str | None:
+    """Der Auftrag, der gerade auf der zweiten Karte rechnet."""
+    return _second_job_id
+
+
+def is_running(job_id: str) -> bool:
+    return job_id in (_current_job_id, _second_job_id, _parked) or job_id in _returning or job_id in _finishing
 
 
 def current_download_id() -> str | None:
@@ -350,15 +405,20 @@ def _talking_models(p: dict[str, Any]) -> set[str]:
     return {i for i in ids if i}
 
 
-def _set_current(job_kind: str, job_id: str | None) -> None:
-    global _current_job_id, _current_download_id
+def _set_current(job_kind: str, job_id: str | None, ended: str | None = None) -> None:
+    """Merken, was gerade rechnet. Mit `ended` nur räumen, wenn dort noch dieser Auftrag steht (die Karte kann schon am nächsten sein)."""
+    global _current_job_id, _current_download_id, _second_job_id
+    if lanes.second.get():
+        if ended is None or _second_job_id == ended:
+            _second_job_id = job_id
+        return
     if job_kind in TEXT_KINDS and gpu.separate_text_backend():
         return  # laeuft auf der Textkarte, blockiert die Bildkarte nicht
     if job_kind in RENDER_KINDS:
         return  # Export laeuft neben den GPU-Jobs (Hardware-Encoder, CPU)
     if job_kind in IO_KINDS:
         _current_download_id = job_id
-    else:
+    elif ended is None or _current_job_id == ended:
         _current_job_id = job_id
 
 
@@ -367,7 +427,7 @@ def _engine_log(exc: BaseException) -> list[str]:
     if type(exc).__name__.startswith("ConnectionClosed") or isinstance(exc, (httpx.TransportError, ConnectionError)):
         proc = comfy.MAIN._proc
         if proc is not None and proc.poll() is not None:
-            return logtail.last_run(comfy.MAIN.log_path)
+            return logtail.last_run(comfy.MAIN.log_path, 400)
     return []
 
 
@@ -385,6 +445,7 @@ async def _run_one(job_id: str) -> None:
     _publish({"type": "job.started", "job_id": job_id})
     ctx = JobContext(job, asyncio.get_running_loop())
     _keep_seed(job)
+    _mark_card(job)
     cleanup.begin()
     try:
         # Der Rechner steht für den ganzen Auftrag fest (seit 1.12.0). Ein Download läuft dort, wo er bestellt wurde.
@@ -412,13 +473,26 @@ async def _run_one(job_id: str) -> None:
         _publish({"type": "job.cancelled", "job_id": job_id})
     except Exception as exc:  # noqa: BLE001 - Fehler gehoert in den Job, nicht in den Worker
         traceback.print_exc()
+        if lanes.second.get() and _gpu_queue is not None and not _stopping:
+            # Auf der zweiten Karte ging es nicht (zu wenig Speicher, Programm beendet): noch einmal auf der Hauptkarte
+            _not_second.add(job_id)
+            again = t("wartet auf die Hauptkarte (auf der zweiten ging es nicht)",
+                      "waiting for the main card (it failed on the second one)")
+            await asyncio.to_thread(cleanup.settle)
+            _job_lang[job_id] = i18n.lang()
+            db.update_job(job_id, status="queued", progress=0.0, started_at=None, stage=again)
+            _publish({"type": "job.queued", "job_id": job_id, "kind": job.kind, "stage": again})
+            _gpu_queue.again(job_id)
+            return
         detail = failure.text(exc, job.kind, await asyncio.to_thread(_engine_log, exc))
         db.update_job(job_id, status="error", error=detail, finished_at=time.time())
         _publish({"type": "job.error", "job_id": job_id, "error": detail})
         await asyncio.to_thread(cleanup.settle)
     finally:
-        _set_current(job.kind, None)
+        _set_current(job.kind, None, job_id)
         _cancel_requested.discard(job_id)
+        _foreign.pop(job_id, None)
+        _finishing.discard(job_id)
 
 
 # Aufträge, die ohne vorgegebenen Seed jedes Mal anders ausfallen; Hochskalieren, VHS und das sprechende Foto rechnen ohne
@@ -438,6 +512,21 @@ def _keep_seed(job: Job) -> None:
         db.update_job(job.id, params={**p, "run_seed": seed})
         p["run_seed"] = seed
     p["seed"] = int(p["run_seed"])
+
+
+def _mark_card(job: Job) -> None:
+    """Am Auftrag merken, dass die zweite Karte ihn rechnet: Seine Zeit zählt nur für Schätzungen dieser Karte. Ein „Neu
+    starten“ auf der Hauptkarte nimmt den Merker wieder weg."""
+    second = lanes.second.get()
+    if second == bool(job.params.get("second_card")) and not job.params.get("decode_card"):
+        return
+    stored = db.get_job(job.id)
+    p = {k: v for k, v in ((stored.params if stored else None) or job.params).items() if k not in ("second_card", "decode_card")}
+    job.params.pop("decode_card", None)
+    db.update_job(job.id, params={**p, "second_card": True} if second else p)
+    job.params.pop("second_card", None)
+    if second:
+        job.params["second_card"] = True
 
 
 async def _place(job: Job, asset_ids: list[str]) -> None:
@@ -467,17 +556,26 @@ async def _worker_loop(queue: asyncio.Queue[str], name: str) -> None:
             comfy.restart_pending = False
             try:
                 await comfy.LOCAL.shutdown()
+                if _second_job_id is None and _parked is None:
+                    await comfy.SECOND.shutdown()
             except Exception:  # noqa: BLE001 - dann gilt die Option eben erst nach einem Neustart von NVAI-open
                 traceback.print_exc()
+        if name == "gpu" and _main_card is not None:
+            await _main_card.acquire()  # frei, außer ein Auftrag kommt gerade von der zweiten Karte zurück
         # Der Job laeuft als eigener Task, damit er einzeln abgebrochen werden
         # kann, ohne den Worker-Loop mitzureissen.
         task = asyncio.create_task(_run_one(job_id), name=f"nvai-job-{job_id}")
         _running[job_id] = task
         if name == "gpu":
             _current_gpu_task = task
+            _release[job_id] = asyncio.Event()
+        apart = False  # sein Rest läuft auf der zweiten Karte weiter
         try:
             with awake.hold():  # Windows schläft sonst auch mitten im Rechnen ein (seit 1.9.16)
-                await task
+                if name == "gpu":
+                    apart = not await _done_or_released(task, _release[job_id])
+                else:
+                    await task
         except asyncio.CancelledError:
             # Wurde der Loop selbst abgebrochen (Shutdown)? Dann durchreichen. Beim Shutdown reicht asyncio den
             # Abbruch an den Job-Task weiter, task.cancelled() ist dann auch wahr; ohne den Merker liefe die Schleife
@@ -487,10 +585,627 @@ async def _worker_loop(queue: asyncio.Queue[str], name: str) -> None:
         except Exception:  # noqa: BLE001 - der Worker darf nie sterben
             traceback.print_exc()
         finally:
-            if _running.get(job_id) is task:
-                _running.pop(job_id, None)
             if name == "gpu":
+                _release.pop(job_id, None)
+                if _current_gpu_task is task:
+                    _current_gpu_task = None
+                if _main_card is not None and _main_card.locked():
+                    _main_card.release()
+            if apart:
+                task.add_done_callback(functools.partial(_ended_apart, job_id, queue))
+            else:
+                if _running.get(job_id) is task:
+                    _running.pop(job_id, None)
+                queue.task_done()
+
+
+_finishing: set[str] = set()  # fertig gerechnet, speichert nur noch; auf der Hauptkarte kann schon der nächste laufen
+
+
+def _let_next(job: Job) -> None:
+    """Der Rest dieses Auftrags braucht keine Karte mehr: Dateien schreiben, holen, ablegen. Die Schleife darf mit dem nächsten
+    anfangen (seit 1.16.0; in 1080p sind das je Clip rund 5 s, auf einer langsamen Platte mehr)."""
+    global _current_job_id
+    release = _release.get(job.id)
+    if release is None or lanes.second.get() or _current_job_id != job.id:
+        return
+    _finishing.add(job.id)
+    _current_job_id = None
+    release.set()
+
+
+async def _done_or_released(task: asyncio.Task, release: asyncio.Event) -> bool:
+    """Wartet, bis der Auftrag fertig ist (True, Fehler und Abbruch kommen durch wie bei „await task“) oder die Hauptkarte
+    freigibt, weil sein Rest auf der zweiten rechnet oder nur noch zu speichern ist (False)."""
+    flag = asyncio.create_task(release.wait())
+    try:
+        await asyncio.wait({task, flag}, return_when=asyncio.FIRST_COMPLETED)
+    except asyncio.CancelledError:  # NVAI-open wird beendet: wie „await task“ den Auftrag mitnehmen
+        task.cancel()
+        await asyncio.wait({task}, timeout=15)
+        raise
+    finally:
+        flag.cancel()
+    if task.done():
+        await task
+        return True
+    return False
+
+
+def _ended_apart(job_id: str, queue: asyncio.Queue[str], task: asyncio.Task) -> None:
+    """Ein Auftrag, der die Hauptkarte vorzeitig freigab, ist fertig."""
+    global _second_task
+    if _running.get(job_id) is task:
+        _running.pop(job_id, None)
+    if _second_task is task:
+        _second_task = None
+    _returning.discard(job_id)
+    if not task.cancelled() and task.exception() is not None:
+        traceback.print_exception(task.exception())
+    queue.task_done()
+
+
+# So viel muss Windows noch zusagen können, damit ein zweites ComfyUI neben dem laufenden dekodiert (GiB): sein Prozess 4 bis 5,
+# der Decoder 2 bis 3, die Bilder eines Clips in 1080p 3 bis 6
+DECODE_COMMIT_GB = 9.0  # ein zweites ComfyUI mit dem VAE (gemessen 6,7 GB) und gut 2 GB Luft; dazu die Bilder des Clips
+
+
+def _clip_mpx(p: dict[str, Any]) -> float:
+    """Bildpunkte eines ganzen Clips in Millionen."""
+    frames = int(p.get("frames") or 121) * (2 if p.get("temporal_upscale") else 1)
+    return frames * int(p.get("width") or 1920) * int(p.get("height") or 1088) / 1e6
+
+
+def _decode_commit_gb(p: dict[str, Any], loaded: bool = False) -> float:
+    """So viel muss Windows noch zusagen können, bevor ein zweites ComfyUI den Clip dekodiert. Gemessen am 31.12.2026 in
+    1920 × 1088: 11,1 GB bei 121 Bildern, 13,7 GB bei 193. loaded: Es läuft schon und hat den vorigen Clip dekodiert."""
+    return (2.0 if loaded else DECODE_COMMIT_GB) + 1.6 * _clip_mpx(p) * 12e6 / 1024 ** 3
+
+
+async def _decode_short(p: dict[str, Any], loaded: bool = False) -> float | None:
+    """Fehlt für das zweite ComfyUI Arbeitsspeicher? Dann, was frei ist (GiB), sonst None. Die Auslagerungsdatei darf dafür wachsen, der
+    Arbeitsspeicher selbst muss aber reichen: Sonst schriebe Windows die Bilder auf die Festplatte."""
+    need = _decode_commit_gb(p, loaded)
+    room, ram = await asyncio.to_thread(gpu.commit_room_gb), await asyncio.to_thread(gpu.ram_free_gb)
+    return next((free for free in (room, ram) if free is not None and free < need), None)
+
+
+# Dekodieren in Sekunden je Million Bildpunkte, solange auf diesem Rechner nichts gemessen ist: RTX 5060 Ti, 1920 × 1088, 121 Bilder,
+# 25 s mit den eigenen Rechenkernen (nvai_ltx_decode.py, ab RTX 30), 77 s ohne. Dort sind unter 12 GB die Kacheln kleiner und überlappen
+# sich stärker: 100 statt 74 s, bei 193 Bildern mehr
+DECODE_S_MPX, PLAIN_DECODE_S_MPX, SMALL_TILES, SECOND_START_S = 0.1, 0.3, 1.45, 15.0
+FAST_DECODE_S_MPX = 0.08  # „Schnell dekodieren“ kommt ohne Kacheln aus, auch in 8 GB: 121 Bilder rund 19 s
+
+
+def _decode_s(p: dict[str, Any], second: bool) -> float:
+    """Wie lange eine Karte diesen Clip dekodiert: nach dem vorigen Clip, sonst nach ihrer Stärke."""
+    rate = _decode_rate.get((second, bool(p.get("fast_decode"))))
+    if rate is None:
+        from . import hardware
+        with lanes.on_second() if second else contextlib.nullcontext():
+            prof, cap = hardware.profile(), gpu.compute_cap() or 0.0
+        speed = max(0.1, hardware.speed_for(prof, "ltx25"))
+        if not p.get("fast_decode") and cap >= 8.0:
+            rate = DECODE_S_MPX / speed  # die RTX 4060 schafft 0,53 der RTX 5060 Ti (44 und 23 s, 31.12.2026)
+        else:
+            rate = FAST_DECODE_S_MPX if p.get("fast_decode") else PLAIN_DECODE_S_MPX * (SMALL_TILES if (prof.get("vram_gb") or 16) < 12 else 1)
+            # Hier zählen 16-Bit-Rechnung und Speicherweg, das Tempo der Karten liegt näher beieinander: 0,79 mit gleichen Kacheln
+            rate /= (1.0 + speed) / 2
+    return rate * _clip_mpx(p) + (SECOND_START_S if second and not comfy.SECOND.process_alive() else 0.0)
+
+
+def _left(job: Job, guess: float | None) -> float | None:
+    """Wie lange ein laufender Auftrag noch rechnet, in Sekunden: seine geschätzte Dauer minus der Zeit, die er schon läuft. Der Balken
+    zählt nur, wenn die Schätzung überschritten ist oder er viel mehr verspricht (der Speicher läuft über, ein Spiel rechnet mit): Das
+    Laden kennt er nicht, und er springt von Schritt zu Schritt. Bis zum 31.12.2026 galt immer das Längere: Nach 58 s sagte er 212 s
+    voraus, es waren 64, und ein Bild ging an die langsame Karte, das hier früher fertig gewesen wäre."""
+    now = time.time()
+    start = job.started_at or now
+    ran = max(0.0, now - start)
+    value, at = _reached_at.get(job.id) or (job.progress or 0.0, now)
+    whole = (at - start) / value if value >= 0.1 else None  # seine ganze Dauer nach dem Balken
+    if whole is not None and (guess is None or ran >= guess or whole > 1.5 * guess):
+        return max((guess or 0.0) - ran, whole - ran, 0.1 * ran)
+    return None if guess is None else max(guess - ran, 0.1 * ran)  # überfällig: noch ein Zehntel der bisherigen Zeit
+
+
+def _left_on_second() -> float | None:
+    """Wie lange die zweite Karte noch beschäftigt ist, in Sekunden; 0.0 = frei, None = unbekannt lang."""
+    from . import estimate
+    job, now = db.get_job(_second_job_id) if _second_job_id else None, time.monotonic()
+    if job is None:
+        return TEXT_S if _second_text is not None else 0.0
+    if _decode_until is not None and _decode_until[0] == job.id:
+        return max(_decode_until[2] - now, 0.1 * (now - _decode_until[1]))  # überfällig: noch ein Zehntel der bisherigen Zeit
+    with lanes.on_second():
+        guess = estimate.one(job.kind, job.params, True).get("seconds")
+    left = _left(job, None if guess is None else guess + _slow_text_s(job))
+    return None if left is None else max(5.0, left)
+
+
+def _worth_waiting(job: Job, waiting: list[Job]) -> bool:
+    """Lohnt es sich, dass die zweite Karte diesen Clip dekodiert, jetzt oder wenn sie frei wird? Solange das höchstens doppelt so lange
+    dauert, wie die Hauptkarte selbst dekodierte, und der Clip samt den wartenden Aufträgen so früher fertig ist. Mit einer knapperen
+    Grenze dekodierte in einer Reihe aus vier Clips (105 s Rechnen, 69 s Dekodieren hier, 127 s dort) die Hauptkarte den dritten selbst,
+    weil 72 s zu warten waren, und der vierte fing 69 s später an. Wartet nur ein kurzes Bild, dekodiert die Hauptkarte selbst: Sie
+    braucht 24 s, die RTX 4060 53 (seit 1.16.0)."""
+    from . import estimate
+    left, here = _left_on_second(), _decode_s(job.params, False)
+    if left is None or left > 2 * here:
+        return False
+    times = [(j, estimate.one(j.kind, j.params, True).get("seconds")) for j in waiting[:6]]
+    ahead = sum(s if s is not None else 0.0 if j.kind in SHORT_KINDS else 120.0 for j, s in times)
+    return left + _decode_s(job.params, True) <= here + ahead
+
+
+async def _can_split(job: Job, entry: dict[str, Any]) -> bool:
+    """Lohnt es sich, den Graphen vor dem Dekodieren zu teilen? Nur bei LTX-2.5: Dort dauert es 60 bis 90 von 217 bis 370 s, bei
+    MiniMax H3 23 von 390. Und nur auf der Hauptkarte eines Rechners mit zweiter Karte."""
+    if entry.get("workflow") != "ltx25" or lanes.second.get() or remote.active() or job.id not in _release:
+        return False
+    from . import gpu_busy
+    card = await asyncio.to_thread(gpu.second_card, "clips")
+    return card is not None and await asyncio.to_thread(gpu_busy.beside, card["index"]) \
+        and await comfy.ends_a_graph(workflows.CHECKPOINT_NODE)
+
+
+async def _give_up_main(job: Job) -> bool:
+    """Den Rest dieses Auftrags auf die zweite Karte legen und die Hauptkarte für den nächsten freigeben: nur, wenn einer wartet,
+    die Reihe so früher fertig ist (_worth_waiting) und der Arbeitsspeicher für ein zweites ComfyUI reicht."""
+    global _current_job_id, _second_job_id, _second_task, _parked
+    release, queue = _release.get(job.id), _gpu_queue
+    if release is None or queue is None or remote.active():
+        return False
+    card = await asyncio.to_thread(gpu.second_card, "clips")
+    waiting = [j for j in (db.get_job(entry[2]) for entry in sorted(queue._queue)) if j is not None and j.status == "queued"]
+    if card is None or not waiting or _parked is not None:
+        return False
+    if not await asyncio.to_thread(_worth_waiting, job, waiting):
+        return False
+    if _second_idle() and await _decode_short(job.params) is not None:  # rechnet sie noch, prüft das _second_turn, wenn er dran ist
+        return False
+    # Ab hier ohne await: Die zweite Karte (oder der Warteplatz) ist vergeben, bevor eine andere Stelle nachsehen kann
+    if _parked is not None:
+        return False
+    if _second_idle():
+        _second_job_id, _second_task = job.id, asyncio.current_task()
+    else:
+        _parked = job.id
+    if _current_job_id == job.id:
+        _current_job_id = None
+    lanes.second.set(True)
+    stored = db.get_job(job.id)
+    db.update_job(job.id, params={**((stored.params if stored else None) or job.params), "decode_card": card["name"]})
+    release.set()
+    return True
+
+
+async def _second_turn(job: Job) -> None:
+    """Auf die zweite Karte warten und sie belegen. Reicht der Arbeitsspeicher dann nicht, geht es auf der Hauptkarte weiter."""
+    global _parked, _second_job_id, _second_task
+    try:
+        while _second_job_id is not None or _second_text is not None:
+            await asyncio.sleep(0.2)
+        _second_job_id, _second_task = job.id, asyncio.current_task()
+    finally:
+        if _parked == job.id:
+            _parked = None
+    free = await _decode_short(job.params, comfy.SECOND.process_alive())
+    if free is not None:
+        raise RuntimeError(f"decoding on the second card: only {free:.1f} GB of memory left")
+
+
+@contextlib.asynccontextmanager
+async def _back_on_main(job: Job):
+    """Drüben ging es nicht: auf der Hauptkarte zu Ende, hinter dem Auftrag, der dort gerade rechnet."""
+    global _current_job_id, _current_gpu_task, _second_job_id, _second_task
+    if _second_job_id == job.id:
+        _second_job_id = _second_task = None
+    lanes.second.set(False)
+    _returning.add(job.id)
+    async with _main_card or contextlib.nullcontext():
+        _returning.discard(job.id)
+        _current_job_id, _current_gpu_task = job.id, asyncio.current_task()
+        try:
+            yield
+        finally:
+            if _current_gpu_task is asyncio.current_task():
                 _current_gpu_task = None
+
+
+async def _run_split(job: Job, ctx: JobContext, entry: dict[str, Any], parts: tuple[dict[str, Any], dict[str, Any]],
+                     on_progress: Callable[[float, str], None], timeout: float, masters: list[Path], guard: bool,
+                     on_rendered: Callable[[], None]) -> tuple[list[Path], dict[str, Any], float]:
+    """Einen LTX-Clip in zwei Teilen rechnen: bis zum letzten Latent auf der Hauptkarte, dann dekodieren, wo gerade Platz ist.
+    Gibt Dateien, Angaben für die Metadaten und die Rechenzeit ohne Wartezeit zurück. on_rendered: dekodiert auf der Hauptkarte,
+    sie ist frei, das Speichern läuft noch."""
+    global _decode_until
+    first, rest = parts
+    if (_gpu_queue is not None and not _gpu_queue.empty() and not comfy.SECOND.process_alive()
+            and await _decode_short(job.params) is None):
+        _warm_second(1.0)  # der Start dauert rund 10 s, bis zum Dekodieren läuft es
+    p, begun = job.params, time.monotonic()
+    async with vram_guard.SwapMeter(guard) as meter:
+        await comfy.run_workflow(first, on_progress=lambda f, s: on_progress(f * 0.75, s), timeout=timeout)
+    meta, spent = dict(meter.meta()), time.monotonic() - begun
+    if await _give_up_main(job):
+        try:
+            with awake.hold():
+                if _parked == job.id:
+                    on_progress(0.75, t("wartet kurz auf die zweite Karte", "waiting briefly for the second card"))
+                    await _second_turn(job)
+                on_progress(0.75, t("dekodiert auf der zweiten Karte", "decoding on the second card"))
+                expected, begun = await asyncio.to_thread(_decode_s, p, True), time.monotonic()
+                _decode_until = (job.id, begun, begun + expected)
+                await _ensure_backend(ctx)
+                comfy.set_loaded_model(f"{_name(entry)} · VAE")
+                started = time.monotonic()
+                paths = await comfy.run_workflow(rest, on_progress=on_progress, timeout=timeout, masters=masters)
+                _decode_rate[True, bool(p.get("fast_decode"))] = (time.monotonic() - started) / _clip_mpx(p)
+            return paths, {**meta, "decoded_on": gpu.detect().get("name")}, spent + time.monotonic() - begun
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001 - zu wenig Speicher, ComfyUI dort beendet: Das Latent ist gesichert
+            traceback.print_exc()
+            masters.clear()
+            on_progress(0.75, t("wartet auf die Hauptkarte (Dekodieren auf der zweiten ging nicht)",
+                                "waiting for the main card (decoding on the second one failed)"))
+            async with _back_on_main(job):
+                begun = time.monotonic()
+                with awake.hold():
+                    await _ensure_backend(ctx)
+                    paths = await comfy.run_workflow(rest, on_progress=on_progress, timeout=timeout, masters=masters)
+                return paths, meta, spent + time.monotonic() - begun
+    begun, took = time.monotonic(), 0.0
+
+    def rendered() -> None:
+        nonlocal took
+        took = time.monotonic() - begun
+        on_rendered()
+    paths = await comfy.run_workflow(rest, on_progress=on_progress, timeout=timeout, masters=masters, on_rendered=rendered)
+    took = took or time.monotonic() - begun
+    _decode_rate[False, bool(p.get("fast_decode"))] = took / _clip_mpx(p)
+    return paths, meta, spent + took
+
+
+# Was die zweite Spur annimmt (seit 1.16.0): was in ComfyUI rechnet und kurz ist. Sprache und 3D rechnen in eigenen Programmen
+# auf der Karte ihrer Rolle.
+SECOND_KINDS = {"txt2img", "txt2audio", "expand_prompt", "character_sheet"}
+SECOND_POLL_S = 1.0
+SECOND_BUSY_S = 30.0  # läuft auf der zweiten Karte ein Spiel, sieht die Spur erst dann wieder nach (gpu_busy.beside)
+_not_second: set[str] = set()  # ging dort nicht, rechnet auf der Hauptkarte
+
+
+def _second_idle() -> bool:
+    """Rechnet und wartet auf der zweiten Karte nichts?"""
+    return _second_job_id is None and _parked is None and _second_text is None
+
+
+# ------------------------------------------------- Sprachmodell auf der zweiten Karte (seit 1.16.0)
+# FLUX 3 und MOSS-Image bauen jeden Prompt erst mit einem Sprachmodell aus. Auf einer Karte mit 16 GB verdrängt es das Bildmodell: Ein neuer
+# Prompt kostete FLUX 3 rund 13 s (23 statt 10 s je Bild), MOSS-Image 6 s (RTX 5060 Ti, 31.12.2026). Liest die zweite Karte, bleibt das
+# Bildmodell liegen, und sie liest den nächsten Prompt schon, während die Hauptkarte noch rechnet.
+TEXT_S = 9.0  # so lange dauert ein Prompt dort etwa (RTX 4060, W4A8: 7,5 bis 8,6 s)
+TEXT_SLOW_S = 110.0  # und so viel länger, wenn es nicht ganz in die Karte passt (RTX 4060, INT8: 106 s je Prompt)
+TEXT_ROOM_GB = 0.9  # neben den Gewichten: ComfyUI selbst und der Zwischenspeicher der Antwort
+TEXT_COMMIT_GB = 3.0  # ein zweites ComfyUI, zugesagter Arbeitsspeicher ohne die Gewichte
+AHEAD_JOBS, AHEAD_TRIES = 6, 3  # so weit voraus, und so oft versuchen
+BESIDE_AGE_S = 45.0  # so alt darf die Auskunft über ein Spiel dort sein: Neu zu fragen dauert rund 4 s
+
+
+def _file_gb(f: dict[str, Any]) -> float:
+    """Größe einer Modelldatei in GiB, 0 wenn sie nicht hier liegt."""
+    try:
+        return registry.file_path(f).stat().st_size / 1024 ** 3
+    except OSError:
+        return 0.0
+
+
+def _whole(f: dict[str, Any], card: int) -> bool:
+    """Passt dieses Sprachmodell ganz in die Karte? Sonst holte sie die Gewichte für jedes Wort neu über PCIe (134 bis 203 statt 8 s)."""
+    size = _file_gb(f)
+    return 0 < size and size + TEXT_ROOM_GB <= (gpu.card_vram_gb(card) or 0)
+
+
+def _second_writer(pick: Callable[[int], Any]) -> Any:
+    """Welches Sprachmodell die zweite Karte nähme (pick mit ihrer Nummer), None, wenn sie keine Prompts liest."""
+    if lanes.second.get() or remote.active() or gpu.cpu_mode():
+        return None
+    card = gpu.second_card("text")
+    return pick(card["index"]) if card is not None else None
+
+
+async def _text_short(size_gb: float) -> bool:
+    """Fehlt Arbeitsspeicher, um dieses Sprachmodell nebenher zu laden?"""
+    need = 1.0 if comfy.SECOND.process_alive() and comfy.SECOND.loaded == "Prompt-Upsampler" else size_gb + TEXT_COMMIT_GB
+    return any(free is not None and free < need for free in (await asyncio.to_thread(gpu.commit_room_gb),
+                                                             await asyncio.to_thread(gpu.ram_free_gb)))
+
+
+def _warm_second(size_gb: float) -> None:
+    """Das ComfyUI der zweiten Karte im Hintergrund starten: Diesen Prompt liest noch die Hauptkarte, den nächsten die zweite."""
+    global _warming
+    if _warming is not None and not _warming.done():
+        return
+
+    async def begin() -> None:
+        try:
+            if not await _text_short(size_gb):
+                with lanes.on_second():
+                    await comfy.SECOND.ensure()
+        except Exception:  # noqa: BLE001 - dann liest weiter die Hauptkarte
+            traceback.print_exc()
+    _warming = asyncio.create_task(begin(), name="nvai-second-warm")
+
+
+async def _claim_text(job_id: str, size_gb: float) -> bool:
+    """Belegt die zweite Karte, um diesen Prompt dort zu lesen. False, wenn sie gerade etwas anderes tut, dort ein Spiel läuft oder der
+    Arbeitsspeicher nicht reicht."""
+    global _second_text
+    from . import gpu_busy
+    if not comfy.SECOND.process_alive() and not lanes.ahead.get():
+        _warm_second(size_gb)
+        return False
+    card = await asyncio.to_thread(gpu.second_card, "text")
+    if card is None or not await asyncio.to_thread(gpu_busy.beside, card["index"], BESIDE_AGE_S) or await _text_short(size_gb):
+        return False
+    if not _second_idle():  # ab hier ohne await vergeben
+        return False
+    _second_text = job_id
+    return True
+
+
+async def _read_already(job_id: str) -> None:
+    """Liest die zweite Karte den Prompt dieses Auftrags gerade vorab? Dann auf sie warten, statt ihn hier ein zweites Mal zu lesen."""
+    task = _ahead.get(job_id)
+    if task is not None and not task.done() and not lanes.ahead.get():
+        await asyncio.wait({task}, timeout=60)
+
+
+Writer = tuple[dict[str, Any], str]  # Datei und CLIPLoader-Typ, wie text_writer sie nennt
+
+
+async def _ask_writer(ctx: JobContext, stage: str, here: Writer, there: Writer | None,
+                      ask: Callable[[Writer], dict[str, Any]]) -> tuple[Writer, list[str]]:
+    """Das Sprachmodell fragen; gibt das benutzte und die Antwort zurück. `there` ist die Fassung für die zweite Karte: Ist sie frei,
+    liest sie, und das Bildmodell bleibt auf der Hauptkarte im Speicher. Sonst, und wenn dort etwas schiefgeht, liest die Hauptkarte."""
+    global _second_text
+    if there is not None and await _claim_text(ctx.job.id, _file_gb(there[0])):
+        try:
+            ctx.progress(0.0, f"{stage} · " + t("zweite Karte", "second card"))
+            with lanes.on_second():
+                texts = await comfy.run_text_workflow(ask(there))
+            if texts and texts[-1].strip():
+                return there, texts
+        except asyncio.CancelledError:
+            with lanes.on_second():
+                await asyncio.shield(comfy.interrupt())
+            raise
+        except Exception:  # noqa: BLE001 - dann liest die Hauptkarte
+            traceback.print_exc()
+        finally:
+            _second_text = None
+    if lanes.ahead.get():
+        raise lanes.OnlyText  # vorab nur dort, nie auf der Hauptkarte
+    if comfy.text_backend() is comfy.MAIN:  # mit eigener Textkarte startet run_text_workflow dieses ComfyUI selbst
+        await _ensure_backend(ctx)
+    ctx.progress(0.0, stage)
+    return here, await comfy.run_text_workflow(ask(here))
+
+
+def second_text_state() -> dict[str, Any] | None:
+    """Für die Oberfläche: für welche geladenen Modelle die zweite Karte die Prompts lesen kann, und welche Zusatzdatei FLUX 3 dafür
+    fehlt. None ohne eine solche Karte."""
+    card = gpu.second_candidate()
+    if card is None:
+        return None
+    here = [e for e in registry.all_entries() if e.get("kind") == "image" and registry.is_installed(e)]
+    flux = [e for e in here if e.get("workflow") in workflows.FLUX3_WORKFLOWS]
+    ready = ["FLUX 3"] if flux and prompt_upsampler(card["index"]) is not None else []
+    ready += ["MOSS-Image"] if any(e.get("workflow") == "moss_image" and _moss_writer(e, card["index"]) for e in here) else []
+    lacks = next((e for e in flux for f in e["files"] if f.get("second_card") and not registry.file_there(f)), None)
+    missing = None if "FLUX 3" in ready or lacks is None else {"model_id": lacks["id"], "size_gb": 6.7}
+    return {"ready": ready, "missing": missing}
+
+
+class _Quiet(JobContext):
+    """Meldet nichts: Der Auftrag wartet noch, nur sein Prompt wird schon gelesen."""
+
+    def progress(self, value: float, stage: str = "", phase: str = "") -> None:
+        return None
+
+
+def _caption_file(p: dict[str, Any], entry: dict[str, Any]) -> dict[str, Any] | None:
+    """Das Sprachmodell, mit dem die zweite Karte den Prompt dieses Bildauftrags ausbauen kann, sonst None."""
+    if p.get("upsample_prompt") is False or not (p.get("prompt") or "").strip() or sdcpp.handles(entry, "image", p):
+        return None
+    if entry.get("workflow") == "moss_image":
+        return _second_writer(lambda card: _moss_writer(entry, card))
+    return _second_writer(prompt_upsampler) if entry.get("workflow") in workflows.FLUX3_WORKFLOWS else None
+
+
+def _moss_writer(entry: dict[str, Any], card: int) -> dict[str, Any] | None:
+    """MOSS-Image baut Prompts mit seinem eigenen Text-Encoder aus: die Datei, wenn sie ganz in diese Karte passt."""
+    f = next((f for f in entry["files"] if f.get("target") == "text_encoders"), None)
+    return f if f is not None and _whole(f, card) else None
+
+
+def _wants_reading(job_id: str) -> bool:
+    """Wartet hier ein Bild, dessen Prompt die zweite Karte schon ausbauen kann? Füllen und Erweitern nicht: Dort beschreibt das
+    Sprachmodell ein Zwischenbild, das erst im Auftrag entsteht."""
+    job = db.get_job(job_id)
+    if job is None or job.status != "queued" or job.kind != "txt2img" or _ahead_tries.get(job_id, 0) >= AHEAD_TRIES:
+        return False
+    p = job.params
+    if p.get("mask_asset_id") or any(p.get("outpaint") or []):
+        return False
+    try:
+        return _caption_file(p, _resolve_model(dict(p), "image")) is not None
+    except RuntimeError:
+        return False
+
+
+async def _read_ahead(job_id: str) -> None:
+    """Den Prompt eines wartenden Bildes auf der zweiten Karte ausbauen. Der Auftrag läuft dafür bis vor das Bild durch (lanes.ahead); die
+    Beschreibung liegt danach im Zwischenspeicher, und er findet sie, wenn er dran ist."""
+    job = db.get_job(job_id)
+    _ahead_tries[job_id] = _ahead_tries.get(job_id, 0) + 1
+    if job is None or _loop is None:
+        return
+    lanes.ahead.set(True)
+    i18n.set_lang(_job_lang.get(job_id, "en"))
+    try:
+        await _handlers[job.kind](job, _Quiet(job, _loop))
+    except lanes.OnlyText as got:
+        if got.args:  # gelesen
+            _ahead_tries[job_id] = AHEAD_TRIES
+
+
+def _clip_for_second(p: dict[str, Any]) -> bool:
+    """Ein ganzer Clip für die zweite Karte: nur MiniMax H3 mit tela (tela.second_ok), und nur, wenn der Arbeitsspeicher neben
+    dem laufenden Auftrag reicht. LTX-2.5 rechnet auf 8 GB in 1280 × 704 zwar (W4A8: 128 statt 63 s), braucht dafür aber 33 GB
+    Arbeitsspeicher neben dem ersten Clip; davon übernimmt sie das Dekodieren (_run_split). Wer einen Seed vorgibt, will denselben
+    Clip wieder: Er bleibt auf der Hauptkarte, wenn die zweite ihn anders zeichnete. Beim Fertigrechnen steht die Szene schon im Latent."""
+    from . import tela
+    if remote.active():
+        return False
+    try:
+        entry = _resolve_model(dict(p), "video")
+        with lanes.on_second():
+            if not tela.second_ok(entry, p):
+                return False
+        if p.get("seed") is not None and not p.get("draft_asset_id") and not tela.same_clip(entry, p):
+            return False
+    except RuntimeError:
+        return False
+    free = gpu.commit_free_gb()
+    return free is None or free >= tela.SECOND_COMMIT_GB
+
+
+def _left_on_main() -> float | None:
+    """Wie lange die Hauptkarte noch beschäftigt ist, in Sekunden (_left). 0.0 = frei, None = unbekannt lang."""
+    from . import estimate
+    job = db.get_job(_current_job_id) if _current_job_id else None
+    if job is None or job.status != "running":
+        return 0.0
+    left = _left(job, estimate.one(job.kind, job.params, True).get("seconds"))
+    return 0.0 if left is None and job.kind in SHORT_KINDS else left
+
+
+def _allowed_there(job: Job) -> bool:
+    """Nimmt die zweite Karte solche Aufträge (Auswahl „Clips“, „Bilder und Ton“, „Sprachmodell“)?"""
+    if job.kind == "txt2video":
+        return gpu.second_card("clips") is not None and _clip_for_second(job.params)
+    return job.kind in SECOND_KINDS and bool(gpu.second_card("jobs") or (job.kind == "expand_prompt" and gpu.second_card("text")))
+
+
+def _slow_text_s(job: Job) -> float:
+    """So viel länger braucht die zweite Karte für den Prompt dieses Auftrags, weil sein Sprachmodell dort nicht ganz hineinpasst."""
+    card = (gpu.second_card() or {}).get("index", 0)
+    if job.kind == "expand_prompt":
+        return 0.0 if text_writer(job.params.get("target") or "image", card) is not None else TEXT_SLOW_S
+    if job.kind != "txt2img" or job.params.get("upsample_prompt") is False:
+        return 0.0
+    try:
+        entry = _resolve_model(dict(job.params), "image")
+    except RuntimeError:
+        return 0.0
+    return TEXT_SLOW_S if entry.get("workflow") in workflows.FLUX3_WORKFLOWS and prompt_upsampler(card) is None else 0.0
+
+
+def _for_second(job_id: str, left: float | None) -> bool:
+    """Nimmt die zweite Spur diesen wartenden Auftrag? Nur, wenn er dort klar früher fertig ist als hier nach dem Warten (left): Eine
+    schwächere Karte braucht für große Modelle ein Vielfaches (RTX 4060: Qwen-Image-2512 653 bis 1095 statt 97 s). Kann sie statt des
+    ganzen Bildes nur seinen Prompt lesen, dann das Bild selbst nur, wenn es fertig ist, bevor die Hauptkarte frei wird."""
+    from . import estimate
+    job = db.get_job(job_id)
+    if job is None or job.status != "queued" or job_id in _not_second or not _allowed_there(job):
+        return False
+    here = estimate.one(job.kind, job.params, True).get("seconds")
+    with lanes.on_second():
+        there = estimate.one(job.kind, job.params, comfy.SECOND.process_alive())
+    if there.get("unusable") or there.get("seconds") is None or here is None:
+        return False
+    wait = there["seconds"] + sum((there.get("cold") or {}).values()) + _slow_text_s(job)
+    return left is None or wait < (left if _wants_reading(job_id) else 0.9 * (left + here))
+
+
+LOOK_AHEAD = 16  # so viele wartende Aufträge sieht die zweite Spur an
+
+
+def _pick_for_second(waiting: list[str], left: float | None) -> tuple[str | None, str | None]:
+    """(Auftrag, Prompt): was die zweite Karte als Nächstes übernimmt. Zuerst den Prompt des Bildes, das gleich auf der Hauptkarte dran ist,
+    dann ganze Aufträge, dann weitere Prompts."""
+    from . import estimate
+    if waiting and _wants_reading(waiting[0]) and not _for_second(waiting[0], left):
+        return None, waiting[0]
+    before = left  # so lange braucht die Hauptkarte, bis sie bei diesem Auftrag ankommt
+    for job_id in waiting[:LOOK_AHEAD]:
+        if _for_second(job_id, left if _wants_reading(job_id) else before):
+            return job_id, None
+        job = db.get_job(job_id)
+        here = estimate.one(job.kind, job.params, True).get("seconds") if job is not None and before is not None else None
+        before = before + here if before is not None and here is not None else before
+    return None, next((j for j in waiting[:AHEAD_JOBS] if _wants_reading(j)), None)
+
+
+async def _second_loop() -> None:
+    """Zweite Spur (seit 1.16.0): Rechnet die Hauptkarte an etwas Langem, nimmt die zweite Karte wartende Bilder, Töne, Prompts
+    und MiniMax-Clips aus derselben Schlange. Ist die Hauptkarte frei, bleibt alles bei ihr: Sie ist die schnellere."""
+    global _second_task, _second_job_id
+    from . import gpu_busy
+    while not _stopping:
+        await asyncio.sleep(SECOND_POLL_S)
+        queue = _gpu_queue
+        if queue is None or queue.empty() or _current_job_id is None or not _second_idle() or gpu.second_card() is None:
+            continue
+        try:
+            left = await asyncio.to_thread(_left_on_main)
+            if left is not None and left <= 0:
+                continue
+            waiting = [entry[2] for entry in sorted(queue._queue)]
+            wanted, read = await asyncio.to_thread(_pick_for_second, waiting, left)
+            if read is not None:
+                task = _ahead[read] = asyncio.create_task(_read_ahead(read), name=f"nvai-read-{read}")
+                try:
+                    await asyncio.wait({task})
+                    if not task.cancelled() and task.exception() is not None:
+                        traceback.print_exception(task.exception())
+                except asyncio.CancelledError:
+                    task.cancel()
+                    raise
+                finally:
+                    _ahead.pop(read, None)
+                continue
+        except Exception:  # noqa: BLE001 - dann wartet der Auftrag wie bisher auf die Hauptkarte
+            traceback.print_exc()
+            await asyncio.sleep(30)
+            continue
+        card = await asyncio.to_thread(gpu.second_card) if wanted is not None else None
+        if card is not None and not await asyncio.to_thread(gpu_busy.beside, card["index"]):
+            await asyncio.sleep(SECOND_BUSY_S)
+            continue
+        if wanted is None or _current_job_id is None or not _second_idle() or queue.take(lambda j: j == wanted) is None:
+            continue
+        _second_job_id = wanted  # vergeben, bevor der Auftrag anläuft
+        inside = contextvars.copy_context()
+        inside.run(lanes.second.set, True)
+        task = asyncio.create_task(_run_one(wanted), name=f"nvai-job-{wanted}", context=inside)
+        _running[wanted] = _second_task = task
+        try:
+            with awake.hold():
+                await task
+        except asyncio.CancelledError:
+            if _stopping or not task.cancelled():
+                raise
+        except Exception:  # noqa: BLE001 - die Spur darf nie sterben
+            traceback.print_exc()
+        finally:
+            if _running.get(wanted) is task:
+                _running.pop(wanted, None)
+            _second_task = None
+            if _second_job_id == wanted:  # lief gar nicht erst an (inzwischen abgebrochen)
+                _second_job_id = None
             queue.task_done()
 
 
@@ -513,6 +1228,12 @@ async def cancel_job(job_id: str) -> dict[str, Any]:
         return {"ok": True, "job_id": job_id, "stopped": []}
     if job_id == _current_job_id:
         return await cancel_current()
+    if job_id == _second_job_id:
+        with lanes.on_second():
+            return await _halt(job_id, _second_task)
+    if (job_id in _returning or job_id == _parked or job_id in _finishing) and (task := _running.get(job_id)) is not None:
+        task.cancel()  # rechnet gerade nirgends: wartet auf eine der Karten oder speichert nur noch
+        return {"ok": True, "job_id": job_id, "stopped": []}
     # Laufender Download (oder Text-Job auf eigener Karte): Flag setzen, der Job endet selbst.
     _cancel_requested.add(job_id)
     db.update_job(job_id, stage=t("bricht ab …", "cancelling …"))
@@ -528,12 +1249,18 @@ async def cancel_current() -> dict[str, Any]:
     Sonst rechnet ComfyUI weiter, obwohl niemand mehr auf das Ergebnis wartet.
     """
     job_id = _current_job_id
+    if job_id is None and _finishing:
+        return await cancel_job(next(iter(_finishing)))
     if job_id is None:
         return {"ok": False,
                 "reason": t("Es läuft gerade kein Job.", "No job is running right now.")}
     # Task jetzt festhalten: Waehrend das Backend unten anhaelt (ein Mesh-Worker braucht Sekunden), kann der Job schon
     # enden und die Schleife den naechsten starten, der sonst mit abgebrochen wuerde
-    task = _current_gpu_task
+    return await _halt(job_id, _current_gpu_task)
+
+
+async def _halt(job_id: str, task: asyncio.Task | None) -> dict[str, Any]:
+    """Den laufenden Auftrag einer Spur anhalten: erst das Programm, das rechnet, dann den Task."""
     if task is not None and task.get_name() != f"nvai-job-{job_id}":
         task = None
 
@@ -688,8 +1415,9 @@ def dismiss_job(job_id: str) -> dict[str, Any]:
 
 
 async def start() -> None:
-    global _gpu_queue, _io_queue, _text_queue, _render_queue, _loop, _stopping
+    global _gpu_queue, _io_queue, _text_queue, _render_queue, _loop, _stopping, _main_card
     _stopping = False
+    _main_card = asyncio.Lock()
     _loop = asyncio.get_running_loop()
     _gpu_queue = _GpuQueue()
     _io_queue = asyncio.Queue()
@@ -698,6 +1426,7 @@ async def start() -> None:
     _workers.append(asyncio.create_task(_worker_loop(_render_queue, "render"), name="nvai-render-worker"))
     _workers.append(asyncio.create_task(_worker_loop(_text_queue, "text"), name="nvai-text-worker"))
     _workers.append(asyncio.create_task(_worker_loop(_gpu_queue, "gpu"), name="nvai-gpu-worker"))
+    _workers.append(asyncio.create_task(_second_loop(), name="nvai-second-worker"))
     _workers.append(asyncio.create_task(_worker_loop(_io_queue, "io"), name="nvai-io-worker"))
     await _requeue_orphans()
 
@@ -712,6 +1441,10 @@ async def shutdown() -> None:
         # liefen comfy.stop() und das Beenden der Mesh-Worker im Lifespan nie)
         await asyncio.wait(_workers, timeout=15)
     _workers.clear()
+    if apart := [task for task in _running.values() if not task.done()]:  # dekodiert gerade auf der zweiten Karte
+        for task in apart:
+            task.cancel()
+        await asyncio.wait(apart, timeout=15)
 
 
 # --------------------------------------------------------- Handler
@@ -724,6 +1457,8 @@ def _same_gpu(a: str, b: str) -> bool:
     if not gpu.multi_gpu():
         return True
     roles = gpu.assignment()
+    if lanes.second.get():  # hier ist „image“ die zweite Karte, die Worker bleiben auf ihrer
+        roles = {**roles, "image": gpu.index_for("image")}
     return roles[a] == roles[b]
 
 
@@ -750,8 +1485,11 @@ async def _unload_workers(ctx: Any, keep: tuple[str, ...] = ()) -> None:
     """Ein Worker (3D, Jeveration, Sprecherstimme) haelt sein Modell im VRAM, bis er entladen wird. Bliebe er stehen,
     faende ein grosses Modell keinen Platz mehr -- die Gegenrichtung macht _img23d bereits. Rechnet er auf einer
     anderen Karte, darf er bleiben; `keep` nennt Worker, die bleiben sollen."""
-    for w in mesh_workers.all_workers():
-        if w.name not in keep and _same_gpu(w.role, "image") and await w.is_running():
+    # Alle zugleich fragen (seit 1.16.0): Ein geschlossener Port kostet unter Windows 0,25 s, nacheinander waren das vor jedem Clip
+    # und jedem Bild 1,3 s
+    there = [w for w in mesh_workers.all_workers() if w.name not in keep and _same_gpu(w.role, "image")]
+    for w, up in zip(there, await asyncio.gather(*(w.is_running() for w in there))):
+        if up:
             ctx.progress(0.0, t(f"entlade {w.name}", f"unloading {w.name}"))
             await w.unload()
 
@@ -852,7 +1590,10 @@ def _workflow_timeout(job: Job, kind: str) -> float:
 
 
 def _where_meta() -> dict[str, Any]:
-    """Am Ergebnis festhalten, dass es auf einer Remote-GPU entstand, auf welchem Server und welcher Karte."""
+    """Am Ergebnis festhalten, dass es auf einer Remote-GPU entstand, auf welchem Server und welcher Karte, oder auf der
+    zweiten Karte dieses Rechners (seit 1.16.0)."""
+    if lanes.second.get():
+        return {"computed_on": gpu.detect().get("name")}
     card, server = remote.card(), remote.active()
     return {"remote_gpu": card["name"], "remote_server": server["name"]} if card and server else {}
 
@@ -870,6 +1611,24 @@ def _other_noise(p: dict[str, Any]) -> None:
         p["seed"] = int(p["seed"]) + 1000
 
 
+_watching: set[asyncio.Task] = set()
+_foreign: dict[str, list[dict[str, Any]]] = {}  # Auftrag → fremde Programme, die dabei auf derselben Karte rechneten
+
+
+async def _watch_others(job: Job, ctx: JobContext) -> None:
+    """Ist die GPU frei? (seit 1.9.11, gpu_busy.py): Fremde Last steht in der Fortschrittszeile und am Ergebnis, damit niemand eine
+    langsame Zeit dem Modell anlastet. Abgelehnt wird beim Abschicken (main._require_free_gpu). Seit 1.16.0 neben dem Auftrag: Die
+    Auskunft von Windows braucht rund 4 s, und so lange stand die Karte vor jedem Video."""
+    from . import gpu_busy
+    with contextlib.suppress(Exception):  # die Auskunft darf nie einen Auftrag stören
+        busy = await asyncio.to_thread(gpu_busy.check, True)
+        now = db.get_job(job.id)
+        if busy["free"] or now is None or now.status != "running":
+            return
+        _foreign[job.id] = [{k: r[k] for k in ("name", "pid", "load_pct", "vram_mb")} for r in busy["busy"]]
+        ctx.progress(now.progress or 0.0, busy["text"])
+
+
 async def _run_generation(job: Job, ctx: JobContext, kind: str, extra_meta: dict[str, Any]) -> list[str]:
     """Gemeinsamer Pfad fuer Bild, Audio und Video: Modell aufloesen, Graph bauen,
     ausfuehren, Ergebnisse in die Library legen."""
@@ -881,14 +1640,9 @@ async def _run_generation(job: Job, ctx: JobContext, kind: str, extra_meta: dict
     if audiocpp.handles(entry, kind):
         return await _run_audiocpp(job, ctx, entry, extra_meta)
     if kind == "video" and not remote.active():
-        # Ist die GPU frei? (seit 1.9.11, gpu_busy.py): fremde Last steht in der Fortschrittszeile und am Ergebnis,
-        # damit niemand eine langsame Zeit dem Modell anlastet. Abgelehnt wird beim Abschicken (main._require_free_gpu).
-        from . import gpu_busy
-        busy = await asyncio.to_thread(gpu_busy.check, True)
-        if not busy["free"]:
-            ctx.progress(0.0, busy["text"])
-            extra_meta = {**extra_meta, "gpu_busy": [
-                {k: r[k] for k in ("name", "pid", "load_pct", "vram_mb")} for r in busy["busy"]]}
+        watch = asyncio.create_task(_watch_others(job, ctx))
+        _watching.add(watch)  # asyncio hält eigene Aufgaben nur schwach fest
+        watch.add_done_callback(_watching.discard)
     from . import tela
     if tela.handles(entry, kind, p):
         return await _run_tela(job, ctx, entry, kind, extra_meta)
@@ -942,12 +1696,12 @@ async def _run_generation(job: Job, ctx: JobContext, kind: str, extra_meta: dict
     # Fortgesetzt: Der Vorsatz bleibt über den ganzen Lauf stehen (Schritte zählen nur die verbleibenden Stufen)
     resumed = workflows.resumed_stages(graph)
     lead = t(f"fortgesetzt nach {resumed} Stufe(n) · ", f"resumed after {resumed} stage(s) · ") if resumed else ""
-    if any(n.get("class_type") == workflows.FULL_MASK_NODE for n in graph.values()) \
-            and not await comfy.has_node(workflows.FULL_MASK_NODE):
-        # ComfyUI lief schon, bevor der Knoten dazukam (eigene Knoten liest es nur beim Start)
-        raise RuntimeError(t(
-            "DFR aus Text braucht einen neuen ComfyUI-Knoten: bitte NVAI-open einmal neu starten.",
-            "DFR from text needs a new ComfyUI node: please restart NVAI-open once."))
+    for node in (workflows.FULL_MASK_NODE, workflows.DOUBLE_RATE_NODE, workflows.FULL_GUIDE_NODE):
+        if any(n.get("class_type") == node for n in graph.values()) and not await comfy.has_node(node):
+            # ComfyUI lief schon, bevor der Knoten dazukam (eigene Knoten liest es nur beim Start)
+            raise RuntimeError(t(
+                "Dieser Weg braucht einen neuen ComfyUI-Knoten: bitte NVAI-open einmal neu starten.",
+                "This needs a new ComfyUI node: please restart NVAI-open once."))
     lora_files = _resolve_loras(p, entry)
     if lora_files:
         loras.apply(graph, lora_files)
@@ -992,12 +1746,27 @@ async def _run_generation(job: Job, ctx: JobContext, kind: str, extra_meta: dict
         # Seit 1.9.8: auf Radeons maskierte Attention (Endbild, Schleife) in Stücken, unter 2^31 Elementen je Aufruf
         if await comfy.chunk_masked_attention(graph):
             extra_meta = {**extra_meta, "masked_attention_chunks": True}
-        t_run = time.monotonic()
-        async with vram_guard.SwapMeter(guard) as meter:
-            paths = await comfy.run_workflow(graph, on_progress=on_progress, timeout=timeout, masters=masters)
+        parts = workflows.split_decode(graph, p.get("resume_dir")) if kind == "video" and await _can_split(job, entry) else None
+
+        def saving() -> None:  # die Karte ist fertig: Der nächste Auftrag darf anfangen, dieser schreibt noch
+            ctx.progress(0.99, t("speichert", "saving"), phase="save")
+            _let_next(job)
+        if parts:
+            paths, run_meta, took = await _run_split(job, ctx, entry, parts, on_progress, timeout, masters, guard, saving)
+        else:
+            t_run, t_done = time.monotonic(), 0.0
+
+            def rendered() -> None:
+                nonlocal t_done
+                t_done = time.monotonic()
+                meter.stop()
+                saving()
+            async with vram_guard.SwapMeter(guard) as meter:
+                paths = await comfy.run_workflow(graph, on_progress=on_progress, timeout=timeout, masters=masters,
+                                                 on_rendered=rendered if kind == "video" else None)
+            run_meta, took = meter.meta(), (t_done or time.monotonic()) - t_run
         # Rechenweg und Rechenzeit für die Clip-Info (seit 1.9.14; tela schreibt beides selbst)
-        extra_meta = {**extra_meta, **meter.meta(), **_where_meta(), "engine": "comfyui",
-                      "engine_s": round(time.monotonic() - t_run, 1)}
+        extra_meta = {**extra_meta, **run_meta, **_where_meta(), "engine": "comfyui", "engine_s": round(took, 1)}
         if counted:
             extra_meta = {**extra_meta, **comfy.attention_meta(job.id)}
     ctx.progress(0.99, t("speichert", "saving"), phase="save")
@@ -1031,6 +1800,10 @@ async def _prepare_tela(ctx: JobContext, entry: dict[str, Any]) -> dict[str, Any
         ctx.progress(0.01, t(f"lädt tela (einmalig, rund {mb} MB)", f"downloading tela (once, about {mb} MB)"),
                      phase="load")
         await engine.ensure("tela")
+    if lanes.second.get():  # Auf der zweiten Karte nur deren ComfyUI beenden (es hält 0,5 von 8 GB), nebenan wird gerechnet
+        if await comfy.SECOND.is_running():
+            await comfy.SECOND.shutdown()
+        return {"commit_free_gb": await asyncio.to_thread(gpu.commit_free_gb)}
     meta = await vram_guard.before(ctx, entry, _name(entry)) if vram_guard.applies(entry, "video") else {}
     await _unload_workers(ctx)
     await comfy.free_memory()
@@ -1069,7 +1842,7 @@ async def _run_tela(job: Job, ctx: JobContext, entry: dict[str, Any], kind: str,
     async with vram_guard.SwapMeter(vram_guard.applies(entry, kind)) as meter:
         paths, masters, meta = await tela.run(entry, p, on_progress)
     ctx.progress(0.99, t("speichert", "saving"), phase="save")
-    ids = _store_assets(job, entry, paths, meta["seed"], masters, {**extra_meta, **meta, **meter.meta()})
+    ids = _store_assets(job, entry, paths, meta["seed"], masters, {**extra_meta, **meta, **meter.meta(), **_where_meta()})
     await asyncio.to_thread(resume.discard, job.id)  # fertig: den gesicherten ersten Durchgang braucht niemand mehr
     return ids
 
@@ -1235,6 +2008,8 @@ def _store_assets(job: Job, entry: dict[str, Any], paths: list[Path], seed: int,
     fixed = workflows.FIXED_SETTINGS.get(entry["workflow"], ())
     ignored = workflows.ignored_settings(entry["workflow"], p)
     badge = _badge_meta(p)
+    if foreign := _foreign.pop(job.id, None):
+        extra_meta = {**extra_meta, "gpu_busy": foreign}
     asset_ids = []
     for i, path in enumerate(paths):
         meta = {
@@ -1474,8 +2249,9 @@ def _upsampler_variant(f: dict[str, Any]) -> str:
     return "w4a8" if "w4a8" in name else "bf16" if "bf16" in name else "int8"
 
 
-def prompt_upsampler() -> dict[str, Any] | None:
-    """Die Upsampler-Datei von FLUX 3 (Qwen3.5-9B, Apache-2.0), passend zur Karte der Sprachmodelle.
+def prompt_upsampler(card: int | None = None) -> dict[str, Any] | None:
+    """Die Upsampler-Datei von FLUX 3 (Qwen3.5-9B, Apache-2.0), passend zur Karte der Sprachmodelle; mit `card` (seit 1.16.0) nur eine,
+    die ganz in diese Karte passt.
 
     Sie baut auch fuer die anderen Bildmodelle einen knappen Prompt zur vollen Bildbeschreibung aus
     ("Prompt ausbauen"). Es gibt sie als int8 (9,75 GB, Standard) und w4a8 (6,72 GB). Passt int8
@@ -1494,10 +2270,12 @@ def prompt_upsampler() -> dict[str, Any] | None:
                 found.setdefault(_upsampler_variant(f), f)
     if not found:
         return None
-    vram = gpu.card_vram_gb(gpu.assignment()["text"])
+    vram = gpu.card_vram_gb(gpu.index_for("text") if card is None else card)
     for variant in ("int8", "bf16", "w4a8"):
         if variant in found and (vram is None or UPSAMPLER_NEED_GB[variant] <= vram):
             return found[variant]
+    if card is not None:
+        return None
     # Nichts passt ganz: die kleinste vorhandene Fassung, sie laedt am wenigsten nach.
     return found.get("w4a8") or found.get("int8") or next(iter(found.values()))
 
@@ -1525,8 +2303,9 @@ def small_writer() -> dict[str, Any] | None:
     return None
 
 
-def text_writer(target: str) -> tuple[dict[str, Any], str] | None:
-    """Welches Sprachmodell „Prompt ausbauen“ fuer dieses Ziel schreibt: (Datei, CLIPLoader-Typ), None = keins geladen.
+def text_writer(target: str, card: int | None = None) -> tuple[dict[str, Any], str] | None:
+    """Welches Sprachmodell „Prompt ausbauen“ fuer dieses Ziel schreibt: (Datei, CLIPLoader-Typ), None = keins geladen. Mit `card` (seit
+    1.16.0) nur eins, das ganz in diese Karte passt.
 
     Video-Prompts (prompt_targets.PLAIN, seit 1.9.16) schreibt ein unveraendertes Modell: Qwen3.5-9B, wenn es geladen ist
     und in die Karte passt, sonst Qwen3-VL-4B, das mit FLUX 3 und Krea 2 schon da ist. Der auf Bildbeschreibungen
@@ -1539,15 +2318,17 @@ def text_writer(target: str) -> tuple[dict[str, Any], str] | None:
     plain = target in prompt_targets.PLAIN or target in ("outline", "social", "social_translate", "changed", "posture", "seen")
     big = minimax_writer() if target == "minimax" or plain else None
     small = small_writer() if plain else None
-    if big is not None and small is not None:
-        vram = gpu.card_vram_gb(gpu.assignment()["text"])
+    if card is not None:
+        big, small = (f if f is not None and _whole(f, card) else None for f in (big, small))
+    elif big is not None and small is not None:
+        vram = gpu.card_vram_gb(gpu.index_for("text"))
         if vram is not None and vram < UPSAMPLER_NEED_GB["w4a8"]:
             big = None
     if big is not None:
         return big, "flux3"
     if small is not None:
         return small, "stable_diffusion"
-    up = prompt_upsampler()
+    up = prompt_upsampler(card)
     return (up, "flux3") if up is not None else None
 
 
@@ -1581,18 +2362,18 @@ async def _upsample(prompt: str, upsampler: dict[str, Any], ref_ids: list[str],
                     ref_images: list[str], width: int, height: int,
                     ctx: JobContext) -> str:
     """Laesst den FLUX-3-Upsampler den Prompt zur vollen Bildbeschreibung ausbauen
-    (Hintergrund in flux3_prompt.py). Gleiche Anfrage -> Zwischenspeicher."""
-    upsampler_file = workflows.file_name(upsampler)
+    (Hintergrund in flux3_prompt.py). Gleiche Anfrage -> Zwischenspeicher. Eine zweite Karte liest mit ihrer Fassung (seit 1.16.0)."""
     key, user, locked = flux3_prompt.plan(prompt, len(ref_ids), width, height)
-    cache_key = flux3_prompt.cache_key(upsampler_file, key, user, ref_ids)
-    caption = flux3_prompt.cache_get(cache_key)
+    await _read_already(ctx.job.id)
+    other = await asyncio.to_thread(_second_writer, prompt_upsampler)
+    cached = [flux3_prompt.cache_key(workflows.file_name(f), key, user, ref_ids) for f in (other, upsampler) if f is not None]
+    caption = next((got for got in map(flux3_prompt.cache_get, cached) if got is not None), None)
     if caption is None:
-        # Mit eigener Textkarte startet run_text_workflow dieses ComfyUI selbst.
-        if comfy.text_backend() is comfy.MAIN:
-            await _ensure_backend(ctx)
-        ctx.progress(0.0, t("Upsampler baut den Prompt aus", "upsampler is expanding the prompt"))
-        graph = flux3_prompt.build_graph(upsampler_file, key, user, ref_images)
-        texts = await comfy.run_text_workflow(graph)
+        (used, _), texts = await _ask_writer(
+            ctx, t("Upsampler baut den Prompt aus", "upsampler is expanding the prompt"), (upsampler, "flux3"),
+            (other, "flux3") if other is not None else None,
+            lambda w: flux3_prompt.build_graph(workflows.file_name(w[0]), key, user, ref_images))
+        cache_key = flux3_prompt.cache_key(workflows.file_name(used), key, user, ref_ids)
         caption = (texts[-1] if texts else "").strip()
         if not caption:
             raise RuntimeError(t(
@@ -1643,12 +2424,13 @@ async def _moss_caption(p: dict[str, Any], entry: dict[str, Any], ctx: JobContex
         return {"upsampled": False}
     encoder = workflows._file_by_target(entry, "text_encoders")
     cache_key = flux3_prompt.cache_key(encoder, "moss_image", prompt, [])
+    await _read_already(ctx.job.id)
     caption = flux3_prompt.cache_get(cache_key)
     if caption is None:
-        if comfy.text_backend() is comfy.MAIN:
-            await _ensure_backend(ctx)
-        ctx.progress(0.0, t("MOSS-Image baut den Prompt aus", "MOSS-Image is expanding the prompt"))
-        texts = await comfy.run_text_workflow(workflows.moss_caption_graph(encoder, prompt))
+        # Die zweite Karte liest hier nur vorab (seit 1.16.0): Den Text-Encoder braucht das Bild auf der Hauptkarte ohnehin
+        ahead = await asyncio.to_thread(_second_writer, lambda card: _moss_writer(entry, card)) if lanes.ahead.get() else None
+        _, texts = await _ask_writer(ctx, t("MOSS-Image baut den Prompt aus", "MOSS-Image is expanding the prompt"), ({}, ""),
+                                     (ahead, "") if ahead is not None else None, lambda w: workflows.moss_caption_graph(encoder, prompt))
         caption = (texts[-1] if texts else "").strip()
         if not caption:
             raise RuntimeError(t(
@@ -1666,23 +2448,28 @@ async def _expand_other(p: dict[str, Any], upsampler: dict[str, Any], ref_images
     """Prompt ausbauen fuer Video, Ton und 3D mit NVAI-opens eigenen Systemprompts (prompt_targets.py); welches
     Sprachmodell schreibt, sagt text_writer."""
     target = prompt_targets.variant(prompt_targets.ALIASES.get(p["target"], p["target"]), len(ref_images))
-    upsampler_file = workflows.file_name(upsampler)
-    plain = "upsampler" not in upsampler_file and target in prompt_targets.PLAIN
     system = prompt_targets.SYSTEM[target]
-    user = prompt_targets.user_text(target, p["prompt"], p.get("style") or "", p.get("people") or "", plain)
     images = ref_images[:prompt_targets.IMAGES.get(target, 0)]
-    cache_key = flux3_prompt.cache_key(upsampler_file, target, user, p.get("reference_asset_ids") or [])
-    text = flux3_prompt.cache_get(cache_key)
+
+    def request(writer: Writer) -> tuple[bool, str, str]:  # Klartext-Modell?, Auftrag, Schlüssel im Zwischenspeicher
+        name = workflows.file_name(writer[0])
+        plain = "upsampler" not in name and target in prompt_targets.PLAIN
+        user = prompt_targets.user_text(target, p["prompt"], p.get("style") or "", p.get("people") or "", plain)
+        return plain, user, flux3_prompt.cache_key(name, target, user, p.get("reference_asset_ids") or [])
+
+    def graph(writer: Writer) -> dict[str, Any]:
+        plain, user, _ = request(writer)
+        return flux3_prompt.build_graph(workflows.file_name(writer[0]), "i2i" if images else "t2i", user, images, system_text=system,
+                                        presence_penalty=0.0 if plain else prompt_targets.PRESENCE.get(target), clip_type=writer[1])
+
+    here: Writer = (upsampler, clip_type)
+    there = await asyncio.to_thread(_second_writer, lambda card: text_writer(p["target"], card))
+    text = next((got for got in (flux3_prompt.cache_get(request(w)[2]) for w in (there, here) if w is not None) if got is not None), None)
     if text is not None and (target.startswith("minimax") or target in ("describe", "style")):
         text = prompt_targets.clean(target, text)  # Nachbearbeitung kann neuer sein als der Zwischenspeicher
     if text is None:
-        if comfy.text_backend() is comfy.MAIN:
-            await _ensure_backend(ctx)
-        ctx.progress(0.0, t("Upsampler baut den Prompt aus", "upsampler is expanding the prompt"))
-        graph = flux3_prompt.build_graph(upsampler_file, "i2i" if images else "t2i", user, images, system_text=system,
-                                         presence_penalty=0.0 if plain else prompt_targets.PRESENCE.get(target),
-                                         clip_type=clip_type)
-        texts = await comfy.run_text_workflow(graph)
+        used, texts = await _ask_writer(ctx, t("Upsampler baut den Prompt aus", "upsampler is expanding the prompt"), here, there, graph)
+        plain, _, cache_key = request(used)
         text = prompt_targets.clean(target, texts[-1], p["prompt"], plain, p.get("people") or "") if texts and texts[-1].strip() else ""
         if not text:
             raise RuntimeError(t("Der Upsampler lieferte keinen Text.", "The upsampler returned no text."))
@@ -2038,6 +2825,8 @@ async def _txt2img(job: Job, ctx: JobContext) -> list[str]:
         if not p.get("negative_prompt"):
             p["negative_prompt"] = workflows.MOSS_IMAGE_NEGATIVE
         caption_meta = await _moss_caption(p, entry, ctx)
+    if lanes.ahead.get():  # Nur der Prompt war gefragt (_read_ahead): Er liegt jetzt im Zwischenspeicher
+        raise lanes.OnlyText("read")
 
     # Aufbau nach Vorlage (ControlNet): Modelldatei aufloesen und Vorlage bereitstellen. Beides muss
     # da sein -- sonst laesst der Builder das ControlNet stillschweigend weg. Eine Vorlage ohne Modell nimmt das
@@ -2091,6 +2880,9 @@ async def _txt2img(job: Job, ctx: JobContext) -> list[str]:
             k = min(int(p.get("width") or 1024) / dims[0], int(p.get("height") or 1024) / dims[1])
             p["controlnet_fit"] = [max(16, round(dims[0] * k)), max(16, round(dims[1] * k))]
 
+    from . import estimate
+    if not remote.active() and (way := estimate.comfy_way(entry, p)) != "comfyui":
+        _note_engine(job, way)  # eigene Blöcke: Läufe von vorher zählen für die Schätzung umgerechnet (estimate._alike)
     return await _run_generation(job, ctx, "image", {
         "width": p.get("width"), "height": p.get("height"),
         "sampler": p.get("sampler"), "scheduler": p.get("scheduler"),
@@ -2207,6 +2999,7 @@ async def _restore_kind(ref: str, source_id: str, ctx: JobContext) -> dict[str, 
     cache_key = flux3_prompt.cache_key(upsampler_file, "restore_kind", RESTORE_KIND_QUESTION, [source_id])
     answer = flux3_prompt.cache_get(cache_key)
     if answer is None:
+        # immer mit der Fassung der Hauptkarte: Mit ihr trafen 20 von 21 Testfotos, die kleine ist hier nicht geprüft
         if comfy.text_backend() is comfy.MAIN:
             await _ensure_backend(ctx)
         graph = flux3_prompt.build_graph(upsampler_file, "i2i", RESTORE_KIND_QUESTION, [ref],

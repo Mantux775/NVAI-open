@@ -126,8 +126,8 @@ def bump_comfy_kitchen(version: str) -> None:
 
 def amd_base() -> None:
     head, items = blocks((LOCKS / "comfyui.lock").read_text(encoding="utf-8"))
-    keep = [b for name, b in items if name not in ("torch", "torchvision", "torchaudio")]
-    text = ("# ComfyUI-Pakete fuer AMD (ROCm): wie comfyui.lock, aber ohne torch/torchvision/torchaudio --\n"
+    keep = [b for name, b in items if name not in ("torch", "torchvision", "torchaudio", "triton-windows")]
+    text = ("# ComfyUI-Pakete fuer AMD (ROCm): wie comfyui.lock, aber ohne torch/torchvision/torchaudio (und triton-windows) --\n"
             "# die kommen aus comfyui-rocm.lock -- und mit comfy-kitchen " + (AMD_COMFY_KITCHEN or "wie dort") + ".\n"
             "# Erzeugt von tools\\make_rocm_locks.py, nicht von Hand aendern.\n"
             "--index-url https://pypi.org/simple\n\n" + "\n".join(keep) + "\n")

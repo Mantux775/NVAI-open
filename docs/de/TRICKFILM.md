@@ -234,8 +234,8 @@ NVFP4-Fassungen sind für die RTX 50.
   LTX-2.5 auf einem Testrechner mit 64 GB rund 34 GB Arbeitsspeicher. Mit 32 GB lagert Windows einen Teil in die
   Auslagerungsdatei aus; das geht, kostet aber Zeit, wie viel, ist noch nicht gemessen. Die Auslagerungsdatei auf
   „automatisch“ lassen, auf einer SSD mit 50 GB freiem Platz.
-- **Szenen bis 7 Sekunden:** Mit Startbild rechnet das Studio 1,4 Sekunden Vorlauf dazu, und 16 GB Grafikspeicher tragen in
-  1080p rund 8,5 Sekunden am Stück. Zwei kurze Einstellungen erzählen ohnehin mehr als eine lange.
+- **Szenen bis 18 Sekunden:** Mit Startbild rechnet das Studio 1,4 Sekunden Vorlauf dazu, und 16 GB Grafikspeicher tragen in
+  1080p 20 Sekunden am Stück (NVIDIA ab RTX 30, 8 GB tragen 10). Zwei kurze Einstellungen erzählen ohnehin mehr als eine lange.
 - **Erst der Entwurf, die fertigen Clips über Nacht:** Vier fertige Clips dauern rund 20 bis 25 Minuten. Windows bleibt
   wach, solange NVAI-open rechnet; den Deckel offen lassen.
 - **Wenn ein fertiger Clip kriecht oder mit einem Speicherfehler abbricht:** andere Programme schließen, die die Grafikkarte

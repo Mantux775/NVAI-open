@@ -6,6 +6,7 @@ import { CardChangeBox } from './CardChange'
 import { EngineChoice } from './EngineChoice'
 import { GpuPicker, popHeight } from './GpuPicker'
 import { RemoteRow, useCloseOnRemote } from './RemoteGpu'
+import { TwoCards } from './TwoCards'
 
 const ROLE_LABEL: Record<GpuRole, string> = {
   image: t('Bild', 'Image'),
@@ -104,9 +105,10 @@ export function GpuChip({ gpu, onChanged, onError, onSetup, setupDue = false, ca
               onAssistant={onSetup && (() => { setOpen(false); onSetup() })} />
           )}
           <GpuPicker onSwitching={() => { setOpen(false); onSwitching?.() }} />
-          {/* Aufgaben auf zwei Karten verteilen brachte gemessen nichts (Issue #1): zugeklappt, solange alles auf einer liegt */}
+          <TwoCards />
+          {/* Aufgaben fest auf zwei Karten zu verteilen brachte gemessen nichts (Issue #1): zugeklappt, solange alles auf einer liegt */}
           <details className="gpu-tasks" open={gpu.roles.length % GPU_ROLES.length !== 0}>
-          <summary>{t('Aufgaben einzeln verteilen', 'Assign tasks individually')}</summary>
+          <summary>{t('Aufgaben fest zuordnen', 'Assign tasks permanently')}</summary>
           <div className="muted small">{t('Was rechnet diese Karte?', 'What does this card compute?')}</div>
           <div className="gpu-role-list">
             {GPU_ROLES.map((r) => {
@@ -134,12 +136,12 @@ export function GpuChip({ gpu, onChanged, onError, onSetup, setupDue = false, ca
           </div>
           <button type="button" className="btn small ghost full" disabled={busy}
             onClick={() => apply({ auto: true })}>
-            {t('Automatisch: alles auf die stärkste Karte', 'Automatic: everything on the strongest card')}
+            {t('Automatisch: stärkste Karte, die zweite rechnet mit', 'Automatic: strongest card, the second one helps out')}
           </button>
           <div className="muted small gpu-pop-note">
             {t(
-              'Jede Aufgabe läuft auf genau einer Karte. Wechseln geht nicht, während ein Auftrag läuft.',
-              'Each task runs on exactly one card. Switching is not possible while a job is running.',
+              'Jede Aufgabe läuft dann nur auf ihrer Karte, und die zweite rechnet nicht mehr mit. Wechseln geht nicht, während ein Auftrag läuft.',
+              'Each task then runs on its card only, and the second one no longer helps out. Switching is not possible while a job is running.',
             )}
           </div>
           </details>

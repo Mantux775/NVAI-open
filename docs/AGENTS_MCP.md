@@ -102,7 +102,7 @@ default `%LOCALAPPDATA%\NV-AI`; a source checkout can leave it out). If NVAI-ope
 | `estimate` | Time and quality of a planned call on this card before you start it: seconds, where the figure comes from (measured here, scaled from the reference card, or rough), the model's recommended settings and what a deviation costs (since 1.6.1) |
 | `recommend` | Since 1.9.14: the measured best way for a task on this computer (talking close-up, scene with people, fast body motion, long take, images, sound, voice, 3D): model, suggested call, settings, limits, what to avoid, the time on this card, alternatives with the reason they come second, the `guide()` topic. Call it first when you plan a job. |
 | `guide` | `guide("overview")` first (since 1.9.16: the long introduction; the server instructions themselves are only a short summary, because clients cut them off), then this guide by topic (`studio`, `video`, `images`, `settings`, `best` …): read `guide("studio")` and `guide("video")` before building a video from an idea. A topic too long for your program comes in parts (`part=2`), and every topic is also an MCP resource, `nvai://guide/<topic>` (both since 1.15.0) |
-| `compute_engine` | Read or set what computes images and videos: ComfyUI or stable-diffusion.cpp through CUDA or Vulkan (since 0.5.35), and how much graphics memory the Vulkan engine may use (since 1.9.15) |
+| `compute_engine` | Read or set what computes images and videos: ComfyUI or stable-diffusion.cpp through CUDA or Vulkan (since 0.5.35), how much graphics memory the Vulkan engine may use (since 1.9.15), and what a second NVIDIA card does next to the first (`second_card`, since 1.16.0) |
 | `ask_user_choice` / `choice_result` | Let the user pick between candidates (start images, takes, drafts, voices) in a window of NVAI-open that also compares them on top of each other, then read the answer (since 1.9.11, see [Letting the user choose](#letting-the-user-choose)) |
 | `free_vram` | Unload ComfyUI and the workers; `restart=True` also ends their processes so the next job starts fresh (since 1.9.11) |
 | `list_models` | Catalog; without `kind=` a short overview of everything, with `kind="image"`, `"video"` … the full rows, `detailed=true` adds pros, cons and `features` (recommended and installed models first; rows with `short: true` were cut so that the answer stays readable), `model_id=` returns one model in full |
@@ -210,7 +210,7 @@ English page (since 1.7.0).
 | People on older Radeons, older GeForce and Intel cards (Vulkan) | `zimage-turbo-gguf`, state the framing and ask for space above the head ("medium shot from the waist up, his whole head inside the frame with space above it") | the whole head was in 4 of 4 images with it, in none without it, not even in portrait format |
 | Poster, sign, graphic with text, free to sell | `moss-image-sft-int8` (Apache-2.0), 50 steps; describe the finished image, text in quotation marks with position and typeface | letter-perfect in every test; ~51 s |
 | Many quick drafts, then one final image | `jeveration`, `batch_size=8` (512 × 512); then the picked draft as `image_asset_id` to `qwen-image-2512-nvfp4` with `denoise=0.55`, the same prompt, 1024², Wuli Turbo LoRA, `steps=4`, `cfg=1` | eight drafts in ~2.5 s; layout and light stayed, the angle in 4 of 6, "SUPPLIES" right in 5 of 6, ~22 s; at 0.70 a lid went missing, from 0.85 the angle changed |
-| Best result without settings | leave size, length and quality empty: `features.recommended` fills them (Qwen-Image-2512 1328², FLUX 3 1440², Krea 2 and MOSS-Image 1408², LTX-2.5 1920 × 1088 for 5 s with `quality="dfr"`, Stable Audio 3 60 s) | Qwen native: finer detail at double the time; LTX-2.5 DFR keeps faces and fabric sharp (5 s: about 330 instead of 160 s) |
+| Best result without settings | leave size, length and quality empty: `features.recommended` fills them (Qwen-Image-2512 1328², FLUX 3 1440², Krea 2 and MOSS-Image 1408², LTX-2.5 1920 × 1088 for 5 s with `quality="dfr"`, Stable Audio 3 60 s) | Qwen native: finer detail at double the time; LTX-2.5 DFR keeps faces and fabric sharp (5 s: about 107 instead of 81 s) |
 | Size | standing figure portrait (832 × 1216, Qwen 1056 × 1584), vehicle landscape (`features.sizes`) | in a square, figures lose their feet more often |
 | 1080p video | generate at 1080p directly (LTX-2.5 1920 × 1088, it renders in two stages itself; MiniMax H3 with a start image and `quality="refine"`: 1280 × 704, then 1920 × 1056, 5.2 s in 6:35 min instead of 12:32 min in one native pass); do not upscale | `upscale_video` (RelayVSR ×2) is not recommended: on a clip with fast motion it rounded edges, oversharpened them, blurred objects and invented content (plants on rubble) |
 | Melted print on a product (H3 product replacement, LTX, Wan) | `restore_product_text` with a sharp, straight-on picture of the same product side (a photo: plus a mask over the label); `search_boxes`, a rough box per shot, only where a shot was not found | the real letters back, as soft as the clip around them, without jumping (0.1-0.2 px) or a light outline; 1344 × 768, 124 frames in about 1 min on the CPU; 1440 × 2560, 243 frames in ten shots, a small bottle next to a face in five of them, in about 2 min without a box (before: 13 min) |
@@ -236,17 +236,17 @@ English page (since 1.7.0).
 | Choosing | `batch_size=4`, compare at full resolution | one model load instead of four; anatomy errors are a failure rate |
 | Video | LTX-2.5, one present-tense paragraph of 4–8 sentences, loud sound sources named | sounds described as soft came out at −41 to −52 LUFS; NVAI-open raises such tracks to −23 LUFS |
 | Bodies in fast motion (dance, sport, acrobatics) | `wan22-t2v-a14b`, or `wan22-i2v-a14b` with a start image; leave size, length, steps and `int8_attention` empty (1280 × 720, 5 s, Lightning 4 steps, INT8); name the count ("exactly one dancer") | in a gymnastics test (a cartwheel in the prompt) the body stayed anatomically right in every frame, LTX-2.5 smeared it; ~290 s (start image ~310 s) |
-| Faster LTX-2.5 decoding (drafts, long runs) | `fast_decode=True` when `features.fast_decode` is true (the convolutional VAE; missing: `features.missing.fast_decode`) | 5 s at 1080p decoded in 32.6 instead of 76.7 s, a whole 720p job 74 instead of 87 s; a little more contrast and colour (34 dB to the exact decoder), no seams; off by default |
+| Faster LTX-2.5 decoding (drafts, long runs) | `fast_decode=True` when `features.fast_decode` is true (the convolutional VAE; missing: `features.missing.fast_decode`) | 5 s at 1080p decoded in 20 s. Leave it off on NVIDIA from the RTX 30 on: the exact decoder needs only 23 s there since 1.16.0. On other cards it saves about two thirds of the decoding time. A little more contrast and colour (34 dB to the exact decoder), no seams; off by default |
 | Sound effects in a music video | `studio_command(pid, "project.update", {"music_first": true})` before the export (since 1.9.2) | the sound of the videos and the effects stay at least 6 dB under the music wherever it plays, with look-ahead; measured with test tones, bangs 14 dB above the music came out 6 dB under it |
 | Music under narration in the Studio | `studio_command(pid, "project.update", {"ducking": true})` before the export; on in projects made with 1.9.16 or later | the music (sound clips on audio tracks without a lane) drops by 10 dB under every line on the "Voice" track, with a 0.25 s lead; voice and sound effects unchanged |
 | Memory headroom (`--vram-headroom`) | leave it off, and switch it off where it is still set (`PUT /api/attention {"headroom": false}`; the menu of the memory display shows the switch only then) | since 1.10.0 LTX-2.5 keeps its time values small and no longer needs it: 1080p DFR 5 s in 262 s without, 271 s with 2 GB of headroom; Qwen-Image-2512 9 % slower with it |
-| Length at 1080p | `features.mp_frames` (`dfr`, `standard`) is the limit in megapixels × frames; on 16 GB about 8.5 s with DFR and 10 s in standard. The Studio renders 1.4 s of lead-in on top of a scene with a start image, so scenes up to about 7 s; the scene hint names the exact figure | DFR 5 s in 240 s, 8 s in 522 s at full load; 10 s did not fit (41 W, swapping), not even with headroom; in standard 10 s ran at full load and 12 s did not fit. Before 1.10.0 a rendered 5.7 s already took 13–16 min |
+| Length at 1080p | `features.mp_frames` (`dfr`, `standard`) is the limit in megapixels × frames. With DFR on NVIDIA from RTX 30 (since 1.16.0): 20 s on 16 GB, about 15 s on 12 GB, 10 s on 8 GB; on other 16 GB cards about 8.5 s (10 s in standard). The Studio renders 1.4 s of lead-in on top of a scene with a start image; the scene hint names the exact figure | RTX 5060 Ti with DFR at full load: 5 s in 107 s, 8 s in 172 s, 12 s in 276 s, 15 s in 375 s. RTX 4060 (8 GB): 5 s in 187 s, 8 s in 300 s, 10 s in 397 s. A clip that no longer fits crawls: 100% load at about 40 W |
 | Music video on an AMD Radeon (ROCm) | project 1280 × 720, `video_quality` standard (the wizard picks both), scenes with a start image up to about 3.6 s | LTX-2.5 5 s at 720p about 6 min on an RX 9060 XT, 1080p crashed Windows; estimates on Radeons are rough |
 | Time before a long job | `estimate(kind, params)`; `health().hardware.time_basis` says how far to trust it | on the reference card within a few percent (MiniMax at 1080p 14 % low); on Radeons and through Vulkan "rough" |
-| LTX-2.5 on a GeForce card under 16 GB | leave size and quality empty: from 10 GB 1920 × 1088 with DFR, below that 1920 × 1088 standard, below 7.5 GB 1280 × 704 (since 1.10.0); `features.dfr_caution` = true: no `quality="dfr"` there | with 12 GB of the RTX 5060 Ti's memory DFR at 1080p, 5 s in 263 s (peak 11.0 GB); with 8 GB 1080p standard in 193 s (7.7 GB; 405 s before 1.10.0) |
+| LTX-2.5 on a GeForce card under 16 GB | leave size and quality empty: from 8 GB 1920 × 1088 with DFR (RTX 20: from 10 GB, below that 1920 × 1088 standard), below 7.5 GB 1280 × 704; `features.dfr_caution` = true: no `quality="dfr"` there | RTX 4060 with 8 GB: 5 s at 1080p with DFR in 187 s (223 s with loading), at 1280 × 704 in 64 s |
 | LTX-2.5 on a Radeon | leave size and quality empty (1280 × 704 standard); `features.size_caution.max` names the largest size that ran safely; with an end image or a loop NVAI-open splits the masked attention (since 1.9.8, result meta `masked_attention_chunks`) | a 1080p run ended in a Windows crash on an RX 9060 XT (the PC was overclocked then and has run stably since without it; 1080p not retested); a loop there stopped with "CUDA error: invalid argument" in the masked attention (9.7 billion mask elements per call, over 2³¹); split into pieces under 2³⁰ it is the same result (checked against the unsplit call: bf16 rounding only), not yet measured on a Radeon |
 | Faster video in 1080p | leave `int8_attention` empty: preselected for LTX-2.5 on NVIDIA cards from the RTX 20 series | 1080p 5 s in 168 instead of 209 s, a loop 78 instead of 94 s; same faces, framing, sharpness and motion |
-| Faster still with LTX-2.5 (RTX 30 and newer) | leave `sparse_attention` empty: Spark is preselected since 1.14.0, `"off"` computes without it; no effect with an end image or a loop | 1080p on an RTX 5060 Ti, DFR: 5 s in 217 instead of 249 s, 8 s in 6:13 min, while without Spark 16 GB are not enough and it takes 24 min; standard 5 s in 192 instead of 206 s. On an RTX 4080 SUPER with 32 GB 10 s with DFR in 246 instead of 331 s, 15 s in one piece in 367 s. The picture was equivalent in six comparisons |
+| Faster still with LTX-2.5 (RTX 30 and newer) | leave `sparse_attention` empty: Spark is preselected since 1.14.0, `"off"` computes without it; since 1.16.0 also with an end image, a loop and 48 fps | 1080p on an RTX 5060 Ti, DFR: 5 s in 107 instead of 140 s, more on longer clips. On an RTX 4080 SUPER with 32 GB 10 s with DFR in 246 instead of 331 s, 15 s in one piece in 367 s. The picture was equivalent in six comparisons |
 | Video memory during a long render | keep browser tabs that play or show many videos closed (since 1.9.2 the Studio and History show still pictures instead of video previews) | the same 1080p DFR clip took 164 s with the card free and 328 s while a browser held 3–5 GB; one video preview held about 32 MB, 60 of them 2.4 GB |
 | Long video render | `generate_video(wait=False)`, then `job_status(job_id, wait_s=600)` | 1080p DFR: 5 s about 5–7 min on 16 GB; a blocking call returns `pending`, never resubmit |
 | Fixed framing | "Static camera, a locked-off medium shot; the framing stays exactly as in the first frame."; if it must hold, an end image too | "stays still" pushed in to an extreme close-up; the prompt alone pushed in 3 of 3 times |
@@ -295,21 +295,21 @@ Measured on an RTX 5060 Ti 16 GB (PCIe 4.0 x8) with a Ryzen 7 5700X and 64 GB of
 
 | Task | Model | Time |
 |---|---|---|
-| Image 1024², 50 steps / 1328² native | Qwen-Image-2512 NVFP4 | ~98 s / ~197 s |
+| Image 1024², 50 steps / 1328² native | Qwen-Image-2512 NVFP4 | ~53 s / ~112 s |
 | Image 1024², 8 steps (draft) | Qwen-Image-2512 Lightning | ~17 s |
-| Image 1024², new / known prompt; four images; editing with a reference | FLUX 3 Klein NVFP4 | ~30 s / 13–16 s; ~37 s; ~45 s |
-| Image 1024² / 1408²; with a style template | Krea 2 Turbo NVFP4 | ~20 s / ~37 s; 41–48 s |
+| Image 1024², new / known prompt; four images; editing with a reference | FLUX 3 Klein NVFP4 | ~20 s / ~8 s; ~29 s; ~23 s |
+| Image 1024² / 1408²; with a style template | Krea 2 Turbo NVFP4 | ~11 s / ~21 s; up to 48 s |
 | Image 1 MP, 50 steps | MOSS-Image INT8 | ~51 s (first expansion ~11 s extra) |
 | 8 drafts 512² / first after a start / finish one at 1024² with Wuli Turbo | Jeveration → Qwen-Image-2512 NVFP4 | ~2.5 s / 30–58 s / ~22 s (8 s with Qwen still loaded) |
 | Sound effect 6 s / music 60 s / 300 s | Stable Audio Open / Stable Audio 3 | ~12 s / 9–12 s / ~64 s |
 | Speech 5.8 s / voice taken over 3 s (first job of a session +20–65 s loading) | Qwen3-TTS 1.7B | ~2.3 s / ~2 s |
 | A line from a recording, per take (first job +11 s loading, Whisper check +~15 s once) | Chatterbox Multilingual V3 | ~5 s per 3 s of speech; 3 takes with rating ~60 s cold, ~20 s warm |
 | A song sung in another voice: 30 s / 153 s (six passes) / 153 s with one pass / only loudness or room changed | SoulX-Singer SVC | ~110 s / ~6.5 min / ~2 min / ~8 s |
-| Video with sound 1280 × 704, 5 s; with a start image (INT8 attention) | LTX-2.5 NVFP4 | ~76 s; ~86 s |
-| Start and end image 5 s / loop 4 s, 1280 × 704 | LTX-2.5 NVFP4 | ~104 s / ~78 s |
-| Video 1920 × 1088, 5 s, standard / DFR (INT8 attention, DFR with Spark) | LTX-2.5 NVFP4 | ~160 s / ~217 s |
-| 1920 × 1088 from a start image, DFR 8 s, with Spark | LTX-2.5 NVFP4 | ~373 s |
-| Draft of a 1080p clip, 5 s / "⇧ Final" from it | LTX-2.5 NVFP4 | ~85 s / ~230 s |
+| Video with sound 1280 × 704, 5 s; with a start image | LTX-2.5 NVFP4 | ~36 s; ~41 s |
+| Start and end image 5 s / loop 4 s, 1280 × 704 | LTX-2.5 NVFP4 | ~70 s / ~51 s |
+| Video 1920 × 1088, 5 s, standard / DFR (first clip +25 s for loading) | LTX-2.5 NVFP4 | ~81 s / ~107 s |
+| 1920 × 1088, DFR 8 s / 15 s / 20 s | LTX-2.5 NVFP4 | ~172 s / ~375 s / ~547 s |
+| Draft of a 1080p clip, 5 s / "⇧ Final" from it | LTX-2.5 NVFP4 | ~38 s / ~82 s |
 | "Best picture", 5.2 s at 1920 × 1056 / its draft / "⇧ Final" from it | MiniMax H3 INT8 in ComfyUI 0.50 (with tela) | ~386 s / ~270 s / ~195 s (~395 / ~300 / ~160 s) |
 | "Best picture", 10.1 s in one piece at 1920 × 1056 | MiniMax H3 INT8 in ComfyUI 0.50 | ~819 s |
 | Video 1920 × 1088, 5 s from text or a start image / 8 s | MAGI-2 | about 15 minutes / about 24 minutes |
@@ -340,7 +340,7 @@ Measured on an RTX 5060 Ti 16 GB (PCIe 4.0 x8) with a Ryzen 7 5700X and 64 GB of
   leaves open, it invents (a greatcoat worn as a cape, lace-up shoes instead of boots), and without a style it plans a
   photo. `negative_prompt` has no effect. **License:** commercial use only below US$5 million revenue, every image
   reviewed before publishing (see [Licenses](#licenses)). The Base version brought no visible gain.
-- **Krea 2 Turbo, `krea2-turbo-nvfp4`** (8 steps, cfg 1, ~20 s): **photographic images with little AI look**, natural
+- **Krea 2 Turbo, `krea2-turbo-nvfp4`** (8 steps, cfg 1, ~11 s): **photographic images with little AI look**, natural
   hands and faces, letter-perfect lettering. **Name the framing**, otherwise it moves what the prompt stresses into
   view: a fisherman with "weathered hands" lost his head at the top of the frame in 3 of 3 images. No upsampler of its
   own, so `expand_prompt` first. With the optional style LoRA it takes one or two images in `reference_asset_ids` as a
@@ -721,8 +721,8 @@ sound in one pass, MP4. W4A8 keeps 4-bit weights and computes with INT8 kernels:
 LTX-2.x Community License, free below US$10 million annual revenue; label published clips as AI-generated. `fps=24`, sizes from `features.sizes` (multiples of 64;
 1280 × 704 is 720p, 1920 × 1088 is 1080p), frames 8n+1 (97 = 4 s, 121 = 5 s, up to 481 = 20 s). Prefer the higher
 quality and say what it costs: 1920 × 1088 takes about twice as long as 1280 × 704, `quality="dfr"` about one and a half
-times that. On 16 GB a 1080p clip with DFR may be up to about 8.5 s long (8 s took 373 s with Spark; 10 s did not fit);
-`features.mp_frames` has the limit for every size, and longer scenes are built from parts.
+times that. In one piece a 1080p clip with DFR may be up to 20 s long on 16 GB and 10 s on 8 GB (NVIDIA from RTX 30; on other 16 GB
+cards about 8.5 s); `features.mp_frames` has the limit for every size, and longer scenes are built from parts.
 
 **Writing the prompt** (Lightricks' order): one paragraph in the present tense, 4–8 sentences: shot → setting and
 light → the action with verbs → people by physical cues instead of emotion words → camera → sound. Spoken lines in
@@ -743,7 +743,7 @@ negated: "does not reach into the bucket" was ignored twice.
   otherwise the last frames fall apart).
 - `quality="dfr"`: detail over the whole clip (edge sharpness of a face after 2 s 625 instead of 211), about twice
   the time; needs the detail IC-LoRA (gated); not with an end image or a loop. `temporal_upscale=True` gives
-  48 fps.
+  48 fps (1080p, 5 s in about 4:30 min on an RTX 5060 Ti).
 - `auto_duration=True`: the model picks the length from the action. `audio_asset_id`: the picture follows a given sound
   (at most 20 s), which stays unchanged in the MP4. The length is rounded up to the frame grid and the rest is
   silence, so a spoken line is never cut; in the Studio a speaking clip fills its whole scene. LTX-2.5 moves the lips
@@ -770,8 +770,10 @@ negated: "does not reach into the bucket" was ignored twice.
   (comfy-kitchen), 2.9 times as fast per call as cuDNN; 1080p 5 s in 168 instead of 209 s, DFR 300 instead of
   404 s, same faces, framing and sharpness. `False` turns it off.
 - `fast_decode` (since 1.7.0, `features.fast_decode`): the convolutional VAE instead of the diffusion decoder, also in
-  one piece over time; 5 s at 1080p decoded in 32.6 instead of 76.7 s, a little more contrast and colour. Off by default.
-- Decoding: since 1.6.1 NVAI-open decodes the whole clip in one piece over time (its node `NVAILTXDecode`).
+  one piece over time; 5 s at 1080p decoded in 20 s (the exact one: 23 s on NVIDIA from the RTX 30 on, 72 s elsewhere), with at most 5.5 GB of graphics memory, a little more contrast and colour. Off by default.
+- Decoding: since 1.6.1 NVAI-open decodes the whole clip in one piece over time (its node `NVAILTXDecode`). Its
+  tiles overlap by 128 pixels and leave out their outer 48, where the decoder is up to 42 of 255 levels off (measured
+  against the same latent decoded without tiles): 56 to 59 dB instead of 46 to 50, no steps in brightness or colour.
   ComfyUI's tiled decoding gave the decoder fresh noise per 64 frames; clips of 3 s and longer made before have a
   soft, doubled frame at 2.3 s (and 4.7 s) and a slightly different face after it. Render such clips again.
 
@@ -1254,7 +1256,7 @@ the measurements behind them are in the sections below and in [Video](#video).
    longer than the video.
 8. **Generate:** `studio_generate(wait=False)` when it takes more than a few minutes, then poll `studio_get`. When you
    expect to choose between takes, set `project.update {"video_quality": "draft"}` first (since 1.10.0): every clip then
-   computes only its first stage (LTX-2.5, 5 s in 1080p: 84 instead of 217 s; soft, but with the real motion, faces and
+   computes only its first stage (LTX-2.5, 5 s in 1080p: 38 instead of 107 s; soft, but with the real motion, faces and
    sound), and `studio_generate(final=True)` finishes exactly the chosen ones. Check
    every take with `view_asset` (three frames of a video): faces and eyes, hands, lettering, whether the action happened.
    For a miss, set a new seed with `scene.update` and generate that scene again; the old take stays. You cannot hear:
@@ -1606,9 +1608,19 @@ make all images first and then all meshes. Downloads run in their own queue. Sin
 memory itself before a video model on computers with less than 48 GB of RAM when the previous and the next model do
 not fit into RAM together (Wan 2.2 A14B after LTX-2.5 on 32 GB); with more RAM nothing changes.
 
-**Several graphics cards:** without a choice, everything runs on the strongest card. Splitting brought no gain in our
-test (an RTX 5060 Ti plus an RTX 4060 on a riser), and full load on both once made the second card drop off the bus,
-so ask before running both. `GET/PUT /api/gpus` assigns a card per kind. Since 1.9.15 `GET /api/gpus` → `cards` lists every
+**Two NVIDIA cards (since 1.16.0):** the stronger one computes, and the second one (8 GB or more) takes work off it by itself. It decodes
+finished LTX-2.5 clips while the first card computes the next, computes whole MiniMax H3 clips of up to 5 seconds with tela, takes images, music, sounds and `expand_prompt` out of the queue next to a
+long video when they are finished sooner there, and expands the prompts for FLUX 3 and MOSS-Image. **It only helps when something is
+waiting: submit the whole series at once** (`generate_video(wait=False)`, `studio_generate` for all scenes) instead of one job after
+the other. Four 5-second clips in 1080p took 6:18 instead of 7:31 minutes (RTX 5060 Ti with an RTX 4060). A job names the card in
+`params.second_card` or `params.decode_card`. `compute_engine()` → `second` shows the choice, `compute_engine(second_card=["clips", "jobs",
+"text"])` sets it and `[]` lets the second card rest, only when the user asks for it. `second.text.missing` names the small
+language model FLUX 3 needs on a card with 8 GB (6.7 GB), `second.clips.missing` the program tela for MiniMax: ask before you download it,
+tela then with `compute_engine(install="tela")` (about 600 MB). **Leave `seed` empty for a series with MiniMax:** the second card uses another
+version of the model, the same seed would show another scene there, so a clip with a `seed` stays with the first card. Details and all times: [CARDS.md](CARDS.md#two-nvidia-cards).
+
+**Several graphics cards:** without a choice, the strongest card computes. `PUT /api/gpus` can give images, language models and 3D a card of
+their own; a second NVIDIA card then no longer helps out. Since 1.9.15 `GET /api/gpus` → `cards` lists every
 card in the computer, also from different makers, with `compute` (cuda, rocm, vulkan), `active` and `ready`;
 `PUT /api/gpus {"vendor": "intel", "index": 0}` moves everything there when `ready` is true. Otherwise NVAI-open has to be set
 up for it first, which closes and restarts it: leave that to the user ("Which card should compute?" in the menu of the

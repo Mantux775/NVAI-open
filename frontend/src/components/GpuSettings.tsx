@@ -23,6 +23,7 @@ export function GpuSettings() {
   const [assign, setAssign] = useState<Record<GpuRole, number> | null>(null)
   const [auto, setAuto] = useState(false)
   const [upsampler, setUpsampler] = useState<UpsamplerFit | null>(null)
+  const [second, setSecond] = useState<{ available: boolean; on: boolean; card: number | null } | null>(null)
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
 
@@ -32,6 +33,7 @@ export function GpuSettings() {
     setAssign(r.assignment)
     setAuto(Boolean(r.auto))
     setUpsampler(r.upsampler ?? null)
+    setSecond(r.second ?? null)
   }).catch(() => { /* älterer Server ohne /api/gpus */ })
 
   useEffect(() => { load() }, [])
@@ -64,7 +66,8 @@ export function GpuSettings() {
     ? (split
       ? GPU_ROLES.map((r) => `${r.label}: GPU ${assign[r.id]}`).join(' · ')
       : t(`Alles auf ${cardName(assign.image)}`, `Everything on ${cardName(assign.image)}`))
-      + (auto ? t(' · automatisch', ' · automatic') : t(' · eigene Wahl', ' · own choice'))
+      + (second?.on && second.card != null ? t(`, ${cardName(second.card)} rechnet mit`, `, ${cardName(second.card)} helps out`)
+        : auto ? t(' · automatisch', ' · automatic') : t(' · eigene Wahl', ' · own choice'))
     : t('AMD Radeon, experimentell: was läuft und was nicht, bitte über „Problem melden“ sagen',
         'AMD Radeon, experimental: please tell us via “Report a problem” what works and what does not')
 
@@ -100,7 +103,14 @@ export function GpuSettings() {
           {multi && assign && (
             <>
               <p className="hint small">
-                {t(
+                {second?.available ? t(
+                  'Ohne eigene Wahl rechnet die stärkste Karte, und die zweite nimmt ihr Arbeit ab. Was genau, wählst du oben unter '
+                    + '„Deine Hardware“ oder im Klappmenü der Speicher-Anzeige. Hier legst du Aufgaben fest auf eine Karte; dann '
+                    + 'rechnet die zweite nicht mehr mit. ',
+                  'Without your own choice the strongest card computes, and the second one takes work off it. What exactly, you choose '
+                    + 'above under “Your hardware” or in the menu of the memory display. Here you assign tasks to one card '
+                    + 'permanently; the second one then no longer helps out. ',
+                ) : t(
                   'Ohne eigene Wahl rechnet alles auf der stärksten Karte. Zwei Karten legen ihren Speicher '
                     + 'nicht für ein Modell zusammen, größere Modelle passen dadurch nicht. Gemessen mit '
                     + 'RTX 5060 Ti und RTX 4060: Bilder auf der schwächeren Karte dauerten 3- bis 11-mal so lange, '
@@ -164,7 +174,8 @@ export function GpuSettings() {
               )}
               <div className="gpu-auto">
                 {auto ? (
-                  <span className="badge ok">{t('Automatisch: stärkste Karte', 'Automatic: strongest card')}</span>
+                  <span className="badge ok">{second?.on ? t('Automatisch: stärkste Karte, die zweite rechnet mit', 'Automatic: strongest card, the second one helps out')
+                    : t('Automatisch: stärkste Karte', 'Automatic: strongest card')}</span>
                 ) : (
                   <button className="btn small" disabled={busy} onClick={() => apply({ auto: true })}>
                     {t('Automatisch verteilen', 'Distribute automatically')}

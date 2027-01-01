@@ -266,8 +266,13 @@ def status() -> dict[str, Any] | None:
         # auswählen können auf welchem“)
         return {**out, "before": before, "later": False,
                 "title": t(f"Weitere Grafikkarte: {nice(fresh[0])}", f"Another graphics card: {nice(fresh[0])}"),
-                "text": t(f"NVAI-open rechnet weiter auf {nice(card)}. Unter „Auf welcher Karte rechnen?“ kannst du wechseln.",
-                          f"NVAI-open keeps computing on {nice(card)}. Under “Which card should compute?” you can switch.")}
+                "text": t(f"Sie nimmt der {nice(card)} von selbst Arbeit ab, sobald mehreres in der Schlange steht. Was sie "
+                          "übernimmt, stellst du unter „Modelle“ → „Deine Hardware“ ein.",
+                          f"It takes work off the {nice(card)} by itself as soon as several things are in the queue. What it takes "
+                          "over is set under “Models” → “Your hardware”.")
+                if (helps := gpu.second_state())["on"] and helps["name"] == fresh[0]["name"] else
+                t(f"NVAI-open rechnet weiter auf {nice(card)}. Unter „Auf welcher Karte rechnen?“ kannst du wechseln.",
+                  f"NVAI-open keeps computing on {nice(card)}. Under “Which card should compute?” you can switch.")}
     if what == "new":
         best = t("Der Assistent zeigt, welche Modelle auf dieser Karte am besten laufen.",
                  "The assistant shows which models run best on this card.")
