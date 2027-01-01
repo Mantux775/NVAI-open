@@ -8,13 +8,13 @@
 
 <p align="center"><a href="#download"><b>Download</b></a> · <a href="docs/tutorials/README.md">Tutorials</a>&nbsp;<a href="docs/tutorials/README.md"><img src="docs/images/tutorials-new.svg" height="16" alt="18" title="18 tutorials"></a> · <a href="#what-you-can-do">What it does</a> · <a href="#whats-new">What's new</a> · <a href="#tips">Tips</a> · <a href="#more">Docs</a> · <a href="#videos">Videos</a> · <a href="#deutsch">Deutsch</a></p>
 
-**Version 1.16.0 is here for Windows, and LTX-2.5 needs 43% less time in it:** 5 seconds in 1080p with sound take **107 instead of 188 seconds** on my RTX 5060 Ti. There is a lot of work in that: I took a whole clip apart down to milliseconds, wrote **22 compute kernels** of my own and checked each one against an exact calculation ([what makes it fast](docs/PERFORMANCE.md)). **Clips can be much longer too:** up to **20 seconds** in 1080p in one piece on a card with 16 GB and 10 seconds on one with 8 GB (NVIDIA from the RTX 30 on); before, about 8 seconds were the limit with 16 GB. Qwen-Image-2512, FLUX 3 and Krea 2 got such kernels as well: an image of 1328 × 1328 takes 112 instead of 169 seconds. Two NVIDIA cards in one computer now share the work too: four such clips take 6:18 instead of 7:31 minutes ([how it works](docs/CARDS.md#two-nvidia-cards)). And as before, write one sentence about your idea, and the assistant fills in the scenes and writes out what moves in them. **ComfyUI 0.50 is a huge step:** MiniMax H3 takes **43% less time** than in ComfyUI 0.46 and makes much longer clips, **10 seconds in one piece** on a card with 16 GB. LongCat uses Spark by itself and takes **over 40% less time** (my times on an RTX 5060 Ti, [release notes of 1.14.0](https://github.com/Mantux775/NVAI-open/releases/tag/v1.14.0)).
+**Version 1.17.0 is here for Windows:** a second NVIDIA card now speaks your voices while the first one computes the film, and both make a MOSS-Image picture together, in **69 instead of 89 seconds** ([two cards](docs/CARDS.md#two-nvidia-cards)). And LTX-2.5 needs **43% less time** since 1.16.0: 5 seconds in 1080p with sound take 107 instead of 188 seconds on my RTX 5060 Ti, thanks to 22 compute kernels I wrote for it ([what makes it fast](docs/PERFORMANCE.md)).
 
 ## Download
 
 | | |
 |---|---|
-| Windows 10/11, NVIDIA, AMD Radeon or Intel | [NVAI-open-Setup-1.16.0.exe](https://github.com/Mantux775/NVAI-open/releases/download/v1.16.0/NVAI-open-Setup-1.16.0.exe) |
+| Windows 10/11, NVIDIA, AMD Radeon or Intel | [NVAI-open-Setup-1.17.0.exe](https://github.com/Mantux775/NVAI-open/releases/download/v1.17.0/NVAI-open-Setup-1.17.0.exe) |
 | macOS 15+ on Apple Silicon, signed and notarized | [NVAI-open-1.15.0.dmg](https://github.com/Mantux775/NVAI-open/releases/download/v1.15.0/NVAI-open-1.15.0.dmg) |
 
 ### New here? The [tutorials](docs/tutorials/README.md) show you every step, with short videos and many pictures.
@@ -175,10 +175,10 @@ Your own computer does the work, and that stays the default. But sometimes a pro
 
 ## What's new
 
-January 2027: NVAI-open 1.16.0 for Windows ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.16.0)), 1.15.0 for Mac
+January 2027: NVAI-open 1.17.0 for Windows ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.17.0)), 1.15.0 for Mac
 
-- **LTX-2.5 much faster** (1.16.0): 5 seconds in 1080p with sound in 107 instead of 188 s, thanks to 22 compute kernels written for it, and up to 20 seconds in one piece. [What makes it fast](docs/PERFORMANCE.md)
-- **Two graphics cards share the work** (1.16.0): the second NVIDIA card finishes clips, makes images alongside and expands prompts. [Two NVIDIA cards](docs/CARDS.md#two-nvidia-cards)
+- **Two graphics cards share the work** (1.17.0): the second NVIDIA card finishes clips, makes images, expands prompts and now speaks the voices too. MOSS-Image computes on both. [Two NVIDIA cards](docs/CARDS.md#two-nvidia-cards)
+- **LTX-2.5 much faster** (1.16.0): 5 seconds in 1080p with sound in 107 instead of 188 s, thanks to 22 compute kernels written for it, and up to 20 seconds in one piece. Images gain up to 34%. [What makes it fast](docs/PERFORMANCE.md)
 - **MAGI-2 has arrived** (1.15.0): a model with 482 billion parameters makes Full HD clips with sound on a card with 16 GB. 5 seconds take about 15 minutes on my RTX 5060 Ti. Non-commercial use only, videos included. [MAGI-2](docs/MODELS.md#magi-2-since-1150)
 - **A new model search** (1.15.0): it reads how a model is built and tells you whether it runs here. Models that are already on your PC can join in as well. [How it works](docs/MODELS.md#more-models-the-search-and-your-own-files)
 <details><summary><kbd>&nbsp;Read more&nbsp;▾&nbsp;</kbd></summary>
@@ -186,7 +186,7 @@ January 2027: NVAI-open 1.16.0 for Windows ([release notes](https://github.com/M
 - **Better with ChatGPT (Codex)** (1.15.0): Codex now gets the rules and the guides by itself and in full. Before, most of them were cut off on the way. [For AI agents](docs/AGENTS_MCP.md)
 - **Deleted by mistake?** (1.15.0): the trash in the History keeps what you delete for a day, and one click brings it back. [Studio](docs/STUDIO.md)
 - **Music videos in time** (1.14.0): whoever plays along to your song is on the beat much more often, in 8 of 12 drafts instead of none of 5. [Music video](docs/MUSIC_VIDEO.md)
-- **10 seconds in one piece** (1.13.0): a calm close-up from MiniMax H3 runs up to 10 seconds in 1080p, without a cut and without a jump. An RTX 5060 Ti takes under 14 minutes. [How it works](docs/MINIMAX_QUALITY.md#best-picture-start-image-and-two-passes)
+- **10 seconds in one piece** (1.13.0): with ComfyUI 0.50, MiniMax H3 takes 43% less time, and a calm close-up runs up to 10 seconds in 1080p, without a cut and without a jump. An RTX 5060 Ti takes under 14 minutes. [How it works](docs/MINIMAX_QUALITY.md#best-picture-start-image-and-two-passes)
 - **Change things in a finished clip** (1.12.4): give somebody a new sweater, and the room, the camera and the face stay your real clip, up to 5 seconds in 1080p. A new pose now holds to the end. [How it works](docs/VIDEO_SWAP.md)
 - **The preview sounds like the film** (1.14.0): in the Studio the music now drops under the voice while you listen, and effects stay under the music, just like in the exported film. [Studio](docs/STUDIO.md#project-settings)
 - **The assistant suggests the scenes** (1.12.1): one idea is enough. Before the videos it looks at your start images and writes out what moves in them, so small subjects no longer just sit there. [Tutorial with video](docs/tutorials/assistant.md)
@@ -230,7 +230,7 @@ The best settings are preselected, and every tab has a **Recommended settings** 
 - **Models on an internal SSD:** on a USB drive or a hard disk a large model takes minutes to load. "Set up …" in the menu of the memory display at the top measures the drive of your models and suggests a faster one.
 - **FLUX 3 and LTX-2.5:** accept the license on Hugging Face and store a read token under "Models" ([step by step](docs/HUGGINGFACE.md)).
 - **Keep the card free:** close games and browser tabs that show or play many videos before a long run. The same 1080p clip took 164 s with the card free and 328 s while the browser held 3 to 5 GB. NVAI-open asks before long video runs when another program computes on the card.
-- **Two NVIDIA cards:** put the whole series into the queue at once. The second card helps as soon as something is waiting; a single clip does not get faster.
+- **Two NVIDIA cards:** put the whole series into the queue at once. The second card helps as soon as something is waiting; a single clip does not get faster, a MOSS-Image picture does.
 - **Let an agent do the clicking:** Claude Code, ChatGPT (Codex) or the Gemini CLI; [one line connects them](docs/AGENTS_MCP.md#setup).
 
 </details>
@@ -648,10 +648,10 @@ Es rechnet dein eigener Computer, und dabei bleibt es auch. Manchmal wird ein Pr
 
 ### Was gibt's Neues?
 
-Januar 2027: NVAI-open 1.16.0 für Windows ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.16.0)), 1.15.0 für den Mac. **LTX-2.5 braucht in 1.16.0 43 % weniger Zeit:** 5 Sekunden in 1080p mit Ton dauern auf meiner RTX 5060 Ti **107 statt 188 Sekunden**. Darin steckt viel Arbeit: Ich habe einen ganzen Clip bis auf Millisekunden zerlegt, **22 eigene Rechenkerne** geschrieben und jeden gegen eine exakte Rechnung geprüft ([was es schnell macht](docs/de/TEMPO.md)). **Auch viel längere Clips gehen jetzt:** bis **20 Sekunden** in 1080p am Stück auf einer Karte mit 16 GB und 10 Sekunden mit 8 GB (NVIDIA ab RTX 30); bisher war mit 16 GB bei rund 8 Sekunden Schluss. Qwen-Image-2512, FLUX 3 und Krea 2 haben solche Kerne auch bekommen: Ein Bild in 1328 × 1328 dauert 112 statt 169 Sekunden. Zwei NVIDIA-Karten in einem Rechner teilen sich jetzt auch die Arbeit: Vier solche Clips dauern 6:18 statt 7:31 Minuten ([so geht es](docs/de/KARTEN.md#zwei-nvidia-karten)). **ComfyUI 0.50 ist ein Riesenschritt:** MiniMax H3 braucht **43 % weniger Zeit** als mit ComfyUI 0.46 und macht viel längere Clips, **10 Sekunden am Stück** auf einer Karte mit 16 GB. LongCat rechnet von selbst mit Spark und braucht **über 40 % weniger Zeit** (meine Zeiten auf einer RTX 5060 Ti).
+Januar 2027: NVAI-open 1.17.0 für Windows ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.17.0)), 1.15.0 für den Mac. Eine zweite NVIDIA-Karte spricht jetzt deine Stimmen, während die erste den Film rechnet, und ein Bild von MOSS-Image machen beide zusammen, in **69 statt 89 Sekunden** ([zwei Karten](docs/de/KARTEN.md#zwei-nvidia-karten)). LTX-2.5 braucht seit 1.16.0 **43 % weniger Zeit**: 5 Sekunden in 1080p mit Ton dauern auf meiner RTX 5060 Ti 107 statt 188 Sekunden, dank 22 eigener Rechenkerne ([was es schnell macht](docs/de/TEMPO.md)).
 
-- **LTX-2.5 viel schneller** (1.16.0): 5 Sekunden in 1080p mit Ton in 107 statt 188 s, dank 22 eigens dafür geschriebener Rechenkerne, und bis 20 Sekunden am Stück. [Was es schnell macht](docs/de/TEMPO.md)
-- **Zwei Grafikkarten teilen sich die Arbeit** (1.16.0): Die zweite NVIDIA-Karte macht Clips fertig, rechnet nebenher Bilder und baut Prompts aus. [Zwei NVIDIA-Karten](docs/de/KARTEN.md#zwei-nvidia-karten)
+- **Zwei Grafikkarten teilen sich die Arbeit** (1.17.0): Die zweite NVIDIA-Karte macht Clips fertig, rechnet Bilder, baut Prompts aus und spricht jetzt auch die Stimmen. MOSS-Image rechnet auf beiden. [Zwei NVIDIA-Karten](docs/de/KARTEN.md#zwei-nvidia-karten)
+- **LTX-2.5 viel schneller** (1.16.0): 5 Sekunden in 1080p mit Ton in 107 statt 188 s, dank 22 eigens dafür geschriebener Rechenkerne, und bis 20 Sekunden am Stück. Bilder brauchen bis zu 34 % weniger. [Was es schnell macht](docs/de/TEMPO.md)
 - **MAGI-2 ist da** (1.15.0): Ein Modell mit 482 Mrd. Parametern macht Full-HD-Clips mit Ton auf einer Karte mit 16 GB. 5 Sekunden dauern auf meiner RTX 5060 Ti rund 15 Minuten. Nicht kommerziell, auch die Videos. [MAGI-2](docs/de/MODELLE.md#magi-2-seit-1150)
 - **Eine neue Modellsuche** (1.15.0): Sie liest, wie ein Modell aufgebaut ist, und sagt dir, ob es hier läuft. Modelle, die schon auf deinem PC liegen, können auch mitmachen. [So geht’s](docs/de/MODELLE.md#weitere-modelle-die-suche-und-eigene-dateien)
 <details><summary><kbd>&nbsp;Weiterlesen&nbsp;▾&nbsp;</kbd></summary>
@@ -659,7 +659,7 @@ Januar 2027: NVAI-open 1.16.0 für Windows ([Release-Notizen](https://github.com
 - **Besser mit ChatGPT (Codex)** (1.15.0): Codex bekommt die Regeln und Anleitungen jetzt von selbst und vollständig. Vorher ging unterwegs das meiste verloren. [Für KI-Agenten](docs/AGENTS_MCP.md) (englisch)
 - **Aus Versehen gelöscht?** (1.15.0): Der Papierkorb im Verlauf hebt Gelöschtes einen Tag lang auf, ein Klick holt es zurück. [Studio](docs/de/STUDIO.md)
 - **Musikvideos im Takt** (1.14.0): Wer zu deinem Lied spielt, trifft den Takt viel öfter, in 8 von 12 Entwürfen statt in keinem von 5. [Musikvideo](docs/de/MUSIKVIDEO.md)
-- **10 Sekunden am Stück** (1.13.0): Ruhige Nahaufnahmen von MiniMax H3 laufen bis zu 10 Sekunden in 1080p, ohne Schnitt oder Sprung. Eine RTX 5060 Ti braucht unter 14 Minuten. [So geht’s](docs/de/MINIMAX_QUALITAET.md#bestes-bild-startbild-und-zwei-durchgänge)
+- **10 Sekunden am Stück** (1.13.0): Mit ComfyUI 0.50 braucht MiniMax H3 43 % weniger Zeit, und ruhige Nahaufnahmen laufen bis zu 10 Sekunden in 1080p, ohne Schnitt oder Sprung. Eine RTX 5060 Ti braucht unter 14 Minuten. [So geht’s](docs/de/MINIMAX_QUALITAET.md#bestes-bild-startbild-und-zwei-durchgänge)
 - **Etwas im fertigen Clip tauschen** (1.12.4): Jemand bekommt einen neuen Pulli, und Raum, Kamera und Gesicht bleiben dein echter Clip, bis 5 Sekunden in 1080p. Eine neue Haltung hält jetzt bis zum Schluss. [So geht’s](docs/de/VIDEO_TAUSCHEN.md)
 - **Die Vorschau klingt wie der Film** (1.14.0): Im Studio wird die Musik unter der Stimme schon beim Anhören leiser, und Geräusche bleiben unter der Musik, genau wie im fertigen Film. [Studio](docs/de/STUDIO.md#projekteinstellungen)
 - **Der Assistent schlägt die Szenen vor** (1.12.1): Eine Idee genügt. Vor den Videos sieht er sich deine Startbilder an und schreibt aus, was sich darin bewegt, so sitzen kleine Motive nicht mehr nur da. [Tutorial mit Video](docs/de/tutorials/assistent.md)
@@ -687,7 +687,7 @@ Die besten Einstellungen sind vorgewählt, und in jedem Reiter steht unter **Emp
 - **Modelle auf eine interne SSD:** Auf einem USB-Laufwerk oder einer Festplatte dauert das Laden eines großen Modells Minuten. „Einrichten …“ im Klappmenü der Speicher-Anzeige oben misst das Laufwerk deiner Modelle und schlägt ein schnelleres vor.
 - **FLUX 3 und LTX-2.5:** die Lizenz auf Hugging Face annehmen und unter „Modelle“ einen Token mit Leserecht eintragen ([Schritt für Schritt](docs/de/HUGGINGFACE.md)).
 - **Die Karte frei halten:** vor einem langen Lauf Spiele schließen und Browser-Tabs, die viele Videos zeigen oder abspielen. Derselbe 1080p-Clip brauchte bei freier Karte 164 s, 328 s, solange der Browser 3 bis 5 GB hielt. NVAI-open fragt vor langen Video-Läufen nach, wenn ein anderes Programm auf der Karte rechnet.
-- **Zwei NVIDIA-Karten:** die ganze Reihe auf einmal in die Schlange legen. Die zweite Karte hilft, sobald etwas wartet; ein einzelner Clip wird nicht schneller.
+- **Zwei NVIDIA-Karten:** die ganze Reihe auf einmal in die Schlange legen. Die zweite Karte hilft, sobald etwas wartet; ein einzelner Clip wird nicht schneller, ein Bild von MOSS-Image schon.
 - **Einen Agenten klicken lassen:** Claude Code, ChatGPT (Codex) oder die Gemini CLI; [eine Zeile verbindet sie](docs/AGENTS_MCP.md#setup) (englisch).
 
 </details>
