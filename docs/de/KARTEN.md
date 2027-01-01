@@ -108,8 +108,13 @@ Derselbe Auftrag auf jeder der beiden Karten:
   derselbe Seed zeigt dort also eine andere Szene: Ein Clip mit selbst eingetragenem Seed bleibt deshalb auf der ersten Karte.
 - **FLUX 3** braucht für eine Karte mit 8 GB eine kleinere Fassung seines Sprachmodells (6,7 GB, vom Hersteller). NVAI-open bietet sie
   direkt unter den Schaltern an.
-- **Feste Karte für eine Aufgabe:** Unter „Modelle“ → „Deine Hardware“ → „Aufgaben fest zuordnen“ bekommen Bildmodelle, Sprachmodelle und 3D auf
-  Wunsch eine eigene Karte. Die zweite rechnet dann nicht mehr mit.
+- **Beide ausprobieren:** Unter „Modelle“ → „Deine Hardware“ gibt es einen kurzen Test (seit 1.17.1). Die erste Karte malt ein Bild, und
+  gleichzeitig spricht die zweite einen Satz, beim ersten Mal hier rund 80 s mit Laden. Der Einrichtungsassistent fragt gleich zu Beginn danach.
+
+  ![Der Knopf „Automatisch“ unter der Tabelle und der fertige Test mit beiden Karten](../images/two-cards-test-de.jpg)
+
+- **Feste Karte für eine Aufgabe:** In der Tabelle „Aufgaben fest zuordnen“ über diesem Test bekommen Bildmodelle, Sprachmodelle und 3D auf Wunsch eine
+  eigene Karte. Die zweite rechnet dann nicht mehr mit, bis du unter der Tabelle wieder „Automatisch“ wählst.
 - **Wärme:** Mit beiden Karten wurde die erste hier 84 °C warm statt 80 °C. Wenn es geht, lass zwischen ihnen einen Steckplatz frei.
 
 Zwei Karten legen ihren Speicher nicht für ein Modell zusammen, ein größeres Modell passt dadurch also nicht. Was eine zweite Karte höchstens bringen kann, was ComfyUI

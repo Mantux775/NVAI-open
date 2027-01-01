@@ -194,6 +194,22 @@ def _finding(level: str, area: str, text: str, action: str | None = None, url: s
     return {"level": level, "area": area, "text": text, **({"action": action} if action else {}), **({"url": url} if url else {})}
 
 
+def _second_card() -> list[dict[str, Any]]:
+    """Eine zweite Karte im Rechner (seit 1.17.1): rechnet sie mit? Die Oberfläche fragt dazu, ob beide zusammen getestet werden sollen."""
+    state = gpu.second_state()
+    if state["available"]:
+        name = f"{state['name']}, {state['vram_gb'] or 0:.0f} GB"
+        if state["on"]:
+            return [_finding("ok", "second", t(f"Zweite Karte: {name}. Sie rechnet mit.", f"Second card: {name}. It helps out."))]
+        return [_finding("info", "second", t(f"Zweite Karte: {name}. Sie ruht gerade; einschalten unter „Modelle“ → „Deine Hardware“.",
+                                          f'Second card: {name}. It is resting; switch it on under "Models" → "Your hardware".'))]
+    if len(set(gpu.assignment().values())) > 1:
+        return [_finding("info", "second", t(
+            "Die Aufgaben sind fest auf mehrere Karten verteilt. Empfohlen ist „Automatisch“ unter „Modelle“ → „Deine Hardware“.",
+            'The tasks are assigned permanently to several cards. "Automatic" under "Models" → "Your hardware" is recommended.'))]
+    return []
+
+
 def analyze() -> dict[str, Any]:
     """Rechner prüfen; dauert wegen der Lesemessung einige Sekunden (in einem Thread aufrufen)."""
     from . import comfy, engine, report, sdcpp
@@ -263,6 +279,8 @@ def analyze() -> dict[str, Any]:
                 "langsamer.",
                 f"{vram:.0f} GB of graphics memory: video and large image models only run with offloading and much "
                 "slower.")))
+    if not switch:
+        findings += _second_card()
 
     # Software: PyTorch passend zur Karte (CUDA, ROCm oder Prozessor), ComfyUI, Vulkan-Engine
     torch = report._torch_version()

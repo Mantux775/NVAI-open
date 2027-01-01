@@ -466,7 +466,8 @@ Einrichtungsassistenten; nach einem Update öffnet er sich einmal von selbst. Er
    Modellordners. Er liest ein Stück des größten Modells am Windows-Cache vorbei und warnt, wenn das Laufwerk langsam
    ist (unter 200 MB/s, ein USB-Laufwerk oder eine Festplatte) oder fast voll (unter 80 GB), mit einer schnelleren
    internen SSD als Vorschlag, wenn es eine gibt. Gemessen hier: rund 5400 MB/s auf einer NVMe-SSD, rund 545 MB/s auf einer
-   SATA-SSD.
+   SATA-SSD. Mit zwei Grafikkarten fragt er zuerst, ob beide zusammen getestet werden sollen: Die eine malt ein Bild, und
+   gleichzeitig spricht die andere einen Satz.
 2. **Einrichten:** je Aufgabe (Video mit Ton, Startbilder, Bilder, Musik, Geräusche, Sprecherstimme, alte Fotos) das
    Modell für diese Karte, mit Größe und typischer Zeit. *Automatisch* nimmt die empfohlenen, *Selbst wählen* bietet die
    Alternativen an. Bräuchte die erste Wahl auf dieser Karte mehr als fünf Minuten je Bild, nimmt er stattdessen das

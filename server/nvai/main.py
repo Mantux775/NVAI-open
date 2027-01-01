@@ -828,8 +828,9 @@ async def put_gpus(body: dict[str, Any]) -> dict[str, Any]:
         await asyncio.to_thread(card_change.acknowledge)  # selbst gewählt: die Karten im Rechner sind bekannt
     await asyncio.to_thread(engine.recheck_card)  # Vulkan rechnet auf derselben Karte
     comfy.stop()
-    for w in mesh_workers.all_workers():
-        if await w.is_running():
+    workers = mesh_workers.all_workers()
+    for w, runs in zip(workers, await asyncio.gather(*(w.is_running() for w in workers))):  # nacheinander dauerte das 1,2 s je Klick
+        if runs:
             await w.unload()
         w.stop()
     return {"assignment": new, "auto": gpu_info.is_auto(),

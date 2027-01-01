@@ -1,11 +1,14 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type CSSProperties } from 'react'
 import { api, type GpuInfo, type GpuRole, type SecondCard, type UpsamplerFit } from '../api'
 import { t } from '../i18n'
 import { shortCard, useGpusChanged } from './GpuPicker'
+import { canHelp, shareCards, TwoCardsTest, useTwoCards } from './TwoCardsTest'
 
 const ISSUES = 'https://github.com/Mantux775/NVAI-open/issues'
 // Messwerte mit zwei Karten (RTX 5060 Ti + RTX 4060), seit 0.5.6 nicht mehr im README
 const MEASURED = 'https://github.com/Mantux775/NVAI-open/issues/1#issuecomment-6373776729'
+
+const FOLD = 'nvai.cardTasks'
 
 export const GPU_ROLES: { id: GpuRole; label: string; hint: string }[] = [
   { id: 'image', label: t('Bilder, Video, Audio', 'Images, video, audio'), hint: t('FLUX 3, Qwen, Wan, LTX, Stable Audio', 'FLUX 3, Qwen, Wan, LTX, Stable Audio') },
@@ -65,23 +68,25 @@ export function RocmNote() {
 }
 
 /**
- * „Aufgaben fest zuordnen“ unter „Deine Hardware“ (Nutzer 1.1.2027: der Kasten „Grafikkarten“ „soll unter hardware eingebaut werden“),
- * zugeklappt: Aufgaben als Zeilen, Karten als Spalten, ein Klick verschiebt die Aufgabe sofort. Gemessen brachte die feste Verteilung
- * nichts (Issue #1); wer sie nutzt, findet sie aufgeklappt.
+ * „Aufgaben fest zuordnen“ unter „Deine Hardware“ (Nutzer 1.1.2027: der Kasten „Grafikkarten“ „soll unter hardware eingebaut werden“):
+ * Aufgaben als Zeilen, Karten als Spalten, ein Klick verschiebt die Aufgabe sofort. Darunter quer über alle Karten „Automatisch“.
+ * Gemessen brachte die feste Verteilung nichts (Issue #1), deshalb lädt dieser Knopf zum Ausprobieren ein, sobald er nicht gewählt ist.
+ * Anfangs offen (seit 1.17.1; Nutzer: „sollte default aufgeklappt sein“), zugeklappt bleibt es zu.
  */
 export function CardTasks({ cards }: { cards: Cards }) {
   const { gpus, assign, auto, second, upsampler, split, warn } = cards
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
+  const [open] = useState(() => { try { return localStorage.getItem(FOLD) !== 'zu' } catch { return true } })
+  const two = useTwoCards()
   if (gpus.length < 2) return null
 
-  const apply = async (body: Partial<Record<GpuRole, number>> | { auto: true }) => {
+  const run = async (what: () => Promise<unknown>, saved: string) => {
     setBusy(true)
     setMsg(null)
     try {
-      await api.setGpus(body)
-      setMsg(t('Gespeichert. Die Backends starten beim nächsten Auftrag auf der neuen Karte.',
-        'Saved. The backends start on the new card with the next job.'))
+      await what()
+      setMsg(saved)
     } catch (e) {
       setMsg(e instanceof Error ? e.message : String(e))
     } finally {
@@ -90,13 +95,16 @@ export function CardTasks({ cards }: { cards: Cards }) {
   }
   const main = gpus.find((g) => g.index === assign.image)
   // Verteilt der Nutzer selbst, meldet der Server keine zweite Karte; ohne eigene Wahl rechnete sie aber mit (NVIDIA ab 8 GB)
-  const shares = second?.available || (split && gpus.filter((g) => g.vendor === 'nvidia' && g.vram_total_mb >= 7.5 * 1024).length > 1)
+  const shares = second?.available || (split && gpus.filter(canHelp).length > 1)
+  // „Automatisch“ ist gewählt: nichts fest verteilt, und eine zweite Karte, die es kann, rechnet auch mit
+  const automatic = auto && (!second?.available || second.on)
   const summary = split
     ? GPU_ROLES.map((r) => `${r.label}: ${shortCard(gpus.find((g) => g.index === assign[r.id]) ?? { index: assign[r.id], name: 'GPU' }, gpus)}`).join(' · ')
-    : auto ? t('automatisch', 'automatic') : main ? t(`alles auf der ${shortCard(main, gpus)}`, `everything on the ${shortCard(main, gpus)}`) : ''
+    : automatic ? t('automatisch', 'automatic') : auto ? t('die zweite Karte ruht', 'the second card is resting') : main ? t(`alles auf der ${shortCard(main, gpus)}`, `everything on the ${shortCard(main, gpus)}`) : ''
 
   return (
-    <details className="gpu-tasks hw-fold" open={split || undefined}>
+    <details className="gpu-tasks hw-fold card-tasks" open={open || split}
+      onToggle={(e) => { try { localStorage.setItem(FOLD, e.currentTarget.open ? 'auf' : 'zu') } catch { /* privates Fenster */ } }}>
       <summary>{warn && <span className="warn-text">⚠ </span>}{t('Aufgaben fest zuordnen', 'Assign tasks permanently')}<span className="muted"> · {summary}</span></summary>
       <p className="hint small">
         {shares ? t(
@@ -118,7 +126,7 @@ export function CardTasks({ cards }: { cards: Cards }) {
           {t('Messwerte und Rückmeldungen in Issue #1 auf GitHub.', 'Measurements and feedback in issue #1 on GitHub.')}
         </a>
       </p>
-      <div className="gpu-matrix" style={{ gridTemplateColumns: `minmax(150px, 1.2fr) repeat(${gpus.length}, minmax(120px, 1fr))` }}>
+      <div className="gpu-matrix" style={{ '--cards': gpus.length } as CSSProperties}>
         <span />
         {gpus.map((g) => (
           <span key={g.index} className="gpu-matrix-head">
@@ -138,10 +146,26 @@ export function CardTasks({ cards }: { cards: Cards }) {
           </span>
         ))}
         {GPU_ROLES.map((r) => (
-          <RoleRow key={r.id} role={r} gpus={gpus} current={assign[r.id]} busy={busy}
-            onPick={(index) => apply({ [r.id]: index })} />
+          <RoleRow key={r.id} role={r} gpus={gpus} current={assign[r.id]} busy={busy} automatic={automatic}
+            onPick={(index) => run(() => api.setGpus({ [r.id]: index }), t('Gespeichert. Die Backends starten beim nächsten Auftrag auf der neuen Karte.',
+              'Saved. The backends start on the new card with the next job.'))} />
         ))}
+        <span className="gpu-matrix-role">
+          <strong>{t('Empfehlung', 'Our recommendation')}</strong>
+          <span className="small">{shares ? t('beide Karten zusammen', 'both cards together') : t('alles auf einer Karte', 'everything on one card')}</span>
+        </span>
+        <button type="button" className={automatic ? 'gpu-cell auto on' : 'gpu-cell auto'}
+          disabled={automatic || busy} aria-pressed={automatic}
+          onClick={() => run(shareCards, shares ? t('Gespeichert. Beide Karten rechnen jetzt zusammen.', 'Saved. Both cards now compute together.')
+            : t('Gespeichert. Alles rechnet jetzt auf der stärksten Karte.', 'Saved. Everything now computes on the strongest card.'))}>
+          {automatic ? '✓ ' : <span>{t('Automatisch ausprobieren', 'Try automatic')}</span>}
+          <span>{shares ? automatic ? t('Automatisch: stärkste Karte, die zweite rechnet mit', 'Automatic: strongest card, the second one helps out')
+            : t('stärkste Karte, die zweite rechnet mit', 'strongest card, the second one helps out')
+            : automatic ? t('Automatisch: stärkste Karte', 'Automatic: strongest card') : t('alles auf der stärksten Karte', 'everything on the strongest card')}</span>
+        </button>
       </div>
+      {msg && <p className="muted small gpu-saved">{msg}</p>}
+      {automatic && two?.helps && two.ready && <TwoCardsTest info={two} />}
       {upsampler && !upsampler.fits && (
         <p className="hint small warn-text">
           {t(
@@ -166,26 +190,17 @@ export function CardTasks({ cards }: { cards: Cards }) {
           )}
         </p>
       )}
-      <div className="gpu-auto">
-        {auto ? (
-          <span className="badge ok">{second?.on ? t('Automatisch: stärkste Karte, die zweite rechnet mit', 'Automatic: strongest card, the second one helps out')
-            : t('Automatisch: stärkste Karte', 'Automatic: strongest card')}</span>
-        ) : (
-          <button className="btn small" disabled={busy} onClick={() => apply({ auto: true })}>
-            {t('Automatisch verteilen', 'Distribute automatically')}
-          </button>
-        )}
-        {msg && <span className="muted small">{msg}</span>}
-      </div>
     </details>
   )
 }
 
-function RoleRow({ role, gpus, current, busy, onPick }: {
+function RoleRow({ role, gpus, current, busy, automatic, onPick }: {
   role: { id: GpuRole; label: string; hint: string }
   gpus: GpuInfo[]
   current: number
   busy: boolean
+  /** von „Automatisch“ so verteilt: umrandet, gefüllt ist dann der Knopf darunter */
+  automatic: boolean
   onPick: (index: number) => void
 }) {
   return (
@@ -197,7 +212,7 @@ function RoleRow({ role, gpus, current, busy, onPick }: {
       {gpus.map((g) => {
         const on = current === g.index
         return (
-          <button key={g.index} type="button" className={on ? 'gpu-cell on' : 'gpu-cell'}
+          <button key={g.index} type="button" className={!on ? 'gpu-cell' : automatic ? 'gpu-cell on by-auto' : 'gpu-cell on'}
             disabled={on || busy} aria-pressed={on} onClick={() => onPick(g.index)}
             title={on ? t('läuft auf dieser Karte', 'runs on this card') : t('auf diese Karte legen', 'move to this card')}>
             {on ? `✓ ${t('hier', 'here')}` : t('hierher', 'move here')}

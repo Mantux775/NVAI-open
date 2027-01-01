@@ -137,7 +137,7 @@ default `%LOCALAPPDATA%\NV-AI`; a source checkout can leave it out). If NVAI-ope
 | `list_assets` / `delete_asset` / `clear_history` | History; deleting moves things to the trash for a day (since 1.15.0) |
 | `trash` | List, restore or empty what was deleted from the history within the last 24 hours (since 1.15.0) |
 | `view_asset` | Shows an image or frames of a video as pictures in the reply: check every result yourself |
-| `system_check` | Checks this computer like the setup assistant: card, driver, PyTorch, RAM, model drive with a read test, findings, the model per task (since 1.5.0) |
+| `system_check` | Checks this computer like the setup assistant: card, whether a second card helps out, driver, PyTorch, RAM, model drive with a read test, findings, the model per task (since 1.5.0) |
 | `copy_asset` | Copy an asset into a project, e.g. `Assets/Generated/` |
 | `studio_*` | Studio projects: scenes, generating, conforming, cutting, export ([Studio](#studio-whole-videos-from-scenes)) |
 

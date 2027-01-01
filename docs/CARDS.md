@@ -108,8 +108,13 @@ The same job on each of the two cards:
   same seed shows another scene there: a clip with a seed you entered yourself stays with the first card.
 - **FLUX 3** needs a smaller version of its language model for a card with 8 GB (6.7 GB, from the makers). NVAI-open offers it right
   below the switches.
-- **A fixed card for a kind of task:** "Models" → "Your hardware" → "Assign tasks permanently" can give image models, language models and 3D a card
-  of their own. The second one then no longer helps out.
+- **Try both:** "Models" → "Your hardware" has a short test (since 1.17.1). The first card paints a picture while the second one speaks a
+  sentence, about 80 s here the first time, with loading. The setup assistant asks for it right at the start.
+
+  ![The button "Automatic" below the table, and the finished test of both cards](images/two-cards-test.jpg)
+
+- **A fixed card for a kind of task:** the table "Assign tasks permanently" above this test can give image models, language models and 3D a card of
+  their own. The second one then no longer helps out, until you choose "Automatic" below the table again.
 - **Heat:** with both cards at work the first one reached 84 °C here instead of 80 °C. Leave a slot free between them if you can.
 
 Two cards do not pool their memory for one model, so a larger model does not fit because of them. What a second card can bring at most, what ComfyUI and tela offer

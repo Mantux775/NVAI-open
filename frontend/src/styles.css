@@ -855,7 +855,10 @@ kbd {
 .two-cards-missing { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-left: 25px; line-height: 1.4; }
 
 /* Modellseite: Aufgaben als Zeilen, Karten als Spalten */
-.gpu-matrix { display: grid; gap: 8px; margin: 10px 0; align-items: stretch; }
+.gpu-matrix {
+  display: grid; gap: 8px; margin: 10px 0; align-items: stretch;
+  grid-template-columns: minmax(150px, 1.2fr) repeat(var(--cards, 1), minmax(120px, 1fr));
+}
 .gpu-matrix-head { font-size: 13px; font-weight: 600; display: flex; flex-direction: column; gap: 3px; }
 .gpu-matrix-head .badge { align-self: flex-start; }
 .gpu-matrix-role { display: flex; flex-direction: column; justify-content: center; font-size: 13px; }
@@ -868,7 +871,33 @@ kbd {
 .gpu-cell:hover:not(:disabled) { border-color: var(--accent); }
 .gpu-cell.on { background: var(--accent); border-color: var(--accent); color: #0b0e11; font-weight: 700; cursor: default; }
 .gpu-cell:disabled { opacity: 1; }
-.gpu-auto { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* „Automatisch“ quer über alle Karten: gewählt gefüllt, sonst lädt es zum Ausprobieren ein; was es verteilt hat, ist nur umrandet */
+.gpu-cell.auto { grid-column: 2 / -1; margin-top: 4px; padding: 13px 14px; font-size: 14px; font-weight: 700; line-height: 1.35; text-align: center; }
+.gpu-cell.auto:not(.on) { border-color: var(--accent); background: rgba(118, 185, 0, 0.1); flex-direction: column; gap: 2px; }
+.gpu-cell.auto:not(.on) > :last-child { font-size: 13px; font-weight: 400; color: var(--muted); }
+.gpu-cell.auto:not(.on):hover:not(:disabled) { background: rgba(118, 185, 0, 0.2); }
+.gpu-cell.on.by-auto { background: none; border-color: var(--accent-dim); color: var(--accent); font-weight: 600; }
+.gpu-saved { margin: 0 0 10px; }
+@media (max-width: 640px) {  /* Aufgabe über ihren Karten statt daneben */
+  .gpu-matrix { grid-template-columns: repeat(var(--cards, 1), minmax(0, 1fr)); }
+  .gpu-matrix > :first-child { display: none; }
+  .gpu-matrix-role, .gpu-cell.auto { grid-column: 1 / -1; }
+  .gpu-matrix-role { margin-top: 6px; }
+  .gpu-cell.auto { margin-top: 0; }
+}
+
+/* Beide Karten zusammen testen (TwoCardsTest.tsx): Frage im Einrichtungsassistenten, Angebot unter „Aufgaben fest zuordnen“ */
+.two-try { display: grid; gap: 8px; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font-size: 13px; line-height: 1.45; }
+.two-try.ask { border-color: var(--accent); background: rgba(118, 185, 0, 0.07); }
+.two-try p { margin: 0; }
+.two-try-title { font-size: 14px; }
+.two-try-run { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-start; }
+.two-try-rows { display: grid; gap: 7px; flex: 1 1 280px; min-width: 0; }
+.two-try-row { display: flex; flex-wrap: wrap; gap: 2px 10px; }
+.two-try-row b { min-width: 92px; }
+.two-try-row > span:nth-child(2) { min-width: 62px; }
+.two-try-rows audio { width: 100%; max-width: 340px; height: 36px; }
+.two-try-run img { width: min(170px, 100%); aspect-ratio: 1; object-fit: cover; border-radius: 8px; display: block; }
 
 /* Remote-GPU (RemoteGpu.tsx, RemoteSection.tsx, RemoteModels.tsx) */
 .remote-row { display: flex; flex-direction: column; gap: 6px; align-items: stretch; }

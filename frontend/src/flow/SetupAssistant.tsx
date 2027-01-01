@@ -10,6 +10,7 @@ import { GpuPicker, useGpusChanged } from '../components/GpuPicker'
 import { fmtDuration } from '../components/HardwareInfo'
 import { hfGuideUrl } from '../components/GatedNotice'
 import { openRemote, useRemoteActive } from '../components/RemoteGpu'
+import { TwoCardsTest, useTwoCards } from '../components/TwoCardsTest'
 import type { Downloads } from '../downloads'
 import { t } from '../i18n'
 import { downloadSeconds, fmtGb, fmtSpan } from './time'
@@ -79,7 +80,27 @@ export function SetupAssistant({ downloads, onClose, onSwitching, onOpenModels, 
     }).catch(fail)
   }
   useEffect(start, [])
-  useGpusChanged(start)  // andere Karte gewählt: Prüfung und Modelle gelten für sie
+  // Zwei Karten (seit 1.17.1): gleich zu Beginn fragen, ob beide zusammen getestet werden sollen. Fehlen dafür noch Modelle, kommt die
+  // Frage am Ende statt des einfachen Testlaufs. tested: in welchem Schritt der Test lief, nur dort steht sein Ergebnis
+  const two = useTwoCards(downloads.finished)
+  const [noTwo, setNoTwo] = useState(false)
+  const [tested, setTested] = useState<Step | null>(null)
+  const [touched, setTouched] = useState(false)  // „Ja“ gesagt: Die Antwort bleibt stehen, auch wenn nichts mehr zu fragen ist
+  const trying = useRef(false)
+  const stale = useRef(false)
+  // Andere Karte gewählt: Prüfung und Modelle gelten für sie. Schaltet der Test die zweite Karte ein, erst danach und ohne die Seite zu leeren
+  useGpusChanged(() => {
+    if (!trying.current) return start()
+    stale.current = true  // die Zeile „Sie ruht gerade“ stimmt schon nicht mehr
+    setData((d) => d && { ...d, analysis: d.analysis && { ...d.analysis, findings: d.analysis.findings.filter((f) => f.area !== 'second') } })
+  })
+  const onTwo = (busy: boolean) => {
+    trying.current = busy
+    if (busy) setTouched(true)
+    if (busy || !stale.current) return
+    stale.current = false
+    api.setup(true).then(setData).catch(() => {})
+  }
   // „Später“: merken; nach einem Update geht es mit dem normalen Assistenten weiter
   const later = () => {
     if (!state || !card) return
@@ -128,6 +149,8 @@ export function SetupAssistant({ downloads, onClose, onSwitching, onOpenModels, 
   const free = data?.analysis?.models_drive.free_gb ?? null
   const a = data?.analysis
   const afterUpdate = !!state?.after_update
+  const offerTwo = !!two && !!data && !askCard && !server && !noTwo
+  const showTwo = offerTwo && (tested ? step === tested : step === 'check' ? two.ready || !two.helps || touched : step === 'done' && two.ready)
 
   const apply = async () => {
     if (!data) return
@@ -295,6 +318,12 @@ export function SetupAssistant({ downloads, onClose, onSwitching, onOpenModels, 
         {!data && !error && !askCard && <p className="muted">{t('Prüfe den Rechner und messe das Laufwerk der Modelle …', 'Checking the computer and measuring the model drive …')}</p>}
         {error && <p className="error small">{error}</p>}
 
+        {offerTwo && (
+          <div hidden={!showTwo}>
+            <TwoCardsTest ask info={two} onBusy={onTwo} onRun={() => setTested(step)} onNo={() => setNoTwo(true)} />
+          </div>
+        )}
+
         {data && a && step === 'check' && (
           <>
             <div className="setup-facts">
@@ -368,7 +397,7 @@ export function SetupAssistant({ downloads, onClose, onSwitching, onOpenModels, 
                 {t('Den kurzen Testlauf gibt es, wenn dieser PC rechnet: oben in der Speicheranzeige „Dieser PC“ wählen.',
                   'The short test run is available when this PC computes: choose “This PC” in the memory display at the top.')}</p>
             )}
-            {imageModel && !server && (
+            {imageModel && !server && !showTwo && (
               <div className="setup-test">
                 <span>
                   <b>{t('Kurzer Testlauf', 'Short test run')}</b>{' '}

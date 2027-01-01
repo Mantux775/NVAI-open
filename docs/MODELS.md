@@ -461,7 +461,8 @@ It works by fixed rules, without an AI model, in three steps:
 1. **Your computer:** system, processor, system RAM, graphics card with driver, PyTorch, and the drive of the model
    folder. It reads a piece of the largest model past the Windows cache and warns when the drive is slow (below
    200 MB/s, a USB drive or a hard disk) or nearly full (below 80 GB), with a faster internal SSD as a suggestion if
-   there is one. Measured here: about 5,400 MB/s on an NVMe SSD, about 545 MB/s on a SATA SSD.
+   there is one. Measured here: about 5,400 MB/s on an NVMe SSD, about 545 MB/s on a SATA SSD. With two graphics cards it
+   first asks whether to test both: one paints a picture while the other speaks a sentence.
 2. **Set up:** per task (video with sound, start images, images, music, sound effects, narrator voice, old photos) the
    model for this card, with size and the typical time. *Automatic* takes the recommended ones, *Choose yourself*
    offers the alternatives. If the first choice would take more than five minutes per image on this card, it takes
