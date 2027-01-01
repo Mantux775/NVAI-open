@@ -8,13 +8,13 @@
 
 <p align="center"><a href="#download"><b>Download</b></a> · <a href="docs/tutorials/README.md">Tutorials</a>&nbsp;<a href="docs/tutorials/README.md"><img src="docs/images/tutorials-new.svg" height="16" alt="18" title="18 tutorials"></a> · <a href="#what-you-can-do">What it does</a> · <a href="#whats-new">What's new</a> · <a href="#tips">Tips</a> · <a href="#more">Docs</a> · <a href="#videos">Videos</a> · <a href="#deutsch">Deutsch</a></p>
 
-**Version 1.17.0 is here for Windows:** a second NVIDIA card now speaks your voices while the first one computes the film, and both make a MOSS-Image picture together, in **69 instead of 89 seconds** ([two cards](docs/CARDS.md#two-nvidia-cards)). And LTX-2.5 needs **43% less time** since 1.16.0: 5 seconds in 1080p with sound take 107 instead of 188 seconds on my RTX 5060 Ti, thanks to 22 compute kernels I wrote for it ([what makes it fast](docs/PERFORMANCE.md)).
+**Version 1.17.1 is here for Windows:** a second NVIDIA card helps out by itself, and now you can watch it: one click, and the first card paints a picture while the second one speaks a sentence ([two cards](docs/CARDS.md#two-nvidia-cards)). And LTX-2.5 needs **43% less time** since 1.16.0: 5 seconds in 1080p with sound take 107 instead of 188 seconds on my RTX 5060 Ti, thanks to 22 compute kernels I wrote for it ([what makes it fast](docs/PERFORMANCE.md)).
 
 ## Download
 
 | | |
 |---|---|
-| Windows 10/11, NVIDIA, AMD Radeon or Intel | [NVAI-open-Setup-1.17.0.exe](https://github.com/Mantux775/NVAI-open/releases/download/v1.17.0/NVAI-open-Setup-1.17.0.exe) |
+| Windows 10/11, NVIDIA, AMD Radeon or Intel | [NVAI-open-Setup-1.17.1.exe](https://github.com/Mantux775/NVAI-open/releases/download/v1.17.1/NVAI-open-Setup-1.17.1.exe) |
 | macOS 15+ on Apple Silicon, signed and notarized | [NVAI-open-1.15.0.dmg](https://github.com/Mantux775/NVAI-open/releases/download/v1.15.0/NVAI-open-1.15.0.dmg) |
 
 ### New here? The [tutorials](docs/tutorials/README.md) show you every step, with short videos and many pictures.
@@ -175,9 +175,9 @@ Your own computer does the work, and that stays the default. But sometimes a pro
 
 ## What's new
 
-January 2027: NVAI-open 1.17.0 for Windows ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.17.0)), 1.15.0 for Mac
+January 2027: NVAI-open 1.17.1 for Windows ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.17.1)), 1.15.0 for Mac
 
-- **Two graphics cards share the work** (1.17.0): the second NVIDIA card finishes clips, makes images, expands prompts and now speaks the voices too. MOSS-Image computes on both. [Two NVIDIA cards](docs/CARDS.md#two-nvidia-cards)
+- **Two graphics cards share the work** (1.17.1): the second NVIDIA card finishes clips, makes images and speaks the voices; on both, a MOSS-Image picture takes 69 instead of 89 s. New: a short test. [Two NVIDIA cards](docs/CARDS.md#two-nvidia-cards)
 - **LTX-2.5 much faster** (1.16.0): 5 seconds in 1080p with sound in 107 instead of 188 s, thanks to 22 compute kernels written for it, and up to 20 seconds in one piece. Images gain up to 34%. [What makes it fast](docs/PERFORMANCE.md)
 - **MAGI-2 has arrived** (1.15.0): a model with 482 billion parameters makes Full HD clips with sound on a card with 16 GB. 5 seconds take about 15 minutes on my RTX 5060 Ti. Non-commercial use only, videos included. [MAGI-2](docs/MODELS.md#magi-2-since-1150)
 - **A new model search** (1.15.0): it reads how a model is built and tells you whether it runs here. Models that are already on your PC can join in as well. [How it works](docs/MODELS.md#more-models-the-search-and-your-own-files)
@@ -648,9 +648,9 @@ Es rechnet dein eigener Computer, und dabei bleibt es auch. Manchmal wird ein Pr
 
 ### Was gibt's Neues?
 
-Januar 2027: NVAI-open 1.17.0 für Windows ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.17.0)), 1.15.0 für den Mac. Eine zweite NVIDIA-Karte spricht jetzt deine Stimmen, während die erste den Film rechnet, und ein Bild von MOSS-Image machen beide zusammen, in **69 statt 89 Sekunden** ([zwei Karten](docs/de/KARTEN.md#zwei-nvidia-karten)). LTX-2.5 braucht seit 1.16.0 **43 % weniger Zeit**: 5 Sekunden in 1080p mit Ton dauern auf meiner RTX 5060 Ti 107 statt 188 Sekunden, dank 22 eigener Rechenkerne ([was es schnell macht](docs/de/TEMPO.md)).
+Januar 2027: NVAI-open 1.17.1 für Windows ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.17.1)), 1.15.0 für den Mac. Eine zweite NVIDIA-Karte hilft von selbst mit, und jetzt kannst du ihr dabei zusehen: Ein Klick, und die erste Karte malt ein Bild, während die zweite einen Satz spricht ([zwei Karten](docs/de/KARTEN.md#zwei-nvidia-karten)). LTX-2.5 braucht seit 1.16.0 **43 % weniger Zeit**: 5 Sekunden in 1080p mit Ton dauern auf meiner RTX 5060 Ti 107 statt 188 Sekunden, dank 22 eigener Rechenkerne ([was es schnell macht](docs/de/TEMPO.md)).
 
-- **Zwei Grafikkarten teilen sich die Arbeit** (1.17.0): Die zweite NVIDIA-Karte macht Clips fertig, rechnet Bilder, baut Prompts aus und spricht jetzt auch die Stimmen. MOSS-Image rechnet auf beiden. [Zwei NVIDIA-Karten](docs/de/KARTEN.md#zwei-nvidia-karten)
+- **Zwei Grafikkarten teilen sich die Arbeit** (1.17.1): Die zweite NVIDIA-Karte macht Clips fertig, rechnet Bilder und spricht; mit beiden braucht MOSS-Image 69 statt 89 s. Neu: ein kurzer Test. [Zwei NVIDIA-Karten](docs/de/KARTEN.md#zwei-nvidia-karten)
 - **LTX-2.5 viel schneller** (1.16.0): 5 Sekunden in 1080p mit Ton in 107 statt 188 s, dank 22 eigens dafür geschriebener Rechenkerne, und bis 20 Sekunden am Stück. Bilder brauchen bis zu 34 % weniger. [Was es schnell macht](docs/de/TEMPO.md)
 - **MAGI-2 ist da** (1.15.0): Ein Modell mit 482 Mrd. Parametern macht Full-HD-Clips mit Ton auf einer Karte mit 16 GB. 5 Sekunden dauern auf meiner RTX 5060 Ti rund 15 Minuten. Nicht kommerziell, auch die Videos. [MAGI-2](docs/de/MODELLE.md#magi-2-seit-1150)
 - **Eine neue Modellsuche** (1.15.0): Sie liest, wie ein Modell aufgebaut ist, und sagt dir, ob es hier läuft. Modelle, die schon auf deinem PC liegen, können auch mitmachen. [So geht’s](docs/de/MODELLE.md#weitere-modelle-die-suche-und-eigene-dateien)
