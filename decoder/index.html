@@ -180,7 +180,7 @@ li{font-size:calc(35px*var(--f,1));line-height:1.38;padding-left:48px}li+li{marg
   <div class="titel"><p class="dach">Decoding LTX-2.5, 5 s in 1080p</p>
     <h1><span class="alt">69<small>s</small></span><svg class="pfeil" viewBox="0 0 120 80" aria-hidden="true"><path d="M6 40 H108 M76 8 L110 40 L76 72" fill="none" stroke="#e9eef3" stroke-width="13"/></svg><span class="neu">23<small>s</small></span></h1>
     <p class="satz">Same picture, a third of the time</p>
-    <p class="unter">How my own compute kernels work, in 12 slides</p>
+    <p class="unter">How four compute kernels do it, in 12 slides</p>
     <p class="marken"><span class="nv">NVIDIA</span><span class="am">AMD Radeon</span></p></div>
   <p class="klein nurweb">All pictures come from a real run. <a href="https://github.com/Mantux775/NVAI-open">NVAI-open on GitHub</a> <a href="https://mantux775.github.io/NVAI-open/decoder/de/">Deutsch</a></p>
 </section>
@@ -324,12 +324,12 @@ li{font-size:calc(35px*var(--f,1));line-height:1.38;padding-left:48px}li+li{marg
   <h2>A third of the time</h2>
   <p>Decoding a 5 second clip in 1920 × 1088, in seconds</p>
   <svg id="zeiten" class="figur" role="img" aria-label="RTX 5060 Ti from 69.1 to 23.4 seconds, RTX 4060 from 130.5 to 44.1 seconds, Radeon not measured yet"></svg>
-  <p style="max-width:1240px">The whole clip with sound now takes <b>107 instead of 188 seconds</b> on the RTX 5060 Ti. My kernels for the steps before the decoding help there too.</p>
+  <p style="max-width:1240px">The whole clip with sound now takes <b>107 instead of 188 seconds</b> on the RTX 5060 Ti. Kernels for the steps before the decoding help there too.</p>
 </section>
 
 <section class="folie" id="f12" aria-label="AMD Radeon">
   <h2>The same kernels for AMD</h2>
-  <p style="max-width:1400px">I wrote the kernels in Triton. It works like an interpreter: from the same text it makes commands for NVIDIA or for AMD.</p>
+  <p style="max-width:1400px">The kernels are written in Triton. It works like an interpreter: from the same text it makes commands for NVIDIA or for AMD.</p>
   <div class="amd figur">
   <svg viewBox="0 0 800 430" role="img" aria-label="One text, two translations">
     <path d="M0 95 H190 L230 135 V335 H0 Z" fill="#e9eef3"/><path d="M190 95 V135 H230 Z" fill="#b9c4cf"/><g font-size="23" class="dunkel"><text x="24" y="150" font-weight="700">Four kernels</text><text x="24" y="192">Prepare</text><text x="24" y="226">Look</text><text x="24" y="260">Add</text><text x="24" y="294">Process</text></g>
