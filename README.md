@@ -8,13 +8,13 @@
 
 <p align="center"><a href="#download"><b>Download</b></a> · <a href="docs/tutorials/README.md">Tutorials</a>&nbsp;<a href="docs/tutorials/README.md"><img src="docs/images/tutorials-new.svg" height="16" alt="18" title="18 tutorials"></a> · <a href="#what-you-can-do">What it does</a> · <a href="#whats-new">What's new</a> · <a href="#tips">Tips</a> · <a href="#more">Docs</a> · <a href="#videos">Videos</a> · <a href="#deutsch">Deutsch</a></p>
 
-**Version 1.18.0 is here for Windows:** the compute kernels that decode LTX-2.5 in a third of the time on GeForce cards now also exist for the Radeon RX 7000 and RX 9000. Nobody has timed them there yet, so your card checks them itself first ([how that works](docs/CARDS.md#own-kernels-radeon)). On my RTX 5060 Ti, 5 seconds of LTX-2.5 in 1080p with sound take **107 instead of 188 seconds** since 1.16.0 ([what makes it fast](docs/PERFORMANCE.md)).
+**Version 1.19.0 is here for Windows:** you now see when my own compute kernels are at work, "Triton" stands next to the running step and at the finished clip, and one tick switches them off for a comparison ([how they work, in 12 simple slides](https://mantux775.github.io/NVAI-open/decoder/)). With them, 5 seconds of LTX-2.5 in 1080p with sound take **107 instead of 188 seconds** on my RTX 5060 Ti ([what makes it fast](docs/PERFORMANCE.md)).
 
 ## Download
 
 | | |
 |---|---|
-| Windows 10/11, NVIDIA, AMD Radeon or Intel | [NVAI-open-Setup-1.18.0.exe](https://github.com/Mantux775/NVAI-open/releases/download/v1.18.0/NVAI-open-Setup-1.18.0.exe) |
+| Windows 10/11, NVIDIA, AMD Radeon or Intel | [NVAI-open-Setup-1.19.0.exe](https://github.com/Mantux775/NVAI-open/releases/download/v1.19.0/NVAI-open-Setup-1.19.0.exe) |
 | macOS 15+ on Apple Silicon, signed and notarized | [NVAI-open-1.15.0.dmg](https://github.com/Mantux775/NVAI-open/releases/download/v1.15.0/NVAI-open-1.15.0.dmg) |
 
 ### New here? The [tutorials](docs/tutorials/README.md) show you every step, with short videos and many pictures.
@@ -184,14 +184,15 @@ Your own computer does the work, and that stays the default. But sometimes a pro
 
 ## What's new
 
-January 2027: NVAI-open 1.18.0 for Windows ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.18.0)), 1.15.0 for Mac
+January 2027: NVAI-open 1.19.0 for Windows ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.19.0)), 1.15.0 for Mac
 
+- **See the own compute kernels at work** (1.19.0): "Triton" at the running step and at the finished clip shows that they compute. One tick in the advanced settings switches them off for a comparison. [Check it yourself](docs/PERFORMANCE.md#check-it-yourself)
 - **Own compute kernels for Radeons** (1.18.0, experimental): LTX-2.5 can now use them on the RX 7000 and RX 9000 as well. Every card checks them itself first; nobody has timed them there yet. [Kernels on Radeons](docs/CARDS.md#own-kernels-radeon)
 - **Two graphics cards share the work** (1.17.1): the second NVIDIA card finishes clips, makes images and speaks the voices; on both, a MOSS-Image picture takes 69 instead of 89 s. New: a short test. [Two NVIDIA cards](docs/CARDS.md#two-nvidia-cards)
 - **LTX-2.5 much faster** (1.16.0): 5 seconds in 1080p with sound in 107 instead of 188 s, thanks to 22 compute kernels written for it, and up to 20 seconds in one piece. Images gain up to 34%. [What makes it fast](docs/PERFORMANCE.md)
-- **MAGI-2 has arrived** (1.15.0): a model with 482 billion parameters makes Full HD clips with sound on a card with 16 GB. 5 seconds take about 15 minutes on my RTX 5060 Ti. Non-commercial use only, videos included. [MAGI-2](docs/MODELS.md#magi-2-since-1150)
 <details><summary><kbd>&nbsp;Read more&nbsp;▾&nbsp;</kbd></summary>
 
+- **MAGI-2 has arrived** (1.15.0): a model with 482 billion parameters makes Full HD clips with sound on a card with 16 GB. 5 seconds take about 15 minutes on my RTX 5060 Ti. Non-commercial use only, videos included. [MAGI-2](docs/MODELS.md#magi-2-since-1150)
 - **A new model search** (1.15.0): it reads how a model is built and tells you whether it runs here. Models that are already on your PC can join in as well. [How it works](docs/MODELS.md#more-models-the-search-and-your-own-files)
 - **Better with ChatGPT (Codex)** (1.15.0): Codex now gets the rules and the guides by itself and in full. Before, most of them were cut off on the way. [For AI agents](docs/AGENTS_MCP.md)
 - **Deleted by mistake?** (1.15.0): the trash in the History keeps what you delete for a day, and one click brings it back. [Studio](docs/STUDIO.md)
@@ -204,7 +205,6 @@ January 2027: NVAI-open 1.18.0 for Windows ([release notes](https://github.com/M
 - **Someone speaks your recording** (1.12.0): LongCat moves lips, face and hands to a voice. In my test the mouth was closer to the filmed one than with LTX-2.5. Since 1.14.0 it takes little more than half the time and catches the first word. [How it works](docs/MODELS.md#longcat-video-avatar-16-someone-speaks-your-recording)
 - **Cleaner faces, pictures and labels** (1.12.4): "Recompute face" follows blinking and a camera that comes closer, "Extend picture" no longer doubles heads at the seam, "Restore print" finds a light product by itself. [Eyes and mouths](docs/EYE_CORRECTION.md)
 - **A song in your own voice** (1.11.0): choose a song and a short recording of you speaking; melody, lyrics and backing stay. 30 seconds take about two minutes. [Step by step](docs/SINGING.md)
-- **Better speaking faces** (1.11.0): the lips follow the sound you give more closely, and "Recompute face with sound" draws the mouth anew, with clean teeth. [Eyes and mouths](docs/EYE_CORRECTION.md)
 - **Pictures in the shape you need** (1.11.0): "Extend picture" fills a portrait photo up to the format of your film, "Structure from a template" takes over a pose, a sketch or a depth map. [Studio](docs/STUDIO.md#extend-a-picture)
 - **Tutorials:** eighteen short videos, each with a page full of pictures. New: sound, picture and video on Generate, saving a clip, changing a finished one, readable lettering, a photo that moves, your own voice, music, and an AI agent. More will follow. [Start here](docs/tutorials/README.md)
 
@@ -667,14 +667,15 @@ Es rechnet dein eigener Computer, und dabei bleibt es auch. Manchmal wird ein Pr
 
 ### Was gibt's Neues?
 
-Januar 2027: NVAI-open 1.18.0 für Windows ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.18.0)), 1.15.0 für den Mac. Die Rechenkerne, mit denen LTX-2.5 auf GeForce-Karten in einem Drittel der Zeit dekodiert, gibt es jetzt auch für die Radeon RX 7000 und RX 9000. Gemessen hat sie dort noch niemand, deshalb prüft deine Karte sie zuerst selbst ([so geht das](docs/de/KARTEN.md#eigene-rechenkerne-radeon)). Auf meiner RTX 5060 Ti dauern 5 Sekunden LTX-2.5 in 1080p mit Ton seit 1.16.0 **107 statt 188 Sekunden** ([was es schnell macht](docs/de/TEMPO.md)).
+Januar 2027: NVAI-open 1.19.0 für Windows ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.19.0)), 1.15.0 für den Mac. Du siehst jetzt, wann meine eigenen Rechenkerne rechnen: „Triton“ steht neben dem laufenden Schritt und am fertigen Clip, und ein Haken schaltet sie zum Vergleichen ab ([so arbeiten sie, in 12 einfachen Folien](https://mantux775.github.io/NVAI-open/decoder/de/)). Mit ihnen dauern 5 Sekunden LTX-2.5 in 1080p mit Ton auf meiner RTX 5060 Ti **107 statt 188 Sekunden** ([was es schnell macht](docs/de/TEMPO.md)).
 
+- **Den eigenen Rechenkernen zusehen** (1.19.0): „Triton“ am laufenden Schritt und am fertigen Clip zeigt, dass sie rechnen. Ein Haken in der Feineinstellung schaltet sie zum Vergleichen ab. [Selbst nachprüfen](docs/de/TEMPO.md#selbst-nachprüfen)
 - **Eigene Rechenkerne für Radeons** (1.18.0, experimentell): LTX-2.5 kann sie jetzt auch auf der RX 7000 und RX 9000 nutzen. Jede Karte prüft sie zuerst selbst, gemessen hat sie dort niemand. [Kerne auf Radeons](docs/de/KARTEN.md#eigene-rechenkerne-radeon)
 - **Zwei Grafikkarten teilen sich die Arbeit** (1.17.1): Die zweite NVIDIA-Karte macht Clips fertig, rechnet Bilder und spricht; mit beiden braucht MOSS-Image 69 statt 89 s. Neu: ein kurzer Test. [Zwei NVIDIA-Karten](docs/de/KARTEN.md#zwei-nvidia-karten)
 - **LTX-2.5 viel schneller** (1.16.0): 5 Sekunden in 1080p mit Ton in 107 statt 188 s, dank 22 eigens dafür geschriebener Rechenkerne, und bis 20 Sekunden am Stück. Bilder brauchen bis zu 34 % weniger. [Was es schnell macht](docs/de/TEMPO.md)
-- **MAGI-2 ist da** (1.15.0): Ein Modell mit 482 Mrd. Parametern macht Full-HD-Clips mit Ton auf einer Karte mit 16 GB. 5 Sekunden dauern auf meiner RTX 5060 Ti rund 15 Minuten. Nicht kommerziell, auch die Videos. [MAGI-2](docs/de/MODELLE.md#magi-2-seit-1150)
 <details><summary><kbd>&nbsp;Weiterlesen&nbsp;▾&nbsp;</kbd></summary>
 
+- **MAGI-2 ist da** (1.15.0): Ein Modell mit 482 Mrd. Parametern macht Full-HD-Clips mit Ton auf einer Karte mit 16 GB. 5 Sekunden dauern auf meiner RTX 5060 Ti rund 15 Minuten. Nicht kommerziell, auch die Videos. [MAGI-2](docs/de/MODELLE.md#magi-2-seit-1150)
 - **Eine neue Modellsuche** (1.15.0): Sie liest, wie ein Modell aufgebaut ist, und sagt dir, ob es hier läuft. Modelle, die schon auf deinem PC liegen, können auch mitmachen. [So geht’s](docs/de/MODELLE.md#weitere-modelle-die-suche-und-eigene-dateien)
 - **Besser mit ChatGPT (Codex)** (1.15.0): Codex bekommt die Regeln und Anleitungen jetzt von selbst und vollständig. Vorher ging unterwegs das meiste verloren. [Für KI-Agenten](docs/AGENTS_MCP.md) (englisch)
 - **Aus Versehen gelöscht?** (1.15.0): Der Papierkorb im Verlauf hebt Gelöschtes einen Tag lang auf, ein Klick holt es zurück. [Studio](docs/de/STUDIO.md)
@@ -687,7 +688,6 @@ Januar 2027: NVAI-open 1.18.0 für Windows ([Release-Notizen](https://github.com
 - **Jemand spricht deine Aufnahme** (1.12.0): LongCat bewegt Lippen, Gesicht und Hände zu einer Stimme. In meinem Test war der Mund näher am gefilmten als mit LTX-2.5. Seit 1.14.0 braucht es gut die Hälfte der Zeit und verpasst das erste Wort nicht mehr. [So geht’s](docs/de/MODELLE.md#longcat-video-avatar-16-jemand-spricht-deine-aufnahme)
 - **Sauberere Gesichter, Bilder und Etiketten** (1.12.4): „Gesicht nachrechnen“ folgt Blinzeln und Kamerafahrten, „Erweitern“ verdoppelt an der Naht keine Köpfe mehr, „Druck wiederherstellen“ findet ein helles Produkt von selbst. [Augen und Mund](docs/de/AUGENKORREKTUR.md)
 - **Ein Lied mit deiner eigenen Stimme** (1.11.0): ein Lied wählen, dazu eine kurze gesprochene Aufnahme von dir; Melodie, Text und Begleitung bleiben. 30 Sekunden dauern rund zwei Minuten. [Schritt für Schritt](docs/de/GESANG.md)
-- **Bessere sprechende Gesichter** (1.11.0): Die Lippen folgen dem vorgegebenen Ton genauer, und „Gesicht mit Ton nachrechnen“ zeichnet den Mund neu, mit sauberen Zähnen. [Augen und Mund](docs/de/AUGENKORREKTUR.md)
 - **Bilder in der Form, die du brauchst** (1.11.0): „Erweitern“ füllt ein Hochkantfoto bis zum Format deines Films auf, „Aufbau nach Vorlage“ übernimmt eine Haltung, eine Skizze oder eine Tiefenkarte. [Studio](docs/de/STUDIO.md#ein-bild-erweitern)
 - **Tutorials:** achtzehn kurze Videos, jedes mit einer Seite voller Bilder. Neu: Ton, Bild und Video unter Generieren, einen Clip retten, im fertigen Clip tauschen, lesbare Schrift, ein Foto, das sich bewegt, deine eigene Stimme, Musik und ein KI-Agent. Weitere folgen. [Hier anfangen](docs/de/tutorials/README.md)
 
