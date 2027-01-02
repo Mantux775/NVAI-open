@@ -8,13 +8,13 @@
 
 <p align="center"><a href="#download"><b>Download</b></a> · <a href="docs/tutorials/README.md">Tutorials</a>&nbsp;<a href="docs/tutorials/README.md"><img src="docs/images/tutorials-new.svg" height="16" alt="18" title="18 tutorials"></a> · <a href="#what-you-can-do">What it does</a> · <a href="#whats-new">What's new</a> · <a href="#tips">Tips</a> · <a href="#more">Docs</a> · <a href="#videos">Videos</a> · <a href="#deutsch">Deutsch</a></p>
 
-**Version 1.17.1 is here for Windows:** a second NVIDIA card helps out by itself, and now you can watch it: one click, and the first card paints a picture while the second one speaks a sentence ([two cards](docs/CARDS.md#two-nvidia-cards)). And LTX-2.5 needs **43% less time** since 1.16.0: 5 seconds in 1080p with sound take 107 instead of 188 seconds on my RTX 5060 Ti, thanks to 22 compute kernels I wrote for it ([what makes it fast](docs/PERFORMANCE.md)).
+**Version 1.18.0 is here for Windows:** the compute kernels that decode LTX-2.5 in a third of the time on GeForce cards now also exist for the Radeon RX 7000 and RX 9000. Nobody has timed them there yet, so your card checks them itself first ([how that works](docs/CARDS.md#own-kernels-radeon)). On my RTX 5060 Ti, 5 seconds of LTX-2.5 in 1080p with sound take **107 instead of 188 seconds** since 1.16.0 ([what makes it fast](docs/PERFORMANCE.md)).
 
 ## Download
 
 | | |
 |---|---|
-| Windows 10/11, NVIDIA, AMD Radeon or Intel | [NVAI-open-Setup-1.17.1.exe](https://github.com/Mantux775/NVAI-open/releases/download/v1.17.1/NVAI-open-Setup-1.17.1.exe) |
+| Windows 10/11, NVIDIA, AMD Radeon or Intel | [NVAI-open-Setup-1.18.0.exe](https://github.com/Mantux775/NVAI-open/releases/download/v1.18.0/NVAI-open-Setup-1.18.0.exe) |
 | macOS 15+ on Apple Silicon, signed and notarized | [NVAI-open-1.15.0.dmg](https://github.com/Mantux775/NVAI-open/releases/download/v1.15.0/NVAI-open-1.15.0.dmg) |
 
 ### New here? The [tutorials](docs/tutorials/README.md) show you every step, with short videos and many pictures.
@@ -175,14 +175,15 @@ Your own computer does the work, and that stays the default. But sometimes a pro
 
 ## What's new
 
-January 2027: NVAI-open 1.17.1 for Windows ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.17.1)), 1.15.0 for Mac
+January 2027: NVAI-open 1.18.0 for Windows ([release notes](https://github.com/Mantux775/NVAI-open/releases/tag/v1.18.0)), 1.15.0 for Mac
 
+- **Own compute kernels for Radeons** (1.18.0, experimental): LTX-2.5 can now use them on the RX 7000 and RX 9000 as well. Every card checks them itself first; nobody has timed them there yet. [Kernels on Radeons](docs/CARDS.md#own-kernels-radeon)
 - **Two graphics cards share the work** (1.17.1): the second NVIDIA card finishes clips, makes images and speaks the voices; on both, a MOSS-Image picture takes 69 instead of 89 s. New: a short test. [Two NVIDIA cards](docs/CARDS.md#two-nvidia-cards)
 - **LTX-2.5 much faster** (1.16.0): 5 seconds in 1080p with sound in 107 instead of 188 s, thanks to 22 compute kernels written for it, and up to 20 seconds in one piece. Images gain up to 34%. [What makes it fast](docs/PERFORMANCE.md)
 - **MAGI-2 has arrived** (1.15.0): a model with 482 billion parameters makes Full HD clips with sound on a card with 16 GB. 5 seconds take about 15 minutes on my RTX 5060 Ti. Non-commercial use only, videos included. [MAGI-2](docs/MODELS.md#magi-2-since-1150)
-- **A new model search** (1.15.0): it reads how a model is built and tells you whether it runs here. Models that are already on your PC can join in as well. [How it works](docs/MODELS.md#more-models-the-search-and-your-own-files)
 <details><summary><kbd>&nbsp;Read more&nbsp;▾&nbsp;</kbd></summary>
 
+- **A new model search** (1.15.0): it reads how a model is built and tells you whether it runs here. Models that are already on your PC can join in as well. [How it works](docs/MODELS.md#more-models-the-search-and-your-own-files)
 - **Better with ChatGPT (Codex)** (1.15.0): Codex now gets the rules and the guides by itself and in full. Before, most of them were cut off on the way. [For AI agents](docs/AGENTS_MCP.md)
 - **Deleted by mistake?** (1.15.0): the trash in the History keeps what you delete for a day, and one click brings it back. [Studio](docs/STUDIO.md)
 - **Music videos in time** (1.14.0): whoever plays along to your song is on the beat much more often, in 8 of 12 drafts instead of none of 5. [Music video](docs/MUSIC_VIDEO.md)
@@ -196,7 +197,6 @@ January 2027: NVAI-open 1.17.1 for Windows ([release notes](https://github.com/M
 - **A song in your own voice** (1.11.0): choose a song and a short recording of you speaking; melody, lyrics and backing stay. 30 seconds take about two minutes. [Step by step](docs/SINGING.md)
 - **Better speaking faces** (1.11.0): the lips follow the sound you give more closely, and "Recompute face with sound" draws the mouth anew, with clean teeth. [Eyes and mouths](docs/EYE_CORRECTION.md)
 - **Pictures in the shape you need** (1.11.0): "Extend picture" fills a portrait photo up to the format of your film, "Structure from a template" takes over a pose, a sketch or a depth map. [Studio](docs/STUDIO.md#extend-a-picture)
-- **Your voices and cards stay with you** (1.11.0): recorded voices stand under "My voices" in every project, and a deleted character card can be brought back for a day. [Character cards](docs/CHARACTER_CARDS.md)
 - **Tutorials:** eighteen short videos, each with a page full of pictures. New: sound, picture and video on Generate, saving a clip, changing a finished one, readable lettering, a photo that moves, your own voice, music, and an AI agent. More will follow. [Start here](docs/tutorials/README.md)
 
 Older ones: [all releases](https://github.com/Mantux775/NVAI-open/releases)
@@ -259,7 +259,7 @@ The best settings are preselected, and every tab has a **Recommended settings** 
 - **Length:** in 1080p at the best quality a 16 GB card holds 20 s in one go and an 8 GB card 10 s (NVIDIA from RTX 30). A Studio scene with a start image gets 1.4 s of lead-in on top. Make longer scenes from several clips.
 - **Bodies in fast motion** (dance, sport, acrobatics): Wan 2.2 A14B, 720p, 5 s in about 5 minutes. In a gymnastics test the body stayed anatomically right in every frame, where LTX-2.5 smeared it. Name the number of people ("exactly one dancer").
 - **MiniMax H3 for calm close-ups:** a sharp start image with a large face, "Best picture" and 5 to 10 s in one piece (5 s in about 6.5 minutes, 10 s in about 14 on an RTX 5060 Ti). The prompt decides most: first the start image as it is, then the action with its pace, the camera last ([how to write it](docs/MINIMAX_QUALITY.md#writing-the-prompt)). For lively shots take LTX-2.5. In the EU, the UK, South Korea and the USA only with a license of your own from MiniMax, private use and the results included.
-- **On a Radeon:** LTX-2.5 starts at 1280 × 704; 1080p has not run safely there yet, and Generate warns when you pick it.
+- **On a Radeon:** LTX-2.5 starts at 1280 × 704; 1080p has not run safely there yet, and Generate warns when you pick it. On the RX 7000 and RX 9000 the first clip takes one to two minutes longer: your card checks NVAI-open's own compute kernels.
 - **Change a finished clip:** "⇄ Swap in the video" gives somebody other clothes or replaces a thing; room, camera and motion stay ([tutorial](docs/tutorials/swap.md)).
 - **Melted print on a product:** "🏷 Restore print" puts the real print from a sharp picture of the same product side back onto the video. For a photo, drag a rectangle over the label. It runs on the processor.
 - **Green screen:** for the likeness, key the whole video: the real performance with its own sound, nothing generated on the person ([Green screen](docs/GREENSCREEN.md)).
@@ -648,14 +648,15 @@ Es rechnet dein eigener Computer, und dabei bleibt es auch. Manchmal wird ein Pr
 
 ### Was gibt's Neues?
 
-Januar 2027: NVAI-open 1.17.1 für Windows ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.17.1)), 1.15.0 für den Mac. Eine zweite NVIDIA-Karte hilft von selbst mit, und jetzt kannst du ihr dabei zusehen: Ein Klick, und die erste Karte malt ein Bild, während die zweite einen Satz spricht ([zwei Karten](docs/de/KARTEN.md#zwei-nvidia-karten)). LTX-2.5 braucht seit 1.16.0 **43 % weniger Zeit**: 5 Sekunden in 1080p mit Ton dauern auf meiner RTX 5060 Ti 107 statt 188 Sekunden, dank 22 eigener Rechenkerne ([was es schnell macht](docs/de/TEMPO.md)).
+Januar 2027: NVAI-open 1.18.0 für Windows ([Release-Notizen](https://github.com/Mantux775/NVAI-open/releases/tag/v1.18.0)), 1.15.0 für den Mac. Die Rechenkerne, mit denen LTX-2.5 auf GeForce-Karten in einem Drittel der Zeit dekodiert, gibt es jetzt auch für die Radeon RX 7000 und RX 9000. Gemessen hat sie dort noch niemand, deshalb prüft deine Karte sie zuerst selbst ([so geht das](docs/de/KARTEN.md#eigene-rechenkerne-radeon)). Auf meiner RTX 5060 Ti dauern 5 Sekunden LTX-2.5 in 1080p mit Ton seit 1.16.0 **107 statt 188 Sekunden** ([was es schnell macht](docs/de/TEMPO.md)).
 
+- **Eigene Rechenkerne für Radeons** (1.18.0, experimentell): LTX-2.5 kann sie jetzt auch auf der RX 7000 und RX 9000 nutzen. Jede Karte prüft sie zuerst selbst, gemessen hat sie dort niemand. [Kerne auf Radeons](docs/de/KARTEN.md#eigene-rechenkerne-radeon)
 - **Zwei Grafikkarten teilen sich die Arbeit** (1.17.1): Die zweite NVIDIA-Karte macht Clips fertig, rechnet Bilder und spricht; mit beiden braucht MOSS-Image 69 statt 89 s. Neu: ein kurzer Test. [Zwei NVIDIA-Karten](docs/de/KARTEN.md#zwei-nvidia-karten)
 - **LTX-2.5 viel schneller** (1.16.0): 5 Sekunden in 1080p mit Ton in 107 statt 188 s, dank 22 eigens dafür geschriebener Rechenkerne, und bis 20 Sekunden am Stück. Bilder brauchen bis zu 34 % weniger. [Was es schnell macht](docs/de/TEMPO.md)
 - **MAGI-2 ist da** (1.15.0): Ein Modell mit 482 Mrd. Parametern macht Full-HD-Clips mit Ton auf einer Karte mit 16 GB. 5 Sekunden dauern auf meiner RTX 5060 Ti rund 15 Minuten. Nicht kommerziell, auch die Videos. [MAGI-2](docs/de/MODELLE.md#magi-2-seit-1150)
-- **Eine neue Modellsuche** (1.15.0): Sie liest, wie ein Modell aufgebaut ist, und sagt dir, ob es hier läuft. Modelle, die schon auf deinem PC liegen, können auch mitmachen. [So geht’s](docs/de/MODELLE.md#weitere-modelle-die-suche-und-eigene-dateien)
 <details><summary><kbd>&nbsp;Weiterlesen&nbsp;▾&nbsp;</kbd></summary>
 
+- **Eine neue Modellsuche** (1.15.0): Sie liest, wie ein Modell aufgebaut ist, und sagt dir, ob es hier läuft. Modelle, die schon auf deinem PC liegen, können auch mitmachen. [So geht’s](docs/de/MODELLE.md#weitere-modelle-die-suche-und-eigene-dateien)
 - **Besser mit ChatGPT (Codex)** (1.15.0): Codex bekommt die Regeln und Anleitungen jetzt von selbst und vollständig. Vorher ging unterwegs das meiste verloren. [Für KI-Agenten](docs/AGENTS_MCP.md) (englisch)
 - **Aus Versehen gelöscht?** (1.15.0): Der Papierkorb im Verlauf hebt Gelöschtes einen Tag lang auf, ein Klick holt es zurück. [Studio](docs/de/STUDIO.md)
 - **Musikvideos im Takt** (1.14.0): Wer zu deinem Lied spielt, trifft den Takt viel öfter, in 8 von 12 Entwürfen statt in keinem von 5. [Musikvideo](docs/de/MUSIKVIDEO.md)
@@ -669,7 +670,6 @@ Januar 2027: NVAI-open 1.17.1 für Windows ([Release-Notizen](https://github.com
 - **Ein Lied mit deiner eigenen Stimme** (1.11.0): ein Lied wählen, dazu eine kurze gesprochene Aufnahme von dir; Melodie, Text und Begleitung bleiben. 30 Sekunden dauern rund zwei Minuten. [Schritt für Schritt](docs/de/GESANG.md)
 - **Bessere sprechende Gesichter** (1.11.0): Die Lippen folgen dem vorgegebenen Ton genauer, und „Gesicht mit Ton nachrechnen“ zeichnet den Mund neu, mit sauberen Zähnen. [Augen und Mund](docs/de/AUGENKORREKTUR.md)
 - **Bilder in der Form, die du brauchst** (1.11.0): „Erweitern“ füllt ein Hochkantfoto bis zum Format deines Films auf, „Aufbau nach Vorlage“ übernimmt eine Haltung, eine Skizze oder eine Tiefenkarte. [Studio](docs/de/STUDIO.md#ein-bild-erweitern)
-- **Deine Stimmen und Karten bleiben dir** (1.11.0): Aufgenommene Stimmen stehen in jedem Projekt unter „Meine Stimmen“, und eine gelöschte Charakterkarte lässt sich einen Tag lang zurückholen. [Charakterkarten](docs/de/CHARAKTERKARTEN.md)
 - **Tutorials:** achtzehn kurze Videos, jedes mit einer Seite voller Bilder. Neu: Ton, Bild und Video unter Generieren, einen Clip retten, im fertigen Clip tauschen, lesbare Schrift, ein Foto, das sich bewegt, deine eigene Stimme, Musik und ein KI-Agent. Weitere folgen. [Hier anfangen](docs/de/tutorials/README.md)
 
 Ältere: [alle Releases](https://github.com/Mantux775/NVAI-open/releases)
@@ -716,7 +716,7 @@ Die besten Einstellungen sind vorgewählt, und in jedem Reiter steht unter **Emp
 - **Länge:** In 1080p mit höchster Qualität trägt eine Karte mit 16 GB 20 s am Stück und eine mit 8 GB 10 s (NVIDIA ab RTX 30). Bei einer Studio-Szene mit Startbild kommen 1,4 s Vorlauf dazu. Längere Szenen aus mehreren Clips bauen.
 - **Körper in schneller Bewegung** (Tanz, Sport, Akrobatik): Wan 2.2 A14B in 720p, 5 s in rund 5 Minuten. Beim Turnen blieb der Körper in jedem Bild anatomisch richtig, wo LTX-2.5 ihn verschmierte. Die Zahl der Personen nennen („exactly one dancer“).
 - **MiniMax H3 für ruhige Nahaufnahmen:** ein scharfes Startbild mit großem Gesicht, „Bestes Bild“ und 5 bis 10 s am Stück (5 s in rund 6,5 Minuten, 10 s in rund 14 auf einer RTX 5060 Ti). Der Prompt entscheidet am meisten: erst das Startbild, wie es ist, dann die Handlung mit Tempo, zuletzt die Kamera ([so schreibst du ihn](docs/de/MINIMAX_QUALITAET.md#den-prompt-schreiben)). Für lebhafte Szenen LTX-2.5 nehmen. In der EU, in Großbritannien, Südkorea und den USA nur mit eigener Lizenz von MiniMax, auch privat und samt der Ergebnisse.
-- **Auf einer Radeon:** LTX-2.5 startet mit 1280 × 704; 1080p lief dort noch nicht sicher durch, Generieren warnt bei dieser Wahl.
+- **Auf einer Radeon:** LTX-2.5 startet mit 1280 × 704; 1080p lief dort noch nicht sicher durch, Generieren warnt bei dieser Wahl. Auf der RX 7000 und RX 9000 dauert der erste Clip ein bis zwei Minuten länger: Deine Karte prüft NVAI-opens eigene Rechenkerne.
 - **Einen fertigen Clip ändern:** „⇄ Im Video tauschen“ zieht jemandem etwas anderes an oder ersetzt einen Gegenstand; Raum, Kamera und Bewegung bleiben ([Tutorial](docs/de/tutorials/tauschen.md)).
 - **Zerlaufener Produktdruck:** „🏷 Druck wiederherstellen“ legt den echten Druck aus einem scharfen Bild derselben Produktseite zurück aufs Video. Bei einem Foto das Etikett als Rechteck aufziehen. Das rechnet der Prozessor.
 - **Greenscreen:** für die Ähnlichkeit das ganze Video freistellen: das echte Spiel mit seinem Ton, an der Person wird nichts erzeugt ([Greenscreen](docs/de/GREENSCREEN.md)).
