@@ -84,6 +84,15 @@ Also inside: [audio clean-up and audio forensics](docs/AUDIO.md) for recordings 
 
 </details>
 
+### My own compute kernels, for NVIDIA and AMD
+
+<p align="center"><a href="https://mantux775.github.io/NVAI-open/decoder/"><img src="docs/images/decoder-kernels.jpg" width="100%" alt="Decoding 5 seconds of LTX-2.5 in 1080p: 69 seconds become 23. Left the colored fields of the model's shorthand, right the finished picture of a man at the sea"></a></p>
+<p align="center"><b><a href="https://mantux775.github.io/NVAI-open/decoder/">Open the presentation</a></b> (12 slides, also on the phone) · <a href="docs/PERFORMANCE.md#the-decoder-of-ltx-25">All details and measurements</a></p>
+
+LTX-2.5 writes its video in a shorthand, and turning that back into pixels took more than a third of the time of a clip. So I wrote my own compute kernels for it: 5 seconds in 1080p now decode in **23 instead of 69 seconds** on my RTX 5060 Ti, and the picture stays the same. The presentation explains in simple words how that works, with pictures from a real run.
+
+The same kernels are there for NVIDIA cards from RTX 30 on and, since 1.18.0, for the AMD Radeon RX 7000 and RX 9000. I don't have a Radeon: there they are checked in an emulator, and nobody has timed them yet. If you have one, I would love to see [your numbers](docs/CARDS.md#own-kernels-radeon).
+
 ### From a portrait to a video
 
 <p align="center"><img src="docs/images/photo-to-video-captain.webp" width="420" alt="A generated photo becomes a ship captain in a storm who says his line"></p>
@@ -556,6 +565,15 @@ Alles hier läuft auf deinem eigenen Rechner, und zum meisten gibt es ein [Tutor
 Auch dabei: [Ton aufräumen und Ton-Forensik](docs/de/AUDIO.md) für Aufnahmen von vielen Stunden, ein [Add-on für den Bildeditor PhotoCraft](#mac-app-photocraft-add-on-1), [unzensierte Modelle ohne eigenen Filter](#grafikkarten-und-unzensierte-modelle) (für das, was du erzeugst, bist du selbst verantwortlich) und eine Oberfläche in fünf Sprachen.
 
 </details>
+
+### Eigene Rechenkerne, für NVIDIA und AMD
+
+<p align="center"><a href="https://mantux775.github.io/NVAI-open/decoder/de/"><img src="docs/images/decoder-kernels-de.jpg" width="100%" alt="5 Sekunden LTX-2.5 in 1080p dekodieren: Aus 69 Sekunden werden 23. Links die bunten Felder der Kurzschrift, rechts das fertige Bild eines Mannes am Meer"></a></p>
+<p align="center"><b><a href="https://mantux775.github.io/NVAI-open/decoder/de/">Präsentation öffnen</a></b> (12 Folien, auch auf dem Handy) · <a href="docs/de/TEMPO.md#der-decoder-von-ltx-25">Alle Einzelheiten und Messungen</a></p>
+
+LTX-2.5 schreibt sein Video in einer Kurzschrift auf, und die wieder in Bildpunkte zu übersetzen, kostete mehr als ein Drittel der Zeit eines Clips. Dafür habe ich eigene Rechenkerne geschrieben: 5 Sekunden in 1080p sind auf meiner RTX 5060 Ti jetzt in **23 statt 69 Sekunden** dekodiert, und das Bild bleibt gleich. Die Präsentation erklärt einfach und mit Bildern aus einem echten Lauf, wie das geht.
+
+Dieselben Kerne gibt es für NVIDIA-Karten ab RTX 30 und seit 1.18.0 für die AMD Radeon RX 7000 und RX 9000. Ich habe keine Radeon: Dort sind sie in einem Emulator geprüft, gemessen hat sie noch niemand. Hast du eine, freue ich mich über [deine Zeiten](docs/de/KARTEN.md#eigene-rechenkerne-radeon).
 
 ### Vom Porträt zum Video
 
