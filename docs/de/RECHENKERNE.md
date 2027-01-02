@@ -28,7 +28,7 @@ aufgeschrieben habe.
 
 | | |
 |---|---|
-| Grafikkarte | NVIDIA ab RTX 30. Getestet habe ich eine RTX 5060 Ti und eine RTX 4060. Radeons stehen [weiter unten](#auf-einer-radeon) |
+| Grafikkarte | NVIDIA ab RTX 30. Getestet habe ich eine RTX 5060 Ti und eine RTX 4060, dazu gibt es [eine Rückmeldung von einer RTX 3050](#eine-rückmeldung-von-einer-rtx-3050). Radeons stehen [weiter unten](#auf-einer-radeon) |
 | ComfyUI | 0.50 mit PyTorch 2.14 und CUDA 13.0. Beide Versionen schreibt ComfyUI beim Start in sein Protokoll |
 | System | getestet unter Windows 11, nicht unter Linux |
 | Arbeitsspeicher | 64 GB in meinem Rechner, mit weniger habe ich nicht getestet |
@@ -148,6 +148,21 @@ So gemessen, ohne den Rest von NVAI-open (RTX 5060 Ti, DDR4-3600, NVFP4-Dateien,
 |---|---|---|---|
 | LTX-2.5, 1280 × 704, 5 s mit Ton, zwei Durchgänge | 65,9 s | 50,3 s | **36,6 s** |
 | Krea 2 Turbo, 1024 × 1024, 8 Schritte | 15,2 s | **9,6 s** | nicht gemessen |
+
+#### Eine Rückmeldung von einer RTX 3050
+
+Aus einer Zuschrift, nicht von mir gemessen: eine RTX 3050 mit 8 GB und 64 GB RAM, LTX-2.3 mit den VAEs und dem Upscaler von LTX-2.5, ein Clip
+von 28 Sekunden in 1280 × 720 mit 24 Bildern pro Sekunde.
+
+| | Zeit |
+|---|---|
+| Erster Durchgang, 8 Schritte | 5 min |
+| Zweiter Durchgang, hoch auf 1280 × 720 | 4:30 min |
+| Dekodieren | 2:10 min |
+| Alle drei | rund 12 min |
+| Derselbe Ablauf vorher, ohne die Kerne | 30 min, das meiste im zweiten Durchgang |
+
+Es ist die erste Rückmeldung von einer RTX 30 und die erste mit LTX-2.3. Selbst getestet habe ich nur LTX-2.5.
 
 ### Wenn es nicht geht
 

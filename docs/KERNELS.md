@@ -27,7 +27,7 @@ They are normal ComfyUI nodes and need nothing else from this repository. I foll
 
 | | |
 |---|---|
-| Graphics card | NVIDIA from RTX 30 on. I tested an RTX 5060 Ti and an RTX 4060. Radeons are [further below](#on-a-radeon) |
+| Graphics card | NVIDIA from RTX 30 on. I tested an RTX 5060 Ti and an RTX 4060, and there is [a report from an RTX 3050](#a-report-from-an-rtx-3050). Radeons are [further below](#on-a-radeon) |
 | ComfyUI | 0.50 with PyTorch 2.14 and CUDA 13.0. ComfyUI writes both versions into its log when it starts |
 | System | tested on Windows 11, not on Linux |
 | Memory | 64 GB in my computer, I didn't test less |
@@ -146,6 +146,21 @@ Measured that way, without the rest of NVAI-open (RTX 5060 Ti, DDR4-3600, NVFP4 
 |---|---|---|---|
 | LTX-2.5, 1280 × 704, 5 s with sound, two passes | 65.9 s | 50.3 s | **36.6 s** |
 | Krea 2 Turbo, 1024 × 1024, 8 steps | 15.2 s | **9.6 s** | not measured |
+
+#### A report from an RTX 3050
+
+Sent in by a user, not measured by me: an RTX 3050 with 8 GB and 64 GB of RAM, LTX-2.3 with the VAEs and the upscaler of LTX-2.5, a clip of 28 seconds
+in 1280 × 720 at 24 frames per second.
+
+| | Time |
+|---|---|
+| First stage, 8 steps | 5 min |
+| Second stage, up to 1280 × 720 | 4:30 min |
+| Decoding | 2:10 min |
+| All three | about 12 min |
+| The same workflow before, without the kernels | 30 min, most of it in the second stage |
+
+It is the first report from an RTX 30, and the first with LTX-2.3. I only tested LTX-2.5 myself.
 
 ### If it doesn't work
 
