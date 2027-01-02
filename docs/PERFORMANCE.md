@@ -98,7 +98,8 @@ LTX-2.5 has a decoder that works like a small diffusion model. Its last stage lo
 took 95 % of the decoding time. ComfyUI computes it point by point through general steps, which write every intermediate result to the graphics memory and
 read it again.
 
-NVAI-open brings its own kernels for this stage, written in [Triton](https://github.com/triton-lang/triton):
+NVAI-open brings its own kernels for this stage, written in [Triton](https://github.com/triton-lang/triton). How they work step by step, with code, and how to use
+them in a plain ComfyUI, is in the [technical guide](KERNELS.md). In short:
 
 - A group of 4 × 4 × 4 points shares one box of neighbors. Most of the reading happens once instead of 64 times.
 - The matrices are summed up in FP16, which GeForce cards compute twice as fast as FP32 sums.

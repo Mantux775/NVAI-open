@@ -87,7 +87,7 @@ Also inside: [audio clean-up and audio forensics](docs/AUDIO.md) for recordings 
 ### My own compute kernels, for NVIDIA and AMD
 
 <p align="center"><a href="https://mantux775.github.io/NVAI-open/decoder/"><img src="docs/images/decoder-kernels.jpg" width="100%" alt="Decoding 5 seconds of LTX-2.5 in 1080p: 69 seconds become 23. Left the colored fields of the model's shorthand, right the finished picture of a man at the sea"></a></p>
-<p align="center"><b><a href="https://mantux775.github.io/NVAI-open/decoder/">Open the presentation</a></b> (12 slides, also on the phone) · <a href="docs/PERFORMANCE.md#the-decoder-of-ltx-25">All details and measurements</a></p>
+<p align="center"><b><a href="https://mantux775.github.io/NVAI-open/decoder/">Open the presentation</a></b> (12 slides, also on the phone) · <a href="docs/KERNELS.md">Technical guide, also for a plain ComfyUI</a> · <a href="docs/PERFORMANCE.md#the-decoder-of-ltx-25">All measurements</a></p>
 
 LTX-2.5 writes its video in a shorthand, and turning that back into pixels took more than a third of the time of a clip. So I wrote my own compute kernels for it: 5 seconds in 1080p now decode in **23 instead of 69 seconds** on my RTX 5060 Ti, and the picture stays the same. The presentation explains in simple words how that works, with pictures from a real run.
 
@@ -394,6 +394,7 @@ The code is under the [MIT License](LICENSE): do whatever you want with it. Thir
 - [docs/INSTALL.md](docs/INSTALL.md): installing, building from source, the PhotoCraft add-on
 - [docs/CARDS.md](docs/CARDS.md): which models run on which card, with measurements
 - [docs/PERFORMANCE.md](docs/PERFORMANCE.md): what makes NVAI-open fast, every option measured, including the ones that were dropped
+- [docs/KERNELS.md](docs/KERNELS.md): technical guide to the compute kernels for LTX-2.5, also for a plain ComfyUI
 - [docs/DIRECTML.md](docs/DIRECTML.md): older Radeons and Intel cards through Vulkan
 - [docs/SETTINGS.md](docs/SETTINGS.md): the best settings for each task, measured, also for AI agents
 - [docs/MODELS.md](docs/MODELS.md): the models in detail, prompt tips, test results
@@ -569,7 +570,7 @@ Auch dabei: [Ton aufräumen und Ton-Forensik](docs/de/AUDIO.md) für Aufnahmen v
 ### Eigene Rechenkerne, für NVIDIA und AMD
 
 <p align="center"><a href="https://mantux775.github.io/NVAI-open/decoder/de/"><img src="docs/images/decoder-kernels-de.jpg" width="100%" alt="5 Sekunden LTX-2.5 in 1080p dekodieren: Aus 69 Sekunden werden 23. Links die bunten Felder der Kurzschrift, rechts das fertige Bild eines Mannes am Meer"></a></p>
-<p align="center"><b><a href="https://mantux775.github.io/NVAI-open/decoder/de/">Präsentation öffnen</a></b> (12 Folien, auch auf dem Handy) · <a href="docs/de/TEMPO.md#der-decoder-von-ltx-25">Alle Einzelheiten und Messungen</a></p>
+<p align="center"><b><a href="https://mantux775.github.io/NVAI-open/decoder/de/">Präsentation öffnen</a></b> (12 Folien, auch auf dem Handy) · <a href="docs/de/RECHENKERNE.md">Technische Anleitung, auch für ein ComfyUI ohne NVAI-open</a> · <a href="docs/de/TEMPO.md#der-decoder-von-ltx-25">Alle Messungen</a></p>
 
 LTX-2.5 schreibt sein Video in einer Kurzschrift auf, und die wieder in Bildpunkte zu übersetzen, kostete mehr als ein Drittel der Zeit eines Clips. Dafür habe ich eigene Rechenkerne geschrieben: 5 Sekunden in 1080p sind auf meiner RTX 5060 Ti jetzt in **23 statt 69 Sekunden** dekodiert, und das Bild bleibt gleich. Die Präsentation erklärt einfach und mit Bildern aus einem echten Lauf, wie das geht.
 
@@ -860,6 +861,7 @@ Der Code steht unter der [MIT-Lizenz](LICENSE): Jeder darf damit machen, was er 
 - [docs/de/INSTALL.md](docs/de/INSTALL.md): Installation, Bauen aus dem Quelltext, PhotoCraft-Add-on
 - [docs/de/KARTEN.md](docs/de/KARTEN.md): welche Modelle auf welcher Karte laufen, mit Messungen
 - [docs/de/TEMPO.md](docs/de/TEMPO.md): was NVAI-open schnell macht, jede Option gemessen, auch die verworfenen
+- [docs/de/RECHENKERNE.md](docs/de/RECHENKERNE.md): technische Anleitung zu den Rechenkernen für LTX-2.5, auch für ein ComfyUI ohne NVAI-open
 - [docs/de/DIRECTML.md](docs/de/DIRECTML.md): ältere Radeons und Intel-Karten über Vulkan
 - [docs/de/EINSTELLUNGEN.md](docs/de/EINSTELLUNGEN.md): die besten Einstellungen je Aufgabe, gemessen, auch für KI-Agenten
 - [docs/de/MODELLE.md](docs/de/MODELLE.md): die Modelle im Detail, Prompt-Tipps, Testergebnisse
