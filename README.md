@@ -131,6 +131,15 @@ A rough grey animation from Blender sets the camera and the motion, one characte
 
 Choose Generate → Blocking: it sets up MiniMax H3 Reference and leads through the model, the blocking (an example and a Blender script are included), the character sheets and the prompt; in the Studio the same guide is the fold "Blocking" of every video scene. "＋ Create character sheet" paints the people with clean eyes in every view. MiniMax H3 needs its own license in the EU, the UK, South Korea and the USA. The Blender script and file, the prompt and the times: [From a grey blocking to a film shot](docs/BLOCKING.md); how the example was made: [Folding City](docs/FOLDING_CITY.md).
 
+### One prompt, seven shots
+
+A woman steps out of a tavern into a patch of black ink, and the ink turns her maid outfit into a goth outfit. Seven shots with sound, 15 seconds in one piece, from one prompt and one character sheet.
+
+<p align="center"><a href="https://www.youtube.com/watch?v=AN57bXN5twg"><img src="docs/images/tavern.webp" width="100%" alt="A woman in a maid outfit steps out of a tavern into black ink, a cocoon closes around her, and she steps out in a goth outfit with a sword"></a></p>
+<p align="center"><sub><a href="https://www.youtube.com/watch?v=AN57bXN5twg">Watch it with sound on YouTube</a></sub></p>
+
+MiniMax H3 Reference took 24 minutes for it on an RTX 5060 Ti with 16 GB. The prompt is by Yukiwqno, and u/ArjanDoge showed that it runs on 16 GB. How it was made, with all times and what was wrong on the character sheet: [The tavern transformation](docs/TAVERN_TRANSFORMATION.md). MiniMax H3 needs its own license in the EU, the UK, South Korea and the USA.
+
 ### A music video, made in the Studio
 
 <p align="center"><a href="https://www.youtube.com/watch?v=lEfmMvQorj8"><img src="docs/images/hanging-eleven.webp" width="100%" alt="Seconds 15 to 21 of the music video Hanging Eleven: a rusty car flees from a pack of vehicles through the desert, something explodes behind it, the driver leans out of the window and sings while his scarf flutters, two pursuers shout on a truck bed next to a burning barrel"></a></p>
@@ -412,6 +421,7 @@ The code is under the [MIT License](LICENSE): do whatever you want with it. Thir
 - [docs/MAKING_OF.md](docs/MAKING_OF.md): how Claude built a video in the Studio
 - [docs/SHORT_FILM.md](docs/SHORT_FILM.md): a short film from a hand sketch, step by step with screenshots
 - [docs/FOLDING_CITY.md](docs/FOLDING_CITY.md): a film shot from a grey Blender blocking with MiniMax H3, step by step
+- [docs/TAVERN_TRANSFORMATION.md](docs/TAVERN_TRANSFORMATION.md): seven shots and 15 seconds from one prompt with MiniMax H3, with all times
 - [docs/DOCK_ORGANIZER_VIDEO.md](docs/DOCK_ORGANIZER_VIDEO.md): a promo video for a Mac app, with automated screen recordings
 - [docs/JEVERATION.md](docs/JEVERATION.md): Jeveration, an image in one pass of a language model (drafts in the app since 1.2.0)
 - [photocraft-addon/](photocraft-addon/): source of the PhotoCraft add-on
@@ -429,6 +439,14 @@ The code is under the [MIT License](LICENSE): do whatever you want with it. Thir
 <p align="center">Hanging Eleven: preview of a 59-second music video, 43 shots cut to the song in the Studio, all made on one RTX 5060 Ti, on YouTube (<a href="docs/MUSIC_VIDEO.md">how it is made</a>).<br>
 Hanging Eleven: Vorschau eines Musikvideos von 59 Sekunden, 43 Einstellungen im Studio zum Song geschnitten, alles auf einer RTX 5060 Ti gemacht, auf YouTube (<a href="docs/de/MUSIKVIDEO.md">wie es entsteht</a>).<br>
 <a href="https://www.youtube.com/watch?v=lEfmMvQorj8">youtube.com/watch?v=lEfmMvQorj8</a></p>
+
+<p align="center">
+  <a href="https://www.youtube.com/watch?v=AN57bXN5twg"><img src="https://i.ytimg.com/vi/AN57bXN5twg/maxresdefault.jpg" width="480" alt="YouTube: the tavern transformation, a woman in a maid outfit stares in fright at black ink spreading over her apron"></a>
+</p>
+
+<p align="center">The tavern transformation: seven shots and 15 seconds in one piece from one prompt, made with MiniMax H3 on one RTX 5060 Ti, on YouTube (<a href="docs/TAVERN_TRANSFORMATION.md">how it was made</a>).<br>
+Die Verwandlung vor der Taverne: sieben Einstellungen und 15 Sekunden am Stück aus einem Prompt, mit MiniMax H3 auf einer RTX 5060 Ti gerechnet, auf YouTube (<a href="docs/de/VERWANDLUNG_TAVERNE.md">wie sie entstand</a>).<br>
+<a href="https://www.youtube.com/watch?v=AN57bXN5twg">youtube.com/watch?v=AN57bXN5twg</a></p>
 
 <p align="center">
   <a href="https://www.youtube.com/watch?v=HyuW71ixwss"><img src="https://i.ytimg.com/vi/HyuW71ixwss/maxresdefault.jpg" width="480" alt="YouTube: NVAI-open Studio v1, one man from one photo in five roles, made in the NVAI Studio"></a>
@@ -613,6 +631,15 @@ Eine grobe graue Animation aus Blender gibt Kamera und Bewegung vor, je Person e
 <p align="center"><img src="docs/images/folding-city.webp" width="100%" alt="Links das graue Blocking aus Blender, rechts MiniMax H3: Ein Paar geht eine Pariser Straße entlang, die sich hochrollt und kopfüber über ihnen hängt"></p>
 
 Generieren → Blocking wählen: Es stellt MiniMax H3 Referenz ein und führt durch Modell, Blocking (ein Beispiel und ein Blender-Skript sind dabei), Charakterblätter und Prompt; im Studio ist dieselbe Hilfe das Klappmenü „Blocking“ jeder Videoszene. „＋ Charakterblatt erstellen“ malt die Personen mit sauberen Augen in jeder Ansicht. MiniMax H3 braucht in der EU, in Großbritannien, Südkorea und den USA eine eigene Lizenz. Blender-Skript und -Datei, Prompt und Zeiten: [Vom grauen Blocking zur Filmszene](docs/de/BLOCKING.md); wie das Beispiel entstand: [Faltende Stadt](docs/de/FALTENDE_STADT.md).
+
+### Ein Prompt, sieben Einstellungen
+
+Eine Frau tritt vor einer Taverne in einen Fleck schwarzer Tinte, und die Tinte macht aus ihrem Dienstmädchenkleid ein Gothic-Kleid. Sieben Einstellungen mit Ton, 15 Sekunden am Stück, aus einem Prompt und einem Charakterblatt.
+
+<p align="center"><a href="https://www.youtube.com/watch?v=AN57bXN5twg"><img src="docs/images/tavern.webp" width="100%" alt="Eine Frau im Dienstmädchenkleid tritt aus einer Taverne in schwarze Tinte, ein Kokon schließt sich um sie, und sie kommt im Gothic-Kleid mit Schwert heraus"></a></p>
+<p align="center"><sub><a href="https://www.youtube.com/watch?v=AN57bXN5twg">Mit Ton auf YouTube ansehen</a></sub></p>
+
+MiniMax H3 Referenz brauchte dafür 24 Minuten auf einer RTX 5060 Ti mit 16 GB. Der Prompt ist von Yukiwqno, und u/ArjanDoge hat gezeigt, dass er auf 16 GB läuft. Wie es entstand, mit allen Zeiten und den Fehlern auf dem Charakterblatt: [Die Verwandlung vor der Taverne](docs/de/VERWANDLUNG_TAVERNE.md). MiniMax H3 braucht in der EU, in Großbritannien, Südkorea und den USA eine eigene Lizenz.
 
 ### Ein Musikvideo aus dem Studio
 
@@ -879,6 +906,7 @@ Der Code steht unter der [MIT-Lizenz](LICENSE): Jeder darf damit machen, was er 
 - [docs/de/MAKING_OF.md](docs/de/MAKING_OF.md): wie Claude ein Video im Studio gebaut hat
 - [docs/de/KURZFILM.md](docs/de/KURZFILM.md): ein Kurzfilm von der Handskizze an, Schritt für Schritt mit Bildern
 - [docs/de/FALTENDE_STADT.md](docs/de/FALTENDE_STADT.md): eine Filmszene aus einem grauen Blender-Blocking mit MiniMax H3, Schritt für Schritt
+- [docs/de/VERWANDLUNG_TAVERNE.md](docs/de/VERWANDLUNG_TAVERNE.md): sieben Einstellungen und 15 Sekunden aus einem Prompt mit MiniMax H3, mit allen Zeiten
 - [docs/de/DOCK_ORGANIZER_VIDEO.md](docs/de/DOCK_ORGANIZER_VIDEO.md): ein Werbevideo für eine Mac-App, mit automatischen Bildschirmaufnahmen
 - [docs/de/JEVERATION.md](docs/de/JEVERATION.md): Jeveration, ein Bild in einem Durchlauf eines Sprachmodells (Entwürfe in der App seit 1.2.0)
 - [photocraft-addon/](photocraft-addon/): Quelltext des PhotoCraft-Add-ons
