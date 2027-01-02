@@ -942,7 +942,7 @@ Measured with one character over many comedy clips and an explainer video:
 
 > **License:** The MiniMax H3 Community License excludes the EU, the UK, South Korea and the USA, private use and the
 > generated videos included (sections I.3, I.5, V.4). Without a separate license from MiniMax
-> (<https://platform.minimax.io/h3-license>) it must not be used there, and nothing made with it may be published,
+> (video: <https://platform.minimax.io/h3-license>, image model H3-Image: <https://platform.minimax.io/console/license>) it must not be used there, and nothing made with it may be published,
 > stills and screenshots included. The web interface marks the model and every result in red until the user ticks "I
 > have obtained permission" under Models; `list_models` shows `license_badge` and `license_confirmed`. Whatever is
 > made from a result carries the mark too (upscaled clips, exports, last frames, edits with it as a reference:

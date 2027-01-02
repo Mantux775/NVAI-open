@@ -258,7 +258,8 @@ POST /api/generate/image
 
 > **⚠️ Not allowed in the EU, the UK, South Korea or the USA without a separate license from MiniMax.** Like the video
 > model, the MiniMax H3 Image Community License excludes these territories, private use and the images included;
-> without such a license, do not publish its images. The app marks the model and every result in red until the box
+> without such a license, do not publish its images. The image model has its own request form (MiniMax account required):
+> <https://platform.minimax.io/console/license>. The app marks the model and every result in red until the box
 > "I have obtained permission" is ticked under "Models". NVAI-open filters nothing.
 
 The image model derived from the H3 video model (MiniMax, 33B parameters; built in is Comfy-Org's pruned NVFP4
