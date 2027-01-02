@@ -45,6 +45,10 @@ export interface AttentionState {
   /** Speicherreserve (seit 1.9.5): --vram-headroom in comfy_start.json; pending = ComfyUI startet vor dem nächsten
    *  GPU-Auftrag damit neu */
   headroom?: { supported: boolean; on: boolean; gb: number; pending: boolean }
+  /** Eigene Rechenkerne auf einer Radeon ab RDNA 3 (seit 1.18.0). pending: NVAI-open prüft sie vor dem nächsten Clip von
+   *  LTX-2.5 auf der Karte; failed: dort nicht bestanden, reason nennt den Grund (englisch), ComfyUI rechnet wie bisher.
+   *  blocks: auch die Kerne der Rechenschritte sind frei, sonst nur das Dekodieren */
+  kernels?: { supported: boolean; on: boolean; status: 'off' | 'pending' | 'ok' | 'failed'; blocks: boolean; reason: string | null }
 }
 
 /** Fortsetzen eines Auftrags (seit 1.6.0): ohne stages von vorn mit denselben Einstellungen und demselben Seed */
@@ -2081,7 +2085,7 @@ export const api = {
   loraRunLog: (id: string, lines = 80) => req<{ path: string | null; lines: string[] }>(`/api/lora-train/runs/${encodeURIComponent(id)}/log?lines=${lines}`),
   loraRunStateDelete: (id: string) => req<LoraRun>(`/api/lora-train/runs/${encodeURIComponent(id)}/state`, { method: 'DELETE' }),
   attention: () => req<AttentionState>('/api/attention'),
-  setAttention: (body: { radeon?: boolean; images?: boolean; headroom?: boolean }) =>
+  setAttention: (body: { radeon?: boolean; images?: boolean; headroom?: boolean; kernels?: boolean }) =>
     req<AttentionState>('/api/attention', { method: 'PUT', body: JSON.stringify(body) }),
   /** Abgebrochenen oder abgestürzten Auftrag wieder anstellen (seit 1.6.0): mit Zwischenstand ab der letzten
    *  gesicherten Stufe, sonst von vorn mit denselben Einstellungen und demselben Seed */

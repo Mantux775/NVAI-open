@@ -1859,6 +1859,7 @@
  "checking the Ripple nodes": "正在检查 Ripple 节点",
  "checking the graphics card": "正在检查显卡",
  "checking the nodes for MAGI-2": "正在检查 MAGI-2 的节点",
+ "checks the fast compute kernels on this Radeon (once, one to two minutes)": "正在这张 Radeon 上检查快速计算内核（仅一次，约一到两分钟）",
  "checksum of the source": "源的校验和",
  "checksums": "校验和",
  "choosing the cleanest pass for every line": "正在为每一句选择最干净的一遍",

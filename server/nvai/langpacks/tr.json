@@ -1859,6 +1859,7 @@
  "checking the Ripple nodes": "Ripple düğümleri denetleniyor",
  "checking the graphics card": "ekran kartı denetleniyor",
  "checking the nodes for MAGI-2": "MAGI-2 düğümleri denetleniyor",
+ "checks the fast compute kernels on this Radeon (once, one to two minutes)": "bu Radeon üzerinde hızlı hesaplama çekirdeklerini denetliyor (bir kez, bir iki dakika)",
  "checksum of the source": "kaynağın sağlama toplamı",
  "checksums": "sağlama toplamları",
  "choosing the cleanest pass for every line": "her dize için en temiz geçiş seçiliyor",

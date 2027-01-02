@@ -330,6 +330,10 @@ class Backend:
                     # belegt meldet; ComfyUI plante damit, spätere Aufträge liefen in den geteilten Speicher (ComfyUI
                     # #16502: RX 9070 XT 36,5 statt 13,1 s/it, RX 9060 XT 2,27 → 8 s/it). 64 MiB wie in AMDs PR #17850.
                     env = {**(env or os.environ), "GPU_RESOURCE_CACHE_SIZE": "64"}
+        if not mode and gpu.vendor() == "amd":
+            from . import radeon_kernels
+            if fast := radeon_kernels.environment():  # eigene Rechenkerne, auf dieser Karte geprüft (seit 1.18.0)
+                env = {**(env or os.environ), **fast}
         if not mode:
             extra = start_options()
             if extra["args"] or extra["env"]:
@@ -606,6 +610,9 @@ async def run_workflow(
     # „anderes Modell“
     main().ran.add(main().loaded or "?")
     graph = _fresh_outputs(workflow)
+    if gpu.vendor() == "amd" and not main().remote:
+        from . import radeon_kernels
+        await radeon_kernels.ready(graph, on_progress)
     await share_ltx_times(graph)
     await quick_images(graph)
     backend = main()

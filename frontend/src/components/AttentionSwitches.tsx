@@ -20,7 +20,7 @@ export function AttentionSwitches({ onChanged }: { onChanged: () => void }) {
     return () => { live = false }
   }, [])
 
-  const set = async (body: { radeon?: boolean; images?: boolean; headroom?: boolean }) => {
+  const set = async (body: { radeon?: boolean; images?: boolean; headroom?: boolean; kernels?: boolean }) => {
     setBusy(true)
     setError(null)
     try {
@@ -34,7 +34,8 @@ export function AttentionSwitches({ onChanged }: { onChanged: () => void }) {
   }
 
   const headroom = state?.headroom
-  if (!state || (!state.radeon.supported && !state.images.supported && !headroom?.supported)) return null
+  const kernels = state?.kernels
+  if (!state || (!state.radeon.supported && !state.images.supported && !headroom?.supported && !kernels?.supported)) return null
   return (
     <>
       <div className="gpu-pop-sep" />
@@ -54,6 +55,29 @@ export function AttentionSwitches({ onChanged }: { onChanged: () => void }) {
                   'Applies from the next job (ComfyUI restarts for it; a running job finishes first).')}
               </span>
             )}
+          </span>
+        </label>
+      )}
+      {kernels?.supported && (
+        // Eigene Rechenkerne auf einer Radeon (1.18.0): NVAI-open prüft sie dort selbst, der Stand steht darunter
+        <label className="gpu-pop-switch">
+          <input type="checkbox" checked={kernels.on} disabled={busy} onChange={(e) => set({ kernels: e.target.checked })} />
+          <span>
+            <b>{t('Eigene Rechenkerne für LTX-2.5', 'Own compute kernels for LTX-2.5')}</b>
+            <span className="muted small">
+              {t('Experimentell, bei gleicher Bildqualität: Auf GeForce-Karten dekodiert LTX-2.5 damit in einem Drittel der Zeit, und die Rechenschritte brauchen 7 % weniger, mit LoRA bis 30 %. Auf Radeons hat es noch niemand gemessen.',
+                'Experimental, at the same picture quality: on GeForce cards LTX-2.5 decodes in a third of the time with them, and the steps take 7 % less, with a LoRA up to 30 %. Nobody has measured it on Radeons yet.')}
+            </span>
+            <span className={kernels.status === 'failed' ? 'warn-text small' : 'muted small'}>
+              {kernels.status === 'ok' && (kernels.blocks
+                ? t('Auf dieser Karte geprüft und an.', 'Checked on this card and on.')
+                : t('Auf dieser Karte geprüft und an, aber nur fürs Dekodieren.', 'Checked on this card and on, but only for decoding.'))}
+              {kernels.status === 'pending' && t('Vor dem nächsten Clip mit LTX-2.5 prüft NVAI-open sie einmalig auf dieser Karte, ein bis zwei Minuten.',
+                'Before the next LTX-2.5 clip NVAI-open checks them once on this card, one to two minutes.')}
+              {kernels.status === 'off' && t('Aus: LTX-2.5 rechnet wie bisher.', 'Off: LTX-2.5 computes as before.')}
+              {kernels.status === 'failed' && t(`Auf dieser Karte nicht bestanden, LTX-2.5 rechnet wie bisher (${kernels.reason}). Aus- und wieder einschalten prüft neu.`,
+                `Not passed on this card, LTX-2.5 computes as before (${kernels.reason}). Switch it off and on again to repeat the check.`)}
+            </span>
           </span>
         </label>
       )}

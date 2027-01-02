@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "NVAI-open",
-  "version": "1.17.1",
+  "version": "1.18.0",
   "x-api-version": 1
  },
  "paths": {
@@ -4843,7 +4843,7 @@
    },
    "put": {
     "summary": "Put Attention",
-    "description": "{\"radeon\": bool?, \"images\": bool?, \"headroom\": bool?}. Die beiden ersten gelten ab dem nächsten Auftrag, ohne\nNeustart; headroom (Speicherreserve, seit 1.9.5) schreibt comfy_start.json, ComfyUI startet vor dem nächsten\nGPU-Auftrag damit neu (ein laufender rechnet zu Ende).",
+    "description": "{\"radeon\": bool?, \"images\": bool?, \"headroom\": bool?, \"kernels\": bool?}. Die beiden ersten gelten ab dem nächsten Auftrag, ohne\nNeustart; headroom (Speicherreserve, seit 1.9.5) schreibt comfy_start.json, ComfyUI startet vor dem nächsten\nGPU-Auftrag damit neu (ein laufender rechnet zu Ende). kernels (eigene Rechenkerne auf einer Radeon, seit 1.18.0) ebenso;\nEinschalten prüft sie neu, wenn sie beim letzten Mal nicht bestanden haben.",
     "operationId": "put_attention_api_attention_put",
     "requestBody": {
      "content": {

@@ -25,12 +25,15 @@ Dieser Knoten:
   Blöcke, in denen jeder der 16 Mio. Punkte 11 x 11 x 11 Nachbarn ansieht. Gemessen mit einer Kachel von 576 x 608 und 121 Bildern auf einer
   RTX 5060 Ti: 8,0 -> 2,8 s, höchstens 1 von 255 Stufen Unterschied. Die Zeitscheiben brauchen dabei nur halb so viel Speicher, die Kacheln
   sind deshalb größer. Sonst rechnet weiter ComfyUIs Weg (comfy_kitchen.na3d).
+- Radeon ab RDNA 3 (seit 1.18.0, auf einer echten Karte ungemessen): dieselben Kerne in einem Zuschnitt für 64 KB gemeinsamen Speicher. Sie
+  rechnen erst, wenn workers/radeon_kernels.py sie auf der Karte geprüft hat und die Probe unten sie schneller findet als ComfyUIs Weg.
 Das Faltungs-VAE von LTX-2.5 („schnelles Dekodieren“, seit 1.7.0) dekodiert ohne Kacheln, solange es in den Speicher passt
 (whole_picture, seit 1.16.0), sonst gekachelt, aber zeitlich am Stück. Andere VAEs gehen durch ComfyUIs gekacheltes Dekodieren.
 """
 from __future__ import annotations
 
 import contextlib
+import json
 import logging
 import math
 import os
@@ -362,13 +365,45 @@ FAST = {"off": "", "near": 0.0}   # off: Grund, warum der schnelle Weg in dieser
 CLOSE_DB = 45.0   # so nah muss die Probe an ComfyUIs Bild liegen; üblich sind 57 bis 64 dB
 FAST_CUBE = (4, 4, 4)
 
+# Zuschnitt der Kerne, auf einer RTX 5060 Ti und 4060 ausgemessen
+SHAPES = {"add": {"A": 256, "KS": 64, "M": 64, "num_warps": 8}, "head": {"KS": 64, "M": 64, "num_warps": 8},
+          "mlp": {"C": 64, "KS": 64, "M": 128, "num_warps": 8}, "attention": {"KR": 2, "num_warps": 2}}
+# Zur Wahl auf einer Radeon ab RDNA 3: workers/radeon_kernels.py prüft sie auf der Karte und nimmt je Kern den schnellsten. Eine Gruppe hat dort
+# höchstens 64 KB gemeinsamen Speicher (fast_mlp mit M=128 bräuchte 128), und mehr als 256 Register je Faden gehen durch den Speicher.
+RADEON_SHAPES = {
+    "add": [{"A": 256, "KS": 64, "M": 64, "num_warps": 8}, {"A": 128, "KS": 64, "M": 64, "num_warps": 8}, {"A": 64, "KS": 64, "M": 64, "num_warps": 4}],
+    "head": [{"KS": 64, "M": 64, "num_warps": 8}, {"KS": 32, "M": 64, "num_warps": 4}, {"KS": 64, "M": 128, "num_warps": 8}],
+    "mlp": [{"C": 64, "KS": 32, "M": 64, "num_warps": 8}, {"C": 32, "KS": 32, "M": 64, "num_warps": 8}, {"C": 64, "KS": 32, "M": 32, "num_warps": 4},
+            {"C": 32, "KS": 64, "M": 32, "num_warps": 4}],
+    "attention": [{"KR": 2, "num_warps": 2}, {"KR": 2, "num_warps": 4}, {"KR": 1, "num_warps": 2}],
+}
+
+
+def on_radeon() -> bool:
+    return bool(getattr(torch.version, "hip", None)) or os.environ.get("NVAI_RADEON_TEST") == "1"
+
+
+def radeon_kernels(device) -> dict | None:
+    """Was die Prüfung auf dieser Radeon ergab: Zuschnitt je Kern und wie viele Punkte ein Start rechnen darf. None, wenn sie fehlt, nicht
+    bestanden ist oder eine andere Karte betraf. Den Pfad gibt NVAI-open nur mit, solange das Ergebnis zu Karte und Paketen passt."""
+    try:
+        with open(os.environ["NVAI_RADEON_KERNELS"], encoding="utf-8") as f:
+            found = json.load(f)
+        arch = getattr(torch.cuda.get_device_properties(device), "gcnArchName", "").split(":")[0]
+        return found if found["ok"] is True and found["arch"] == arch and set(found["shapes"]) == set(SHAPES) else None
+    except (KeyError, OSError, ValueError, TypeError):
+        return None
+
 
 def fast_ok(vae, dec) -> bool:
-    """Läuft der schnelle Weg hier? Nur wo er gemessen ist: NVIDIA ab RTX 30, bf16, der Decoder mit einem Schritt."""
-    if triton is None or FAST["off"] or os.environ.get("NVAI_LTX_FAST", "1") == "0" or getattr(torch.version, "hip", None):
+    """Läuft der schnelle Weg hier? NVIDIA ab RTX 30 (gemessen) oder eine Radeon, auf der die Kerne die Prüfung bestanden haben; dazu bf16 und
+    der Decoder mit einem Schritt."""
+    if triton is None or FAST["off"] or os.environ.get("NVAI_LTX_FAST", "1") == "0":
         return False
     device = torch.device(vae.device)
-    if device.type != "cuda" or vae.vae_dtype != torch.bfloat16 or torch.cuda.get_device_capability(device) < (8, 0):
+    if device.type != "cuda" or vae.vae_dtype != torch.bfloat16:
+        return False
+    if radeon_kernels(device) is None if on_radeon() else torch.cuda.get_device_capability(device) < (8, 0):
         return False
     try:
         blocks = list(dec.diff_blocks)
@@ -398,33 +433,65 @@ class FastBlock:
         self.mlp = mat(block.mlp.w_gate.weight), mat(block.mlp.w_up.weight), mat(block.mlp.w_down.weight)
 
 
-def fast_stage5(blocks: list[FastBlock], x: torch.Tensor, context: torch.Tensor, window, rope, slab: int, tick) -> None:
+class Kernels:
+    """Startet die vier Kerne in ihrem Zuschnitt. `most`: so viele Punkte rechnet ein Start höchstens, ohne Angabe alle auf einmal. Auf einer Radeon
+    bleiben die Starts damit kurz: Windows setzt den Treiber zurück, wenn einer länger als 2 s braucht."""
+
+    def __init__(self, shapes=None, most=None):
+        self.shapes, self.most = shapes or SHAPES, most or {}
+
+    def parts(self, name: str, n: int, size: int = 1, unit: int = 1) -> list[tuple[int, int]]:
+        """[0, n) in Stücken; jedes der n Dinge hat `size` Punkte, `unit` davon gehören zusammen"""
+        step = max(1, self.most[name] // (size * unit)) * unit if name in self.most else max(1, n)
+        return [(a, min(n, a + step)) for a in range(0, n, step)]
+
+    def add(self, what, weight, out, points: int) -> None:
+        s, D = self.shapes["add"], what.shape[-1]
+        for a, e in self.parts("add", points):
+            fast_add[((e - a) // s["M"] + 1, D // s["A"])](what[a:], *weight, out[a:], e - a, D=D, **s)
+
+    def head(self, x, norm, weight, scale, rope, out, first: int, frames: int, H: int, W: int, turned: bool) -> None:
+        """q, k (gedreht) oder v der Bilder ab `first`; x und out beginnen mit diesem Bild"""
+        s, D, plane = self.shapes["head"], x.shape[-1], H * W
+        for a, e in self.parts("head", frames, plane):
+            fast_head[((e - a) * plane // s["M"] + 1, D // 64)](
+                x[a * plane:], *norm, *weight, scale, *rope, out[a * plane:], (e - a) * plane, first + a, H, W,
+                D=D, HD=64, PT=rope[0].shape[1], PH=rope[1].shape[1], ROPE=turned, **s)
+
+    def mlp(self, x, norm, weights, points: int) -> None:
+        s, D = self.shapes["mlp"], x.shape[-1]
+        for a, e in self.parts("mlp", points):
+            fast_mlp[((e - a) // s["M"] + 1,)](x[a:], *norm, *weights, e - a, D=D, HID=weights[0].shape[1], **s)
+
+    def attention(self, q, k, v, T: int, H: int, W: int, first: int, count: int, ring: int, window) -> None:
+        s, D, plane = self.shapes["attention"], q.shape[-1], H * W
+        WT, WH, WW = window
+        CT, CH, CW = FAST_CUBE
+        KW = 1
+        while KW < WW + CW - 1:
+            KW *= 2
+        for a, e in self.parts("attention", count, plane, CT):
+            fast_attention[((W + CW - 1) // CW, ((H + CH - 1) // CH) * ((e - a + CT - 1) // CT), D // 64)](
+                q[a * plane:], k, v, T, H, W, first + a, e - a, ring, D=D, WT=WT, WH=WH, WW=WW, CT=CT, CH=CH, CW=CW, KW=KW, HD=64, **s)
+
+
+def fast_stage5(blocks: list[FastBlock], x: torch.Tensor, context: torch.Tensor, window, rope, slab: int, tick, kernels: Kernels | None = None) -> None:
     """Die Blöcke der letzten Stufe, x (T, H, W, 256) wird an Ort und Stelle gerechnet. q, k und v stehen nur für `slab` Bilder und ihre
     Nachbarn bereit: k und v entstehen immer, bevor ihr Bild in x überschrieben wird."""
     T, H, W, D = x.shape
     plane = H * W
-    WT, WH, WW = (min(w, n) for w, n in zip(window, (T, H, W)))
-    CT, CH, CW = FAST_CUBE
-    KW = 1
-    while KW < WW + CW - 1:
-        KW *= 2
+    window = tuple(min(w, n) for w, n in zip(window, (T, H, W)))
+    WT, run = window[0], kernels or Kernels()
     slab, ring = min(slab, T), min(T, slab + WT - 1)
     q, k, v = (torch.empty((n * plane, D), dtype=torch.float16, device=x.device) for n in (slab, ring, ring))
     x, context = x.reshape(-1, D), context.reshape(-1, D)
-    PT, PH = rope[0].shape[1], rope[1].shape[1]
 
     def head(b, which, norm, a, e, out, place):
-        w, bias = which
-        fast_head[((e - a) * plane // 64 + 1, D // 64)](
-            x[a * plane:], b.norm1[0], b.norm1[1], w, bias, b.k_norm if norm is None else norm, *rope, out[place * plane:], (e - a) * plane, a, H, W,
-            D=D, HD=64, PT=PT, PH=PH, ROPE=norm is not None, KS=64, M=64, num_warps=8)
-
-    def add(what, which, out, points):
-        fast_add[(points // 64 + 1, D // 64)](what, *which, out, points, D=D, A=64, KS=64, M=64, num_warps=4)
+        run.head(x[a * plane:], b.norm1, which, b.k_norm if norm is None else norm, rope, out[place * plane:], a, e - a, H, W, norm is not None)
 
     for b in blocks:
         mm.throw_exception_if_processing_interrupted()
-        add(context, b.context, x, T * plane)
+        run.add(context, b.context, x, T * plane)
         ready = 0  # bis hierher stehen k und v im Ring
         for a in range(0, T, slab):
             e = min(T, a + slab)
@@ -435,10 +502,9 @@ def fast_stage5(blocks: list[FastBlock], x: torch.Tensor, context: torch.Tensor,
                 head(b, b.v, None, ready, ready + n, v, ready % ring)
                 ready += n
             head(b, b.q, b.q_norm, a, e, q, 0)
-            fast_attention[((W + CW - 1) // CW, ((H + CH - 1) // CH) * ((e - a + CT - 1) // CT), D // 64)](
-                q, k, v, T, H, W, a, e - a, ring, D=D, WT=WT, WH=WH, WW=WW, CT=CT, CH=CH, CW=CW, KR=2, KW=KW, HD=64, num_warps=2)
-            add(q, b.proj, x[a * plane:], (e - a) * plane)
-        fast_mlp[(T * plane // 128 + 1,)](x, *b.norm2, *b.mlp, T * plane, D=D, HID=b.mlp[0].shape[1], C=64, KS=64, M=128, num_warps=8)
+            run.attention(q, k, v, T, H, W, a, e - a, ring, window)
+            run.add(q, b.proj, x[a * plane:], (e - a) * plane)
+        run.mlp(x, b.norm2, b.mlp, T * plane)
         torch.cuda.synchronize(x.device)  # sonst liefe der Fortschritt der Karte davon
         tick()
 
@@ -459,7 +525,7 @@ def fast_memory(dec, lt: int, lh: int, lw: int) -> float:
     return 1.03 * max(last, stage4) + 0.15e9
 
 
-def fast_tile(dec, blocks, z: torch.Tensor, noise, drop_leading: bool, pad_trailing: bool, tick):
+def fast_tile(dec, blocks, z: torch.Tensor, noise, drop_leading: bool, pad_trailing: bool, tick, kernels: Kernels | None = None):
     """Eine Kachel (Batch 1) dekodieren und ihre Bilder in Scheiben liefern: (erstes Bild, Pixel). `noise(f0, f1)` gibt das Rauschen."""
     pad = dec.trailing_pad_latent_frames if pad_trailing else 0
     if pad:
@@ -487,7 +553,7 @@ def fast_tile(dec, blocks, z: torch.Tensor, noise, drop_leading: bool, pad_trail
     for n, dim in zip((T, H, W), default_rope_dim_split(attn.head_dim)):
         angle = torch.arange(n, dtype=torch.float32, device=device)[:, None] * rope_inv_freqs(dim, attn.rope_base, device=device)[None, :]
         rope.append(torch.stack([angle.cos(), angle.sin()], dim=-1).contiguous())
-    fast_stage5(blocks, x, c[0].contiguous(), attn.kernel_size, rope, fast_slab(z.shape[2]), tick)
+    fast_stage5(blocks, x, c[0].contiguous(), attn.kernel_size, rope, fast_slab(z.shape[2]), tick, kernels)
     del c
     for a, e in parts:
         y = dec.conv_out(dec.norm_out(x[a:e][None]))
@@ -549,6 +615,11 @@ class NVAILTXDecode:
         cost = lambda t, h, w: fast_memory(dec, t, h, w)
         ov = max(0, overlap // s_scale)
         limit = 0.95 * mm.get_total_memory(device) - vae.patcher.model_size() - 0.6e9
+        kernels = Kernels()
+        if on_radeon():  # vorsichtig wie _decode: Unter Windows hält HIP Speicher zurück, den es nicht als belegt meldet
+            limit = 0.8 * mm.get_total_memory(device) - vae.patcher.model_size() - 1.0e9
+            found = radeon_kernels(device)
+            kernels = Kernels(found["shapes"], found["most"])
         ctx = getattr(mm, "cuda_device_context", None)
         for share in (1.0, 0.6):
             try:
@@ -558,7 +629,7 @@ class NVAILTXDecode:
                     want = cost(*(size(parts) for parts in plan_for(limit * share)))
                     mm.load_models_gpu([vae.patcher], memory_required=want + 0.4e9, force_full_load=vae.disable_offload)
                     if not FAST["near"]:
-                        near = self._probe(latent, vae, dec)
+                        near = self._probe(latent, vae, dec, kernels)
                         LOG.info("NVAILTXDecode: Probe %.1f dB", near)
                         if not near >= CLOSE_DB:  # auch NaN fällt hier durch
                             raise RuntimeError(f"Probe nur {near:.1f} dB")
@@ -568,7 +639,7 @@ class NVAILTXDecode:
                     started = time.monotonic()
                     LOG.info("NVAILTXDecode: %d Bilder %dx%d, schneller Weg, %d Zeitblöcke, Kacheln %dx%d (%d x %d Latent), Schätzung %.1f GB",
                              n_frames, width, height, len(ts), len(xs), len(ys), size(xs), size(ys), cost(size(ts), size(ys), size(xs)) / 1e9)
-                    out = self._fast_tiles(latent, vae, dec, ts, ys, xs, n_frames, height, width)
+                    out = self._fast_tiles(latent, vae, dec, ts, ys, xs, n_frames, height, width, kernels)
                     LOG.info("NVAILTXDecode: fertig in %.1f s, Spitze %.1f GB", time.monotonic() - started, torch.cuda.max_memory_reserved(device) / 1e9)
                 images = vae.process_output(out).to(dtype=vae.vae_output_dtype())
                 return images.movedim(1, -1).reshape(-1, height, width, 3)
@@ -588,17 +659,30 @@ class NVAILTXDecode:
                 return None
         return None
 
-    def _probe(self, latent: torch.Tensor, vae, dec) -> float:
+    def _probe(self, latent: torch.Tensor, vae, dec, kernels: Kernels) -> float:
         """Einmal je Sitzung: die Mitte der ersten 17 Bilder auf beiden Wegen, Abstand in dB (unter 1 s). Die Kerne sind dieselben wie beim ganzen
-        Clip. Gemessen ist der schnelle Weg nur auf RTX 40 und 50; übersetzt Triton ihn anderswo falsch, bliebe das sonst unbemerkt."""
+        Clip. Gemessen ist der schnelle Weg nur auf RTX 40 und 50; übersetzt Triton ihn anderswo falsch, bliebe das sonst unbemerkt. Auf einer
+        Radeon ist auch das Tempo ungemessen: dort beide Wege zweimal, die zweiten Zeiten zählen, und der langsamere bleibt aus."""
         device, dtype, scale = torch.device(vae.device), vae.vae_dtype, int(dec.spatial_upscale)
         t, h, w = (min(n, most) for n, most in zip(latent.shape[2:], (3, 8, 8)))
         y, x = (latent.shape[3] - h) // 2, (latent.shape[4] - w) // 2
         z = vae.first_stage_model.per_channel_statistics.un_normalize(latent[:, :, :t, y:y + h, x:x + w].to(device=device, dtype=dtype))
         noise = lambda a, b: noise_tile(1, a, b, slice(0, h * scale), slice(0, w * scale), device, dtype)
-        theirs = run_decoder(dec, z, noise(0, int(dec.temporal_upscale) * (t - 1) + 1), drop_leading=True, pad_trailing=True)
+        their_way = lambda: run_decoder(dec, z, noise(0, int(dec.temporal_upscale) * (t - 1) + 1), drop_leading=True, pad_trailing=True)
         blocks = [FastBlock(b, self._modulation(dec, device, dtype), device) for b in dec.diff_blocks]
-        ours = torch.cat([pix for _, pix in fast_tile(dec, blocks, z, noise, True, True, lambda: None)], dim=2)
+        our_way = lambda: torch.cat([pix for _, pix in fast_tile(dec, blocks, z, noise, True, True, lambda: None, kernels)], dim=2)
+        theirs, ours = their_way(), our_way()
+        if on_radeon():
+            took = []
+            for way in (their_way, our_way):
+                torch.cuda.synchronize(device)
+                started = time.perf_counter()
+                way()
+                torch.cuda.synchronize(device)
+                took.append(time.perf_counter() - started)
+            LOG.info("NVAILTXDecode: Radeon-Probe, ComfyUIs Weg %.2f s, eigene Kerne %.2f s", *took)
+            if took[1] > 0.95 * took[0]:
+                raise RuntimeError(f"auf dieser Radeon nicht schneller: {took[1]:.2f} statt {took[0]:.2f} s")
         return float(10 * torch.log10(4.0 / (ours.float() - theirs.float()).square().mean().clamp_min(1e-12)))  # Werte von -1 bis 1
 
     @staticmethod
@@ -606,7 +690,7 @@ class NVAILTXDecode:
         t = dec.default_inference_timesteps.to(device)[0].expand(1)
         return dec.shared_adaln(dec.t_embedder(dec.timestep_scale_multiplier * t, dtype=dtype))
 
-    def _fast_tiles(self, latent, vae, dec, ts, ys, xs, n_frames, height, width) -> torch.Tensor:
+    def _fast_tiles(self, latent, vae, dec, ts, ys, xs, n_frames, height, width, kernels: Kernels) -> torch.Tensor:
         device, dtype = torch.device(vae.device), vae.vae_dtype
         t_scale, s_scale = int(dec.temporal_upscale), int(dec.spatial_upscale)
         f_spans = [frame_range(a, b, t_scale) for a, b in ts]
@@ -625,7 +709,8 @@ class NVAILTXDecode:
                     py, px = slice(y0 * s_scale, y1 * s_scale), slice(x0 * s_scale, x1 * s_scale)
                     noise = lambda n0, n1: noise_tile(1, f0 + n0, f0 + n1, py, px, device, dtype)
                     area = (wy.view(-1, 1) * wx.view(1, -1)).to(device)
-                    for n0, pix in fast_tile(dec, blocks, z[:, :, a:b, y0:y1, x0:x1], noise, a == 0, b == latent.shape[2], lambda: pbar.update(1)):
+                    for n0, pix in fast_tile(dec, blocks, z[:, :, a:b, y0:y1, x0:x1], noise, a == 0, b == latent.shape[2],
+                                             lambda: pbar.update(1), kernels):
                         n1 = n0 + pix.shape[2]
                         if not bool(torch.isfinite(pix.sum(dtype=torch.float32))):
                             raise ArithmeticError(f"unendliche Werte ab Bild {f0 + n0}")

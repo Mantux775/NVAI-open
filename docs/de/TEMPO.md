@@ -29,8 +29,8 @@ Woher es kommt:
 
 | Möglichkeit | Was sie bringt | Was sie mit dem Bild macht | Wo sie geht |
 |---|---|---|---|
-| [Neuer Decoder für LTX-2.5](#der-decoder-von-ltx-25) | 1080p, 5 s: 69 → **23 s** (RTX 5060 Ti), 131 → **44 s** (RTX 4060) | nichts Sichtbares: so nah am exakten Ergebnis wie vorher | NVIDIA ab RTX 30, gemessen auf RTX 4060 und RTX 5060 Ti |
-| [Neue Blöcke für LTX-2.5](#die-blöcke-von-ltx-25) | jeder Schritt in 1080p rund 17 % kürzer | gleiche Genauigkeit; derselbe Seed zeigt dieselbe Szene mit anderen Einzelheiten | NVIDIA ab RTX 30; 7 bis 8 % mit den W4A8- und INT8-Dateien der RTX 30 und 40 |
+| [Neuer Decoder für LTX-2.5](#der-decoder-von-ltx-25) | 1080p, 5 s: 69 → **23 s** (RTX 5060 Ti), 131 → **44 s** (RTX 4060) | nichts Sichtbares: so nah am exakten Ergebnis wie vorher | NVIDIA ab RTX 30, gemessen auf RTX 4060 und RTX 5060 Ti; Radeon RX 7000 und 9000 [experimentell, ungemessen](#kerne-auf-radeons) |
+| [Neue Blöcke für LTX-2.5](#die-blöcke-von-ltx-25) | jeder Schritt in 1080p rund 17 % kürzer | gleiche Genauigkeit; derselbe Seed zeigt dieselbe Szene mit anderen Einzelheiten | NVIDIA ab RTX 30; 7 bis 8 % mit den W4A8- und INT8-Dateien der RTX 30 und 40; Radeon RX 7000 und 9000 [experimentell, ungemessen](#kerne-auf-radeons) |
 | [LoRA neben den Gewichten](#eine-lora-neben-den-gewichten) | ein Schritt mit DFR 38 % kürzer, zwischen den Stufen wird nichts neu geladen | näher am exakten Ergebnis | NVIDIA ab RTX 30; 21 bis 30 % mit den W4A8- und INT8-Dateien |
 | [Längere Clips im selben Speicher](#längere-clips-im-selben-speicher) | 1080p am Stück: rund 8,5 → **20 s** mit 16 GB, nicht möglich → **10 s** mit 8 GB | nichts | NVIDIA ab RTX 30 |
 | [Führungsbilder voll in der Attention](#führungsbilder-voll-in-der-attention) | Endbild und Schleife, 1080p, 5 s: 193 → **111 s**; 48 Bilder je Sekunde: 586 → **269 s** | beide Bilder werden etwas genauer getroffen | jede Karte, am meisten ab RTX 30 |
@@ -110,6 +110,9 @@ NVAI-open bringt für diese Stufe eigene Rechenkerne mit, geschrieben in [Triton
 | RTX 5060 Ti | 69,1 s | **23,4 s** | 12,8 GB |
 | RTX 4060 | 130,5 s | **44,1 s** | 6,3 GB |
 
+Seit 1.18.0 arbeitet der einfachste der vier Kerne in größeren Stücken. Im direkten Vergleich spart das noch einmal 2 bis 5 % (RTX 5060 Ti 24,7 → 23,5 s, RTX 4060 45,2 → 44,1 s,
+ein anderer Prüfstand als in der Tabelle), und die Bilder sind bitgleich.
+
 **Genauigkeit:** Verglichen mit einer exakten Rechnung in FP32 an drei Stücken eines Clips kommt ComfyUIs Weg auf 62,3, 64,0 und 63,4 dB, der neue auf 63,3, 64,0 und
 64,3 dB. Der größte Unterschied in einem Farbwert ist 3 von 255.
 
@@ -156,6 +159,20 @@ Die sparsame Attention skaliert ihre Zahlen nach dem, was sie im Aufruf davor ge
 
 Bevor der neue Weg übernimmt, lässt NVAI-open den ersten Block jeder Art auch durch ComfyUI laufen und vergleicht. Passen die Ergebnisse nicht zusammen oder geht ein
 Kern schief, rechnet ComfyUI alles wie bisher, und das Protokoll nennt den Grund. Unter 6.000 Punkten (die erste Stufe in 720p) ist ComfyUIs Weg genauso schnell, dort bleibt er.
+
+### Kerne auf Radeons
+
+Seit 1.18.0 gibt es den Decoder und die Blöcke auch für Radeon RX 7000 und RX 9000, experimentell. Eine Radeon habe ich nicht: Jeder Kern ist für diese Karten übersetzt
+und in einem Emulator nachgerechnet (mindestens 67 dB an der genauen Rechnung), der ganze Ablauf lief auf einer RTX 5060 Ti. Wie schnell sie
+dort sind, weiß noch niemand. Zwei Dinge sind anders als auf einer GeForce:
+
+- Eine Rechengruppe hat 64 KB gemeinsamen Speicher statt rund 100 KB, und Windows setzt den Grafiktreiber zurück, wenn ein einzelner Start zu lange rechnet. Die Kerne arbeiten
+  deshalb in kleineren Stücken und kurzen Starts. Für den Decoder gibt es mehrere Zuschnitte, die Karte nimmt den schnellsten.
+- Die Matrizen der Blöcke rechnet weiter ComfyUI, wie auf RTX 30 und 40. Für die Bildmodelle gibt es dort keine eigenen Blöcke: Ihr Gewinn kommt aus NVFP4 und aus FP16-Summen, die
+  GeForce-Karten doppelt so schnell rechnen.
+
+Bevor sie rechnen dürfen, prüft die Karte jeden Kern selbst, und der erste Clip misst beide Wege. Ist einer falsch oder nicht schneller, bleibt es bei ComfyUI
+([Ablauf und Schalter](KARTEN.md#eigene-rechenkerne-radeon)).
 
 ### Längere Clips im selben Speicher
 

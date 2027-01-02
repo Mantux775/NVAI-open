@@ -1656,6 +1656,14 @@ memory display, `GET`/`PUT /api/attention` with `radeon`; `{"int8_attention": tr
 same for a test), and `scripts/amd_measure.py` times the same short jobs with several start configurations
 and puts your own file back afterwards.
 
+**Own compute kernels on RDNA 3 and 4 (since 1.18.0, experimental, not measured on a real Radeon):** NVAI-open's kernels for
+LTX-2.5, which decode in a third of the time on GeForce cards, also exist for the RX 7000 and RX 9000. Before the first
+LTX-2.5 clip NVAI-open checks them once on the card (one to two minutes, the job's stage says so), then the first clip after
+each start times both ways and keeps the faster one. Nothing to set. `GET /api/attention` shows `kernels` (`status`:
+`pending`, `ok`, `failed` with `reason`, `off`; `blocks`: also the kernels of the sampling steps), `PUT /api/attention`
+with `{"kernels": false}` switches them off, `true` checks again after a failure. Do not promise a speed: say that it is
+unmeasured there, and ask for the times if the user wants to help.
+
 The voices and the Audio area compute outside ComfyUI. Since 1.9.10 they avoid two errors of the ROCm packages for
 Windows on every Radeon, as ComfyUI does for itself: MIOpen cannot build batch norm, LSTM and GRU there (a C++ header is
 missing in the packages up to ROCm 10.0, PyTorch only says `miopenStatusUnknownError`,
@@ -1672,8 +1680,8 @@ sampling time; the rest of the job is loading, text encoder and decoding). If th
 with PyTorch attention and `error` names the reason. ComfyUI's start warning "Could not run flash attention" on
 RDNA 4 concerns its default attention (VAE, text encoder), not this kernel; it is also why decoding LTX-2.5 took half
 of the job on an RX 9060 XT (409 s for 5 s at 1280 × 704, sampling about 73 s, decoding about 212 s; Wan 2.2 A14B
-489 s, both measured by a tester, since 1.8.3 the basis of the estimates for that card). `fast_decode=True` decodes
-without attention: try it there and compare. If the user wants 1080p on a 16 GB Radeon: fast decoding, Standard
+489 s, both measured by a tester, since 1.8.3 the basis of the estimates for that card). Since 1.18.0 the own kernels
+decode there without that attention once the card has passed the check; `fast_decode=True` is the smaller decoder. If the user wants 1080p on a 16 GB Radeon: fast decoding, Standard
 instead of DFR, at most 4 s, and tell them to save their work first (unmeasured, one 1080p run crashed Windows).
 
 On these Vulkan cards: for people with `zimage-turbo-gguf`, name the framing and ask for space above the head

@@ -176,6 +176,23 @@ Fehler auf, wieder ausschalten. Tester können die Startoptionen ihrer Karte mit
 [scripts/amd_measure.py](../../scripts/amd_measure.py) messen: Es rechnet dieselben kurzen Aufträge mit jeder Variante,
 schreibt eine Tabelle (`results.md`, ohne Prompts und Namen) und legt am Ende die eigene `comfy_start.json` zurück.
 
+<a name="eigene-rechenkerne-radeon"></a>**Eigene Rechenkerne für LTX-2.5 auf Radeon RDNA 3 und 4 (seit 1.18.0, experimentell):** Auf GeForce-Karten dekodiert
+LTX-2.5 mit [NVAI-opens eigenen Kernen](TEMPO.md#der-decoder-von-ltx-25) in einem Drittel der Zeit, und die Rechenschritte werden in 1080p um 7 % kürzer,
+mit einer LoRA um bis zu 30 %. Dieselben Kerne gibt es jetzt für die RX 7000 und RX 9000. Wie schnell sie dort sind, hat noch
+niemand gemessen, denn ich habe keine Radeon: Sie sind für beide Reihen übersetzt und in einem Emulator Zahl für Zahl
+nachgerechnet, der ganze Ablauf lief auf einer RTX 5060 Ti. Deshalb entscheidet deine Karte selbst:
+
+![Der Schalter im Menü der Karte, hier nach bestandener Prüfung auf einer nachgestellten Radeon](../images/radeon-kernels-de.jpg)
+
+- Vor dem ersten Clip mit LTX-2.5 prüft NVAI-open jeden Kern einmal auf der Karte, in einem eigenen Programm (ein bis zwei
+  Minuten; nach einem neuen Treiber noch einmal). Rechnet einer falsch oder stürzt ab, bleibt alles wie bisher.
+- Der erste Clip nach jedem Start rechnet ein kleines Stück auf beiden Wegen. Ist ComfyUIs Weg schneller, bleibt es bei ihm.
+- Im Klappmenü der Speicher-Anzeige steht der Schalter „Eigene Rechenkerne für LTX-2.5“ und darunter, wie die Prüfung ausging.
+  „Problem melden“ nimmt ihr Protokoll mit. Zeiten mit und ohne sind sehr willkommen, das Messskript oben nimmt sie mit
+  `--plan kernels --frames 121` auf (vier Clips).
+
+Auf dem Rückfall ROCm 7.2.1 gibt es sie nicht, dort fehlt das Paket (Triton), mit dem sie übersetzt werden.
+
 ## So wurde getestet
 
 Ich habe keine Radeon, deshalb habe ich die Karten auf meiner RTX 5060 Ti nachgestellt:
@@ -316,7 +333,7 @@ Diese Punkte kamen bei den Tests heraus. Die meisten sind inzwischen gelöst, de
 | Restaurieren, „Gesicht nachrechnen“, Masken und Erweitern mit den neuen Modellen | geplant |
 | Zeitschätzung auf diesen Karten erst nach dem ersten eigenen Lauf | gelöst: eine grobe Zeit aus den Messungen oben, umgerechnet mit der Rechenleistung der Karte, bis eigene Läufe zählen |
 | RX 9060 XT mit ROCm, gemessen von einem Tester (NVAI-open 1.8.1, INT8-Attention an): LTX-2.5 in 1280 × 704, 5 s mit Ton, 409 s je Auftrag (in ComfyUI 349 s: Abtasten rund 73 s, Dekodieren rund 212 s); Wan 2.2 A14B in 1280 × 720, 5 s, 489 s; kein Absturz | seit 1.8.3 rechnen die Zeitschätzungen für diese Karte mit diesen Werten (vorher LTX-2.5 235 s, Wan rund 890 s) |
-| Dekodieren von LTX-2.5 braucht auf RDNA 4 die halbe Zeit des Auftrags: ComfyUIs Prüfung der Flash Attention scheitert dort, der Diffusions-Decoder nimmt eine langsamere Attention | offen: „Schnell dekodieren“ kommt ohne Attention aus; Werte von einer Radeon sind willkommen |
+| Dekodieren von LTX-2.5 braucht auf RDNA 4 die halbe Zeit des Auftrags: ComfyUIs Prüfung der Flash Attention scheitert dort, der Diffusions-Decoder nimmt eine langsamere Attention | seit 1.18.0 mit [eigenen Rechenkernen](#eigene-rechenkerne-radeon), die ohne diese Attention auskommen; auf einer Radeon noch nicht gemessen, Werte sind willkommen |
 | Stimmen aus einer Aufnahme (Chatterbox) und fast der ganze Bereich „Audio“ brechen auf einer Radeon mit ROCm ab: `miopenStatusUnknownError` oder `hipErrorInvalidValue` | gelöst in 1.9.10: Diese Teile rechnen jetzt ohne MIOpen, und ohne Flash-Attention, wo sie scheitert. Kann eine Karte trotzdem einen Schritt nicht, rechnet der Prozessor die Stimme (20–30 s je Take statt rund 5 s auf einer RTX 5060 Ti). Messwerte einer Radeon sind willkommen |
 | INT8-Attention auf einer Radeon: kein Beleg, dass der Kern lief | gelöst in 1.8.3: Jedes Ergebnis zählt die Aufrufe des Kerns (`int8_attention_check`); scheitert er, rechnet der Auftrag mit PyTorch-Attention weiter und nennt den Grund |
 | 1080p auf einer Radeon mit 16 GB | noch nicht sicher (ein Lauf brachte Windows bei 66 % zum Absturz, der Rechner war damals übertaktet); wer es versucht: Schnell dekodieren, Standard statt DFR, höchstens 4 s, vorher alles speichern |

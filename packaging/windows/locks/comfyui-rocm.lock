@@ -16,3 +16,5 @@ torchaudio @ https://stable.repo.amd.com/rocm/pytorch/whl-next/torchaudio/torcha
     --hash=sha256:25c1857654c9232474bd88da29f91979482d243a2b096e0b22381c4e6bd65cf5
 torchvision @ https://stable.repo.amd.com/rocm/pytorch/whl-next/torchvision/torchvision-0.28.0%2Brocm10.0.0-cp312-cp312-win_amd64.whl \
     --hash=sha256:ecf20b27fba1b8e189c029be01b984f3a582053c67e5e35f27e3b83a3202b819
+triton-windows @ https://files.pythonhosted.org/packages/ec/bc/b027bba13beb00cd4993a33b7fa89a84ef3a42ecd05d8a0e346526a7dc80/triton_windows-3.8.0.post29-cp312-cp312-win_amd64.whl \
+    --hash=sha256:937ba2ee53b6e664709898537de3eb9eab427a498c04da58f2bd42e1af93e298

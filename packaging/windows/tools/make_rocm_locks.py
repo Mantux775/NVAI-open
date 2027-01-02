@@ -124,6 +124,18 @@ def bump_comfy_kitchen(version: str) -> None:
                     newline="\n")
 
 
+def triton_block() -> str:
+    """Triton fuer NVAI-opens eigene Rechenkerne (nvai/radeon_kernels.py) in der Fassung aus comfyui.lock: das Rad fuer Python 3.12 von PyPI. Es kann
+    CUDA und HIP zugleich; die Umgebung mit ROCm 7.2.1 bekommt es nicht."""
+    block = next(b for name, b in blocks((LOCKS / "comfyui.lock").read_text(encoding="utf-8"))[1] if name == "triton-windows")
+    version = block.split("==", 1)[1].split()[0]
+    files = json.load(urllib.request.urlopen(f"https://pypi.org/pypi/triton-windows/{version}/json"))["urls"]
+    wheel = next(f for f in files if f["filename"].endswith("-cp312-cp312-win_amd64.whl"))
+    if wheel["digests"]["sha256"] not in block:
+        sys.exit("triton-windows: Pruefsumme von PyPI steht nicht in comfyui.lock")
+    return f"triton-windows @ {wheel['url']} \\\n    --hash=sha256:{wheel['digests']['sha256']}"
+
+
 def amd_base() -> None:
     head, items = blocks((LOCKS / "comfyui.lock").read_text(encoding="utf-8"))
     keep = [b for name, b in items if name not in ("torch", "torchvision", "torchaudio", "triton-windows")]
@@ -168,7 +180,7 @@ def rocm_locks(targets: list[str], keep_base: bool = False) -> None:
                 sys.exit(f"{target}: braucht einen anderen Stapel als comfyui-rocm.lock: {missing}")
             print(f"{target}: Stapel wie comfyui-rocm.lock ({len(base)} Pakete)")
         elif not base_written:
-            base = [with_url(b) for name, b in items if name in BASE_PACKAGES]
+            base = [with_url(b) for name, b in items if name in BASE_PACKAGES] + [triton_block()]
             (LOCKS / "comfyui-rocm.lock").write_text(header + "\n".join(base) + "\n", encoding="utf-8", newline="\n")
             print(f"comfyui-rocm.lock: {len(base)} Pakete")
             base_written = True

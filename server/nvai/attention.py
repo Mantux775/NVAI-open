@@ -11,7 +11,9 @@
   14,3 statt 15,4 s. Bei gleichem Seed entsteht ein anderes Bild (Schrift in 8 von 8 richtig, einmal ein Seilgriff
   falsch); deshalb ein Schalter, keine Vorgabe (Nutzer 5.12.: „ja als schalter anbieten“).
 
-Gespeichert in <Daten>/attention.json: {"radeon": bool, "images": bool}.
+- **Eigene Rechenkerne auf einer Radeon** (seit 1.18.0, radeon_kernels.py): an, solange die Prüfung auf der Karte bestanden ist.
+
+Gespeichert in <Daten>/attention.json: {"radeon": bool, "images": bool, "kernels": bool}.
 """
 from __future__ import annotations
 
@@ -38,15 +40,17 @@ def settings() -> dict[str, bool]:
         raw = {}
     if not isinstance(raw, dict):
         raw = {}
-    return {"radeon": raw.get("radeon") is True, "images": raw.get("images") is True}
+    return {"radeon": raw.get("radeon") is True, "images": raw.get("images") is True, "kernels": raw.get("kernels") is not False}
 
 
-def save(radeon: bool | None = None, images: bool | None = None) -> dict[str, bool]:
+def save(radeon: bool | None = None, images: bool | None = None, kernels: bool | None = None) -> dict[str, bool]:
     cur = settings()
     if radeon is not None:
         cur["radeon"] = bool(radeon)
     if images is not None:
         cur["images"] = bool(images)
+    if kernels is not None:
+        cur["kernels"] = bool(kernels)
     config.DATA_DIR.mkdir(parents=True, exist_ok=True)
     _file().write_text(json.dumps(cur, indent=2), encoding="utf-8")
     return cur
@@ -100,12 +104,14 @@ def apply_images(graph: dict[str, Any]) -> dict[str, Any]:
 
 def state() -> dict[str, Any]:
     """Für das Klappmenü: was es hier gibt und was an ist. Ein Schalter erscheint nur, wenn supported."""
+    from . import radeon_kernels
     s = settings()
     arch = radeon_arch()
     return {
         "radeon": {"supported": bool(arch), "arch": arch, "label": radeon_label(arch), "on": s["radeon"]},
         "images": {"supported": images_supported(), "on": s["images"], "available_with_radeon": bool(arch)},
         "headroom": headroom_state(),
+        "kernels": radeon_kernels.state(),
     }
 
 

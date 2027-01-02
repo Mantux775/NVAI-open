@@ -1,11 +1,12 @@
-"""NVAI-open: LTX-2.5 schneller auf NVIDIA ab RTX 30 (seit 1.16.0), dieselbe Rechnung mit weniger Wegen durch den Speicher.
+"""NVAI-open: LTX-2.5 schneller auf NVIDIA ab RTX 30 (seit 1.16.0) und Radeon ab RDNA 3 (seit 1.18.0), dieselbe Rechnung mit weniger Wegen durch den Speicher.
 
 Gemessen auf einer RTX 5060 Ti (NVFP4, 1920 x 1088, DFR): Von 385 ms je Modellblock entfielen nur rund 200 ms auf Matrizen und
 Aufmerksamkeit. Der Rest ging in Zwischenschritte, die jedes Mal 400 MB und mehr lesen und schreiben: Zeitwerte auf alle Punkte ausbreiten,
 normieren, modulieren, den größten Betrag suchen, nach FP4 wandeln (für q, k und v dreimal dasselbe), Tore, Zurückaddieren. Hier macht
 das je ein Kern in einem Durchgang. Die sechs letzten Blöcke liegen unkomprimiert in 16 Bit vor; sie rechnen mit Summen in fp16 statt
 fp32, das ist auf GeForce-Karten doppelt so schnell. In den Dateien für RTX 30 und 40 (W4A8, INT8) rechnet ComfyUI die Matrizen, die
-Kerne machen alles dazwischen (RTX 4060: 7 %, mit der Detail-LoRA 30 % weniger Zeit je Block).
+Kerne machen alles dazwischen (RTX 4060: 7 %, mit der Detail-LoRA 30 % weniger Zeit je Block). So auch auf einer Radeon, dort ungemessen:
+Die Kerne laufen nur, wenn workers/radeon_kernels.py sie auf der Karte geprüft hat und der erste Block nicht langsamer ist als ComfyUIs.
 
 Eine LoRA rechnet neben den Gewichten: Eingang @ Gewicht + (Eingang @ down) @ up. ComfyUI rechnet sie in jedem Schritt neu in jedes
 Gewicht hinein, das nicht auf der Karte bleibt, und rundet sie dabei auf FP4 (Block mit der Detail-LoRA 464 -> 286 ms, 9,2 -> 10,1 dB).
@@ -17,10 +18,13 @@ kein Triton, anderes Format, Ausnahme, Probe zu weit weg), rechnet ComfyUI wie b
 import contextlib
 import copy
 import itertools
+import json
 import logging
+import math
 import os
 import sys
 import threading
+import time
 import uuid
 import weakref
 
@@ -36,6 +40,21 @@ except Exception:  # ohne Triton rechnet ComfyUI wie bisher
     triton = None
 
 LOG = logging.getLogger("nvai")
+
+
+def on_radeon():
+    return bool(getattr(torch.version, "hip", None)) or os.environ.get("NVAI_RADEON_TEST") == "1"
+
+
+def radeon_ok(device):
+    """Hat diese Radeon die Prüfung der Kerne bestanden? Die Datei gibt NVAI-open nur mit, solange sie zu Karte und Paketen passt."""
+    try:
+        with open(os.environ["NVAI_RADEON_KERNELS"], encoding="utf-8") as f:
+            found = json.load(f)
+        return found["blocks"] is True and found["arch"] == torch.cuda.get_device_properties(device).gcnArchName.split(":")[0]
+    except (KeyError, OSError, ValueError, TypeError, AttributeError):
+        return False
+
 
 if triton is not None:
     @triton.jit
@@ -312,7 +331,10 @@ def _plain(linear):
 
 def _way(linear):
     """Wer rechnet diese Matrix? 1: comfy-kitchen in FP4 mit unserem Eingang, 0: k_matrix in 16 Bit, 2: ComfyUIs Schicht selbst (INT8, W4A8 und alles
-    andere), sie bekommt den Eingang fertig in bf16. Der FP4-Kern braucht eine RTX 50, die Schicht sagt das über _full_precision_mm."""
+    andere), sie bekommt den Eingang fertig in bf16. Der FP4-Kern braucht eine RTX 50, die Schicht sagt das über _full_precision_mm. Auf einer Radeon
+    immer 2: FP4 gibt es dort nicht, und Summen in fp16 sind nicht schneller."""
+    if on_radeon():
+        return 2
     return (1 if isinstance(linear.weight, comfy.ops.QuantizedTensor) else 0) if _plain(linear) else 2
 
 
@@ -653,9 +675,10 @@ class Block:
         rows, width = x.shape
         n, s, index = norm
         out = torch.empty((rows, linear.weight.shape[0]), device=x.device)
+        tile, piece = (64, 32) if on_radeon() else (128, 64)  # RDNA hat 64 KB gemeinsamen Speicher je Gruppe, mit 128 Zeilen bräuchte der Kern 85
         with _Weight(linear, x.device) as (weight, bias):
-            k_gates[(_up(rows, 128),)](x, n, s, index, r, weight.t().contiguous(), bias.contiguous(), out, rows, D=width, H=out.shape[1], KS=64,
-                                       M=128, num_warps=4, num_stages=1)
+            k_gates[(_up(rows, tile),)](x, n, s, index, r, weight.t().contiguous(), bias.contiguous(), out, rows, D=width, H=out.shape[1], KS=piece,
+                                        M=tile, num_warps=4, num_stages=1)
         return out
 
     def rope(self, x, norm, pe, to=None):
@@ -991,6 +1014,20 @@ class Swap:
                 out[name] = v[:, pick]
         return out
 
+    def times(self, args, extra):
+        """Beide Wege noch zweimal mit den Feldern der Probe, je die kürzere Zeit in ms (erst der eigene). Nur auf einer Radeon, wo das Tempo niemand kennt"""
+        took = [math.inf, math.inf]
+        for _ in range(2):
+            for i, way in enumerate((self.fast, lambda a: self.theirs(a, extra))):
+                trial = self.short(args)
+                torch.cuda.synchronize()
+                began = time.perf_counter()
+                way(trial)
+                torch.cuda.synchronize()
+                took[i] = min(took[i], 1000 * (time.perf_counter() - began))
+                self.fast.found.clear()
+        return took
+
     def first(self, args, extra):
         """Probe mit einem Teil der Felder; verglichen wird an jeder siebten Zeile, was der Block am Bild ändert. Dann rechnet den Block, wer recht hat."""
         out, trial = None, self.short(args)
@@ -1010,6 +1047,11 @@ class Swap:
             if near >= CLOSE_DB:  # auch NaN fällt hier durch
                 STATE["proven"].add((self.fast.kind, self.fast.side.ranks))
                 LOG.info("NVAILTXFast: Probe %s, LoRA-Ränge %s: %.1f dB", self.fast.kind, self.fast.side.ranks or "keine", near)
+                if on_radeon():
+                    mine, usual = self.times(args, extra)
+                    LOG.info("NVAILTXFast: Radeon-Probe, ComfyUIs Block %.1f ms, eigene Kerne %.1f ms", usual, mine)
+                    if mine > 1.05 * usual:
+                        STATE["off"] = f"auf dieser Radeon langsamer: {mine:.1f} statt {usual:.1f} ms"
             else:
                 STATE["off"] = f"Probe {self.fast.kind}: {near:.1f} dB"
             del ref
@@ -1030,7 +1072,12 @@ def unfit(model):
         return "Triton fehlt"
     if STATE["off"]:
         return STATE["off"]
-    if not torch.cuda.is_available() or torch.version.hip or torch.cuda.get_device_capability(mm.get_torch_device())[0] < 8:
+    if not torch.cuda.is_available():
+        return "keine Grafikkarte"
+    if on_radeon():
+        if not radeon_ok(mm.get_torch_device()):
+            return "auf dieser Radeon nicht geprüft"
+    elif torch.cuda.get_device_capability(mm.get_torch_device())[0] < 8:
         return "nur auf NVIDIA ab RTX 30"
     try:
         from comfy.ldm.lightricks.av_model import LTXAVModel

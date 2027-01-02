@@ -1219,10 +1219,16 @@ async def get_attention() -> dict[str, Any]:
 
 @app.put("/api/attention")
 async def put_attention(body: dict[str, Any]) -> dict[str, Any]:
-    """{"radeon": bool?, "images": bool?, "headroom": bool?}. Die beiden ersten gelten ab dem nächsten Auftrag, ohne
+    """{"radeon": bool?, "images": bool?, "headroom": bool?, "kernels": bool?}. Die beiden ersten gelten ab dem nächsten Auftrag, ohne
     Neustart; headroom (Speicherreserve, seit 1.9.5) schreibt comfy_start.json, ComfyUI startet vor dem nächsten
-    GPU-Auftrag damit neu (ein laufender rechnet zu Ende)."""
-    from . import attention
+    GPU-Auftrag damit neu (ein laufender rechnet zu Ende). kernels (eigene Rechenkerne auf einer Radeon, seit 1.18.0) ebenso;
+    Einschalten prüft sie neu, wenn sie beim letzten Mal nicht bestanden haben."""
+    from . import attention, radeon_kernels
+    if isinstance(body.get("kernels"), bool):
+        if body["kernels"]:
+            await asyncio.to_thread(radeon_kernels.reset)
+        await asyncio.to_thread(attention.save, kernels=body["kernels"])
+        comfy.restart_pending = True
     radeon = body.get("radeon")
     images = body.get("images")
     if isinstance(body.get("headroom"), bool):

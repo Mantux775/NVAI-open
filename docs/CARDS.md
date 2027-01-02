@@ -175,6 +175,23 @@ Testers can time the start options of their card with [scripts/amd_measure.py](.
 same short jobs with each configuration, writes a table (`results.md`, without prompts or names) and puts the own
 `comfy_start.json` back at the end.
 
+<a name="own-kernels-radeon"></a>**Own compute kernels for LTX-2.5 on Radeon RDNA 3 and 4 (since 1.18.0, experimental):** on GeForce cards LTX-2.5
+decodes in a third of the time with [NVAI-open's own kernels](PERFORMANCE.md#the-decoder-of-ltx-25), and the steps get 7 % shorter in 1080p, with a
+LoRA up to 30 %. The same kernels now exist for the RX 7000 and RX 9000. Nobody has measured how fast they are there, because I
+have no Radeon: they are compiled for both series and recomputed number by number in an emulator, and the whole path ran
+on an RTX 5060 Ti. So your card decides for itself:
+
+![The switch in the menu of the card, here after a passed check on a simulated Radeon](images/radeon-kernels.jpg)
+
+- Before the first LTX-2.5 clip NVAI-open checks every kernel once on the card, in a program of its own (one to two
+  minutes; again after a new driver). If one computes wrongly or crashes, everything stays as before.
+- The first clip after each start computes a small piece both ways. If ComfyUI's way is faster, it stays with that.
+- The menu of the memory display has the switch "Own compute kernels for LTX-2.5" and says below it how the check went.
+  "Report a problem" takes its log along. Times with and without are very welcome; the script above takes them with
+  `--plan kernels --frames 121` (four clips).
+
+They do not exist on the fallback ROCm 7.2.1: the package that compiles them (Triton) is missing there.
+
 ## How it was tested
 
 I have no Radeon, so I recreated the cards on my RTX 5060 Ti:
@@ -316,7 +333,7 @@ These points came up in the tests. Most of them are solved now; the rest follows
 | Restoring, "Recompute face", masks and extending with the new models | planned |
 | Time estimates on these cards only after the first own run | solved: a rough time from the measurements above, scaled by the card's compute power, until your own runs count |
 | RX 9060 XT with ROCm, measured by a tester (NVAI-open 1.8.1, INT8 attention on): LTX-2.5 at 1280 × 704, 5 s with sound, 409 s per job (in ComfyUI 349 s: sampling about 73 s, decoding about 212 s); Wan 2.2 A14B at 1280 × 720, 5 s, 489 s; no crash | since 1.8.3 the time estimates for this card use these numbers (before: LTX-2.5 235 s, Wan about 890 s) |
-| Decoding LTX-2.5 takes half of the job on RDNA 4: ComfyUI's flash attention check fails there, so the diffusion decoder uses slower attention | open: "Fast decoding" decodes without attention; numbers from a Radeon are welcome |
+| Decoding LTX-2.5 takes half of the job on RDNA 4: ComfyUI's flash attention check fails there, so the diffusion decoder uses slower attention | since 1.18.0 with [own compute kernels](#own-kernels-radeon) that do without this attention; not measured on a Radeon yet, numbers are welcome |
 | Voices from a recording (Chatterbox) and most of the Audio area stop on a Radeon with ROCm: `miopenStatusUnknownError` or `hipErrorInvalidValue` | solved in 1.9.10: these parts now compute without MIOpen, and without flash attention where it fails. If a card still cannot do a step, the voice is computed on the processor (20–30 s per take instead of about 5 s on an RTX 5060 Ti). Numbers from a Radeon are welcome |
 | INT8 attention on a Radeon: no proof that the kernel ran | solved in 1.8.3: every result counts the kernel's calls (`int8_attention_check`); if the kernel fails, the job continues with PyTorch attention and names the reason |
 | 1080p on a 16 GB Radeon | not safe yet (one run crashed Windows at 66 %, the PC was overclocked then); if you try: Fast decoding, Standard instead of DFR, at most 4 s, save your work first |

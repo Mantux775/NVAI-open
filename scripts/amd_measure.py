@@ -12,6 +12,8 @@ How to start it (NVAI-open 1.5.0 or newer installed, LTX-2.5 INT8 downloaded, no
     Any Python 3.9+ works; the script only uses the standard library. Without options it runs the
     "quick" plan (about 30 to 45 minutes on a Radeon RX 9060 XT). Other plans:
         --plan smoke     three short jobs, only to see that the script works on your computer
+        --plan kernels   LTX-2.5 with and without NVAI-open's own compute kernels (RX 7000 and RX 9000, NVAI-open
+                         1.18.0 or newer), two clips each; add --frames 121 for clips of 5 s
         --plan loop      only the loop diagnosis (start image is also the end image)
         --plan full      every configuration below (well over an hour)
         --only a,b       pick configurations by name (see --list)
@@ -58,6 +60,10 @@ else, guess = follows from reading the code, nobody measured it yet):
                     rocBLAS and hipBLASLt and keeps the faster one (the first run tunes, so it is run three
                     times). guess: the INT8 layers of LTX-2.5 do not go through these libraries, so little
                     is expected here; it matters more for the bf16 image models.
+    no_own_kernels  ComfyUI's own way instead of NVAI-open's compute kernels for LTX-2.5 (RDNA 3 and 4, since
+                    1.18.0 part of the defaults there once the card has passed their check). On GeForce cards they
+                    decode in a third of the time. guess for Radeon: compiled and recomputed in an emulator,
+                    never timed on a real card. The first clip of "defaults" includes their check.
     serialize       AMD_SERIALIZE_KERNEL=3: every kernel runs synchronously, so an error names the real
                     operation. Slow; only used for the loop diagnosis.
     split_attention --use-split-cross-attention: no PyTorch SDPA at all. Slow; only used to tell
@@ -101,6 +107,7 @@ CONFIGS: dict[str, dict] = {
     "no_smart_memory": {"args": ["--disable-smart-memory"]},
     "tunableop": {"env": {"PYTORCH_TUNABLEOP_ENABLED": "1"}},
     "serialize": {"env": {"AMD_SERIALIZE_KERNEL": "3"}},
+    "no_own_kernels": {"env": {"NVAI_RADEON_KERNELS": ""}},
     "split_attention": {"args": ["--use-split-cross-attention"]},
 }
 # plan -> [(configuration, jobs)]. Jobs: t2v = text to video, run twice (first run loads the model);
@@ -111,6 +118,7 @@ PLANS: dict[str, list[tuple[str, list[str]]]] = {
               ("int8_attention", ["t2v", "t2v", "loop121"]),
               ("ck_flash", ["t2v", "t2v"]),
               ("miopen", ["t2v", "t2v"])],
+    "kernels": [("defaults", ["t2v", "t2v"]), ("no_own_kernels", ["t2v", "t2v"])],
     "loop": [("defaults", ["loop25", "loop49", "loop121"]),
              ("int8_attention", ["loop121"]),
              ("no_smart_memory", ["loop121"]),

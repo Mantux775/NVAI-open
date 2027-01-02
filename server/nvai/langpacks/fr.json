@@ -1859,6 +1859,7 @@
  "checking the Ripple nodes": "vérification des nœuds Ripple",
  "checking the graphics card": "vérification de la carte graphique",
  "checking the nodes for MAGI-2": "vérifie les nœuds pour MAGI-2",
+ "checks the fast compute kernels on this Radeon (once, one to two minutes)": "vérifie les noyaux de calcul rapides sur cette Radeon (une seule fois, une à deux minutes)",
  "checksum of the source": "somme de contrôle de la source",
  "checksums": "sommes de contrôle",
  "choosing the cleanest pass for every line": "choix de la passe la plus propre pour chaque phrase",

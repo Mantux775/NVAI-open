@@ -30,8 +30,8 @@ Where it comes from:
 
 | Option | What it brings | What it does to the picture | Where it works |
 |---|---|---|---|
-| [New decoder for LTX-2.5](#the-decoder-of-ltx-25) | 1080p, 5 s: 69 → **23 s** (RTX 5060 Ti), 131 → **44 s** (RTX 4060) | nothing visible: as close to the exact result as before | NVIDIA from RTX 30, measured on an RTX 4060 and an RTX 5060 Ti |
-| [New blocks for LTX-2.5](#the-blocks-of-ltx-25) | each step in 1080p about 17 % shorter | same accuracy; the same seed shows the same scene with other details | NVIDIA from RTX 30; 7 to 8 % with the W4A8 and INT8 files of RTX 30 and 40 |
+| [New decoder for LTX-2.5](#the-decoder-of-ltx-25) | 1080p, 5 s: 69 → **23 s** (RTX 5060 Ti), 131 → **44 s** (RTX 4060) | nothing visible: as close to the exact result as before | NVIDIA from RTX 30, measured on an RTX 4060 and an RTX 5060 Ti; Radeon RX 7000 and 9000 [experimental, not measured](#kernels-on-radeons) |
+| [New blocks for LTX-2.5](#the-blocks-of-ltx-25) | each step in 1080p about 17 % shorter | same accuracy; the same seed shows the same scene with other details | NVIDIA from RTX 30; 7 to 8 % with the W4A8 and INT8 files of RTX 30 and 40; Radeon RX 7000 and 9000 [experimental, not measured](#kernels-on-radeons) |
 | [LoRA beside the weights](#a-lora-beside-the-weights) | a step with DFR 38 % shorter, nothing is loaded again between the stages | closer to the exact result | NVIDIA from RTX 30; 21 to 30 % with the W4A8 and INT8 files |
 | [Longer clips in the same memory](#longer-clips-in-the-same-memory) | 1080p in one piece: about 8.5 → **20 s** with 16 GB, not possible → **10 s** with 8 GB | nothing | NVIDIA from RTX 30 |
 | [Guide images at full attention](#guide-images-at-full-attention) | end image and loop, 1080p, 5 s: 193 → **111 s**; 48 frames per second: 586 → **269 s** | both images are met a little more exactly | every card, most from RTX 30 |
@@ -111,6 +111,9 @@ NVAI-open brings its own kernels for this stage, written in [Triton](https://git
 | RTX 5060 Ti | 69.1 s | **23.4 s** | 12.8 GB |
 | RTX 4060 | 130.5 s | **44.1 s** | 6.3 GB |
 
+Since 1.18.0 the simplest of the four kernels works in larger pieces. Compared directly, that saves another 2 to 5 % (RTX 5060 Ti 24.7 → 23.5 s, RTX 4060 45.2 → 44.1 s,
+on another test bench than in the table), and the pictures are identical bit by bit.
+
 **Accuracy:** compared with an exact calculation in FP32 on three pieces of a clip, ComfyUI's way reaches 62.3, 64.0 and 63.4 dB, the new one 63.3, 64.0 and
 64.3 dB. The largest difference in a color value is 3 of 255.
 
@@ -157,6 +160,20 @@ attention scales its numbers by what it measured in the call before, and for the
 
 Before the new way takes over, NVAI-open lets the first block of each kind run through ComfyUI as well and compares. If the results do not match, or a
 kernel fails, ComfyUI computes everything as before, and the log names the reason. Below 6,000 points (the first stage in 720p) ComfyUI's way is just as fast, so it stays there.
+
+### Kernels on Radeons
+
+Since 1.18.0 the decoder and the blocks also exist for the Radeon RX 7000 and RX 9000, experimentally. I have no Radeon: every kernel is compiled for these cards
+and recomputed in an emulator (at least 67 dB from the exact calculation), and the whole path ran on an RTX 5060 Ti. Nobody knows yet how
+fast they are there. Two things differ from a GeForce:
+
+- A compute group has 64 KB of shared memory instead of about 100 KB, and Windows resets the graphics driver when a single launch computes for too long. So the kernels work
+  in smaller pieces and short launches. The decoder comes in several shapes, and the card takes the fastest one.
+- ComfyUI keeps computing the matrices of the blocks, as on RTX 30 and 40. There are no own blocks for the image models there: their gain comes from NVFP4 and from FP16 sums, which
+  GeForce cards compute twice as fast.
+
+Before they may compute, the card checks every kernel itself, and the first clip times both ways. If one is wrong or not faster, ComfyUI keeps computing
+([how it works, and the switch](CARDS.md#own-kernels-radeon)).
 
 ### Longer clips in the same memory
 
