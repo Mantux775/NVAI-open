@@ -12,7 +12,7 @@ own. A kernel is a small program that runs directly on the graphics card, thousa
 - [nvai_ltx_fast.py](../server/nvai/comfy_nodes/nvai_ltx_fast.py): the steps of LTX-2.5
 - [nvai_image_fast.py](../server/nvai/comfy_nodes/nvai_image_fast.py): the steps of Krea 2, Qwen-Image and FLUX 3
 
-**Test computer:** Core i7-14700K, 64 GB DDR4-3200, GeForce RTX 5060 Ti 16 GB (PCIe 5.0 x8), GeForce RTX 4060 8 GB (PCIe 4.0 x4), Windows 11,
+**Test computer:** Core i7-14700K, 64 GB DDR4-3200 (3600 for the times in the plain ComfyUI), GeForce RTX 5060 Ti 16 GB (PCIe 5.0 x8), GeForce RTX 4060 8 GB (PCIe 4.0 x4), Windows 11,
 driver 621.47, ComfyUI 0.50.0, PyTorch 2.14.1 with CUDA 13.0, Triton 3.8.0.
 
 On this page: [Use them in a plain ComfyUI](#use-them-in-a-plain-comfyui) · [What the decoder does](#what-the-decoder-does) ·
@@ -21,13 +21,106 @@ On this page: [Use them in a plain ComfyUI](#use-them-in-a-plain-comfyui) · [Wh
 
 ## Use them in a plain ComfyUI
 
-They are normal ComfyUI nodes and need nothing else from this repository. You need an NVIDIA card from RTX 30 on and ComfyUI 0.50. I tested on Windows 11
-with the two cards above, not on Linux. Radeons are [further below](#on-a-radeon).
+They are normal ComfyUI nodes and need nothing else from this repository. I followed these steps in an empty ComfyUI before I wrote them down.
 
-1. Install Triton in the Python of ComfyUI: `pip install triton-windows==3.8.0.post29` (53 MB, MIT license). In the portable version that is
-   `python_embeded\python.exe -m pip install triton-windows==3.8.0.post29`. On Linux Triton comes with PyTorch.
-2. Copy the three files from above into `ComfyUI/custom_nodes` and restart ComfyUI.
-3. Put the nodes into your workflow:
+**You need:**
+
+| | |
+|---|---|
+| Graphics card | NVIDIA from RTX 30 on. I tested an RTX 5060 Ti and an RTX 4060. Radeons are [further below](#on-a-radeon) |
+| ComfyUI | 0.50 with PyTorch 2.14 and CUDA 13.0. ComfyUI writes both versions into its log when it starts |
+| System | tested on Windows 11, not on Linux |
+| Memory | 64 GB in my computer, I didn't test less |
+
+### Step 1: Triton
+
+Triton translates the kernels for your card (53 MB, MIT license).
+
+| Your ComfyUI | Command |
+|---|---|
+| Portable, in the folder `ComfyUI_windows_portable` | `.\python_embeded\python.exe -m pip install triton-windows==3.8.0.post29` |
+| Desktop app, tab **Terminal** of your build | `pip install triton-windows==3.8.0.post29` |
+| Your own venv, switched on | `pip install triton-windows==3.8.0.post29` |
+| Linux | nothing, Triton comes with PyTorch |
+
+**Portable only:** its Python lacks two folders that Triton needs. Download [python_3.13.2_include_libs.zip](https://github.com/woct0rdho/triton-windows/releases/download/v3.0.0-windows.post1/python_3.13.2_include_libs.zip) (0.6 MB) from the page of triton-windows and
+unpack `include` and `libs` into `python_embeded`. That fits Python 3.13, which the portable version has. For another Python take
+[the file with its number](https://github.com/woct0rdho/triton-windows/releases/tag/v3.0.0-windows.post1).
+
+The Triton version has to match PyTorch: 3.8 belongs to PyTorch 2.14, 3.7 to 2.12 and 2.13, 3.9 to 2.15. I tested 3.8 with 2.14.1.
+
+### Step 2: the code
+
+Put these files into `ComfyUI/custom_nodes`, directly, without a folder of their own:
+
+| File | For | Needs |
+|---|---|---|
+| [nvai_ltx_decode.py](../server/nvai/comfy_nodes/nvai_ltx_decode.py) | LTX-2.5, decoding | nothing else |
+| [nvai_ltx_fast.py](../server/nvai/comfy_nodes/nvai_ltx_fast.py) | LTX-2.5, the steps | nothing else |
+| [nvai_image_fast.py](../server/nvai/comfy_nodes/nvai_image_fast.py) | Krea 2, Qwen-Image, FLUX 3 | `nvai_ltx_fast.py` in the same folder |
+
+Open a file and click **Download raw file** (the arrow at the top right). Or let the command line do it, in the folder `ComfyUI\custom_nodes`:
+
+```
+curl.exe -L -O https://raw.githubusercontent.com/Mantux775/NVAI-open/main/server/nvai/comfy_nodes/nvai_ltx_decode.py
+curl.exe -L -O https://raw.githubusercontent.com/Mantux775/NVAI-open/main/server/nvai/comfy_nodes/nvai_ltx_fast.py
+curl.exe -L -O https://raw.githubusercontent.com/Mantux775/NVAI-open/main/server/nvai/comfy_nodes/nvai_image_fast.py
+```
+
+### Step 3: the models
+
+If LTX-2.5 already runs in your ComfyUI, you have everything. Otherwise these files go into `ComfyUI/models`:
+
+| Folder | File | Size |
+|---|---|---|
+| `diffusion_models` | RTX 50: [ltx-2.5-22b-distilled-transformer-nvfp4](https://huggingface.co/Lightricks/LTX-2.5/resolve/main/diffusion_models/ltx-2.5-22b-distilled-transformer-nvfp4.safetensors) | 18.7 GB |
+| | RTX 30 and 40: [ltx-2.5-22b-distilled-transformer-comfy-int8-convrot](https://huggingface.co/Lightricks/LTX-2.5/resolve/main/diffusion_models/ltx-2.5-22b-distilled-transformer-comfy-int8-convrot.safetensors) | 21.5 GB |
+| | or smaller: [ltx-2.5-22b-distilled-transformer-w4a8](https://huggingface.co/neuregex/LTX-2.5-w4a8-comfy/resolve/main/diffusion_models/ltx-2.5-22b-distilled-transformer-w4a8.safetensors) | 12.5 GB |
+| `text_encoders` | [gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot](https://huggingface.co/Lightricks/LTX-2.5/resolve/main/text_encoders/gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot.safetensors) | 15.4 GB |
+| `vae` | [ltx-2.5-video-vae-bf16](https://huggingface.co/Lightricks/LTX-2.5/resolve/main/vae/ltx-2.5-video-vae-bf16.safetensors), the decoder kernels are made for this file | 1.5 GB |
+| `vae` | [ltx-2.5-audio-vae-bf16](https://huggingface.co/Lightricks/LTX-2.5/resolve/main/vae/ltx-2.5-audio-vae-bf16.safetensors) | 0.4 GB |
+| `latent_upscale_models` | [ltx-2.5-latent-spatial-upscaler-x2-bf16-1.0](https://huggingface.co/Lightricks/LTX-2.5/resolve/main/latent_upscale_models/ltx-2.5-latent-spatial-upscaler-x2-bf16-1.0.safetensors), for the second pass | 1.0 GB |
+
+LTX-2.5 is free below 10 million dollars of revenue a year. Most of its files are behind a login: make an account at Hugging Face and accept the license on
+[the page of LTX-2.5](https://huggingface.co/Lightricks/LTX-2.5) first.
+
+<details>
+<summary><b>Files for pictures: Krea 2, Qwen-Image-2512 and FLUX 3</b></summary>
+
+`NVAIImageFast` gains most with NVFP4 files on an RTX 50. INT8 files of Krea 2 and Qwen-Image also work from RTX 30 on. With FP8 files there is little to gain:
+Qwen-Image-Edit 2511 took 1.80 instead of 1.92 s per step on the RTX 5060 Ti. ComfyUI's template for Krea 2 loads an FP8 file, so pick another one there.
+
+| Model | `diffusion_models` | `text_encoders` | `vae` |
+|---|---|---|---|
+| Krea 2 Turbo | [krea2_turbo_nvfp4](https://huggingface.co/Comfy-Org/Krea-2/resolve/main/diffusion_models/krea2_turbo_nvfp4.safetensors) (7.7 GB) or [krea2_turbo_int8_convrot](https://huggingface.co/Comfy-Org/Krea-2/resolve/main/diffusion_models/krea2_turbo_int8_convrot.safetensors) (13.5 GB) | [qwen3vl_4b_int8_convrot](https://huggingface.co/Comfy-Org/Krea-2/resolve/main/text_encoders/qwen3vl_4b_int8_convrot.safetensors) (4.9 GB) | [qwen_image_vae](https://huggingface.co/Comfy-Org/Krea-2/resolve/main/vae/qwen_image_vae.safetensors) (0.3 GB) |
+| Qwen-Image-2512 | [qwen-image-2512-nvfp4-v2](https://huggingface.co/Hippotes/Qwen-Image-2512-quants/resolve/main/qwen-image-2512-nvfp4-v2.safetensors) (14.9 GB) or [qwen-image-2512-int8-tensorwise](https://huggingface.co/LAXMAYDAY/Qwen-Image-2512-int8-tensorwise/resolve/main/qwen-image-2512-int8-tensorwise.safetensors) (20.6 GB) | [qwen_2.5_vl_7b_fp8_scaled](https://huggingface.co/Comfy-Org/Qwen-Image_ComfyUI/resolve/main/split_files/text_encoders/qwen_2.5_vl_7b_fp8_scaled.safetensors) (9.4 GB) | [qwen_image_vae](https://huggingface.co/Comfy-Org/Qwen-Image_ComfyUI/resolve/main/split_files/vae/qwen_image_vae.safetensors) (0.3 GB) |
+| FLUX 3 Image Klein | `flux3-image-klein-nvfp4` (5.3 GB) from [its page](https://huggingface.co/black-forest-labs/flux-3-image-klein-comfy), with login | `qwen3vl_4b_int8_convrot` (4.9 GB), same page | `flux2-vae` (0.3 GB), same page |
+
+Krea 2 is free below 1 million dollars of revenue a year, FLUX 3 Klein below 5 million, Qwen-Image is Apache-2.0.
+
+</details>
+
+### Step 4: try it
+
+1. Restart ComfyUI.
+2. Download the example workflow [ltx25_kernels.json](workflows/ltx25_kernels.json) the same way and drag the file into the ComfyUI window. It makes 5 seconds
+   with sound in 1280 × 704, the kernels are the two green nodes.
+3. On an RTX 30 or 40 pick your file under "Load Diffusion Model". Then press **Run**.
+
+[![The example workflow in ComfyUI with the two kernel nodes in green](images/kernels-workflow.jpg)](images/kernels-workflow.jpg)
+
+The log of ComfyUI tells you whether the kernels compute. It is partly in German:
+
+| In the log | Means |
+|---|---|
+| `NVAILTXFast: Probe fp4 … 42.1 dB` | the steps passed their check against ComfyUI |
+| `NVAILTXDecode: Probe 65.3 dB` | the decoder passed its check |
+| `NVAILTXDecode: 121 Bilder 1280x704, schneller Weg` | the decoder kernels compute this clip ("fast way") |
+| `NVAILTXFast: 3520 Punkte, ComfyUI rechnet wie bisher` | normal: the first pass of a small clip stays with ComfyUI, because it is as fast there |
+
+The very first clip takes about 15 seconds longer, because Triton translates the kernels. After that they are ready.
+
+### Step 5: put them into your own workflow
 
 | Node | Where it goes | For |
 |---|---|---|
@@ -35,25 +128,45 @@ with the two cards above, not on Linux. Radeons are [further below](#on-a-radeon
 | `NVAILTXFast` | after the LoRAs, the last one before the guider | LTX-2.5 |
 | `NVAIImageFast` | after the LoRAs, the last one before the sampler or guider | Krea 2, Qwen-Image, FLUX 3 |
 
-Two nodes that are already part of ComfyUI 0.50 help on top. Both belong between the model loader and the LoRAs:
+Double-click an empty spot and type the name to find them. The list shows longer names, for example "LTX blocks with fewer trips to memory".
+
+In ComfyUI's own template "Text to Video (LTX-2.5)" everything sits inside one node: open it with a double-click, lead "Load Diffusion Model" through
+`NVAILTXFast` to **both** guiders, and put `NVAILTXDecode` in place of "VAE Decode (Tiled)".
+
+Two nodes that are already part of ComfyUI 0.50 help on top. Both belong between the model loader and the LoRAs, and the example has them too:
 
 | Node | Setting | What it does |
 |---|---|---|
 | `ModelAttentionBackend` | "comfy kitchen attention" | attention in INT8 |
 | `BlockSparseAttention` | "spark-attn", 20 % | leaves out attention that hardly counts, from 12,288 points on |
 
-Measured that way, without the rest of NVAI-open (RTX 5060 Ti, NVFP4 files, model already loaded):
+Measured that way, without the rest of NVAI-open (RTX 5060 Ti, DDR4-3600, NVFP4 files, model already loaded):
 
 | | plain | with the kernels | plus both attention nodes |
 |---|---|---|---|
 | LTX-2.5, 1280 × 704, 5 s with sound, two passes | 65.9 s | 50.3 s | **36.6 s** |
 | Krea 2 Turbo, 1024 × 1024, 8 steps | 15.2 s | **9.6 s** | not measured |
 
-**Is it on?** The log of ComfyUI tells you, partly in German: `NVAILTXDecode: Probe 62.8 dB` is the check against ComfyUI, `schneller Weg` means "fast way".
-If something doesn't fit (older card, no Triton, another VAE), ComfyUI computes as usual, and the log names the reason.
+### If it doesn't work
 
-**With and without:** start ComfyUI with the environment variable `NVAI_LTX_FAST=0` (decoder), `NVAI_LTX_BLOCKS=0` (steps of LTX-2.5) or
-`NVAI_IMAGE_FAST=0` (images) to switch the kernels off.
+If something doesn't fit, ComfyUI computes as usual, so you always get your clip. The log names the reason:
+
+| In the log | Reason | What helps |
+|---|---|---|
+| `Triton fehlt` | no Triton in this Python | step 1, with the Python of your ComfyUI |
+| `CalledProcessError … tcc.exe` | the folders `include` and `libs` are missing | step 1, the part for the portable version |
+| `nur auf NVIDIA ab RTX 30` | the card is too old or not from NVIDIA | |
+| `kein LTX-2.x mit Ton` | `NVAILTXFast` got another model | put it behind the LTX-2.5 loader |
+| `Speicher reichte für den schnellen Weg nicht` | not enough free graphics memory. It tries once more in smaller pieces, then ComfyUI takes over | close other programs that use the card |
+| nothing with `NVAI` at all | the files are not in `custom_nodes`, or the nodes are not in the workflow | steps 2 and 5 |
+
+**Slower than in the table?** Many Intel processors of the 12th to 14th generation have big and small cores, and Windows sometimes puts ComfyUI on the small
+ones. With my i7-14700K the example then takes 45 instead of about 37 s. Open the Task Manager, tab **Details**, right-click `python.exe`, **Set affinity**,
+and leave only the big cores ticked: CPU 0 to 15 with 8 big cores, CPU 0 to 11 with 6. It lasts until you close ComfyUI.
+
+**With and without:** select `NVAILTXFast` or `NVAIImageFast` and press Ctrl+B to skip it, and put "VAE Decode" back in place of `NVAILTXDecode`. Or start
+ComfyUI with the environment variable `NVAI_LTX_FAST=0` (decoder), `NVAI_LTX_BLOCKS=0` (steps of LTX-2.5) or `NVAI_IMAGE_FAST=0` (pictures). To remove the
+kernels, delete the three files.
 
 ## What the decoder does
 

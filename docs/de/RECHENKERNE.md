@@ -12,7 +12,7 @@ Bildern: [dasselbe in 12 einfachen Folien](https://mantux775.github.io/NVAI-open
 - [nvai_ltx_fast.py](../../server/nvai/comfy_nodes/nvai_ltx_fast.py): die Rechenschritte von LTX-2.5
 - [nvai_image_fast.py](../../server/nvai/comfy_nodes/nvai_image_fast.py): die Rechenschritte von Krea 2, Qwen-Image und FLUX 3
 
-**Testrechner:** Core i7-14700K, 64 GB DDR4-3200, GeForce RTX 5060 Ti 16 GB (PCIe 5.0 x8), GeForce RTX 4060 8 GB (PCIe 4.0 x4), Windows 11,
+**Testrechner:** Core i7-14700K, 64 GB DDR4-3200 (3600 bei den Zeiten ohne NVAI-open), GeForce RTX 5060 Ti 16 GB (PCIe 5.0 x8), GeForce RTX 4060 8 GB (PCIe 4.0 x4), Windows 11,
 Treiber 621.47, ComfyUI 0.50.0, PyTorch 2.14.1 mit CUDA 13.0, Triton 3.8.0.
 
 Auf dieser Seite: [In einem ComfyUI ohne NVAI-open](#in-einem-comfyui-ohne-nvai-open) · [Was der Decoder tut](#was-der-decoder-tut) ·
@@ -21,13 +21,107 @@ Auf dieser Seite: [In einem ComfyUI ohne NVAI-open](#in-einem-comfyui-ohne-nvai-
 
 ## In einem ComfyUI ohne NVAI-open
 
-Es sind normale ComfyUI-Knoten, sonst brauchen sie nichts aus diesem Repository. Nötig sind eine NVIDIA-Karte ab RTX 30 und ComfyUI 0.50. Getestet habe ich
-unter Windows 11 mit den beiden Karten oben, nicht unter Linux. Radeons stehen [weiter unten](#auf-einer-radeon).
+Es sind normale ComfyUI-Knoten, sonst brauchen sie nichts aus diesem Repository. Ich habe diese Schritte in einem leeren ComfyUI nachgemacht, bevor ich sie
+aufgeschrieben habe.
 
-1. Triton in das Python von ComfyUI installieren: `pip install triton-windows==3.8.0.post29` (53 MB, MIT-Lizenz). In der portablen Fassung heißt das
-   `python_embeded\python.exe -m pip install triton-windows==3.8.0.post29`. Unter Linux kommt Triton mit PyTorch.
-2. Die drei Dateien von oben nach `ComfyUI/custom_nodes` kopieren und ComfyUI neu starten.
-3. Die Knoten in den Ablauf setzen:
+**Das brauchst du:**
+
+| | |
+|---|---|
+| Grafikkarte | NVIDIA ab RTX 30. Getestet habe ich eine RTX 5060 Ti und eine RTX 4060. Radeons stehen [weiter unten](#auf-einer-radeon) |
+| ComfyUI | 0.50 mit PyTorch 2.14 und CUDA 13.0. Beide Versionen schreibt ComfyUI beim Start in sein Protokoll |
+| System | getestet unter Windows 11, nicht unter Linux |
+| Arbeitsspeicher | 64 GB in meinem Rechner, mit weniger habe ich nicht getestet |
+
+### Schritt 1: Triton
+
+Triton übersetzt die Kerne für deine Karte (53 MB, MIT-Lizenz).
+
+| Dein ComfyUI | Befehl |
+|---|---|
+| Portabel, im Ordner `ComfyUI_windows_portable` | `.\python_embeded\python.exe -m pip install triton-windows==3.8.0.post29` |
+| Desktop-App, Reiter **Terminal** deiner Installation | `pip install triton-windows==3.8.0.post29` |
+| Eigenes venv, eingeschaltet | `pip install triton-windows==3.8.0.post29` |
+| Linux | nichts, Triton kommt mit PyTorch |
+
+**Nur bei der portablen Fassung:** Ihrem Python fehlen zwei Ordner, die Triton braucht. Lade [python_3.13.2_include_libs.zip](https://github.com/woct0rdho/triton-windows/releases/download/v3.0.0-windows.post1/python_3.13.2_include_libs.zip) (0,6 MB) von der Seite von
+triton-windows und entpacke `include` und `libs` nach `python_embeded`. Das passt zu Python 3.13, das die portable Fassung mitbringt. Für ein anderes Python
+nimm [die Datei mit seiner Nummer](https://github.com/woct0rdho/triton-windows/releases/tag/v3.0.0-windows.post1).
+
+Die Triton-Version muss zu PyTorch passen: 3.8 gehört zu PyTorch 2.14, 3.7 zu 2.12 und 2.13, 3.9 zu 2.15. Getestet habe ich 3.8 mit 2.14.1.
+
+### Schritt 2: der Code
+
+Diese Dateien kommen nach `ComfyUI/custom_nodes`, direkt, ohne eigenen Ordner:
+
+| Datei | Wofür | Braucht |
+|---|---|---|
+| [nvai_ltx_decode.py](../../server/nvai/comfy_nodes/nvai_ltx_decode.py) | LTX-2.5, Dekodieren | nichts weiter |
+| [nvai_ltx_fast.py](../../server/nvai/comfy_nodes/nvai_ltx_fast.py) | LTX-2.5, die Rechenschritte | nichts weiter |
+| [nvai_image_fast.py](../../server/nvai/comfy_nodes/nvai_image_fast.py) | Krea 2, Qwen-Image, FLUX 3 | `nvai_ltx_fast.py` im selben Ordner |
+
+Öffne eine Datei und klick auf **Download raw file** (der Pfeil oben rechts). Oder du überlässt es der Kommandozeile, im Ordner `ComfyUI\custom_nodes`:
+
+```
+curl.exe -L -O https://raw.githubusercontent.com/Mantux775/NVAI-open/main/server/nvai/comfy_nodes/nvai_ltx_decode.py
+curl.exe -L -O https://raw.githubusercontent.com/Mantux775/NVAI-open/main/server/nvai/comfy_nodes/nvai_ltx_fast.py
+curl.exe -L -O https://raw.githubusercontent.com/Mantux775/NVAI-open/main/server/nvai/comfy_nodes/nvai_image_fast.py
+```
+
+### Schritt 3: die Modelle
+
+Läuft LTX-2.5 schon in deinem ComfyUI, hast du alles. Sonst kommen diese Dateien nach `ComfyUI/models`:
+
+| Ordner | Datei | Größe |
+|---|---|---|
+| `diffusion_models` | RTX 50: [ltx-2.5-22b-distilled-transformer-nvfp4](https://huggingface.co/Lightricks/LTX-2.5/resolve/main/diffusion_models/ltx-2.5-22b-distilled-transformer-nvfp4.safetensors) | 18,7 GB |
+| | RTX 30 und 40: [ltx-2.5-22b-distilled-transformer-comfy-int8-convrot](https://huggingface.co/Lightricks/LTX-2.5/resolve/main/diffusion_models/ltx-2.5-22b-distilled-transformer-comfy-int8-convrot.safetensors) | 21,5 GB |
+| | oder kleiner: [ltx-2.5-22b-distilled-transformer-w4a8](https://huggingface.co/neuregex/LTX-2.5-w4a8-comfy/resolve/main/diffusion_models/ltx-2.5-22b-distilled-transformer-w4a8.safetensors) | 12,5 GB |
+| `text_encoders` | [gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot](https://huggingface.co/Lightricks/LTX-2.5/resolve/main/text_encoders/gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot.safetensors) | 15,4 GB |
+| `vae` | [ltx-2.5-video-vae-bf16](https://huggingface.co/Lightricks/LTX-2.5/resolve/main/vae/ltx-2.5-video-vae-bf16.safetensors), für diese Datei sind die Kerne des Decoders gemacht | 1,5 GB |
+| `vae` | [ltx-2.5-audio-vae-bf16](https://huggingface.co/Lightricks/LTX-2.5/resolve/main/vae/ltx-2.5-audio-vae-bf16.safetensors) | 0,4 GB |
+| `latent_upscale_models` | [ltx-2.5-latent-spatial-upscaler-x2-bf16-1.0](https://huggingface.co/Lightricks/LTX-2.5/resolve/main/latent_upscale_models/ltx-2.5-latent-spatial-upscaler-x2-bf16-1.0.safetensors), für den zweiten Durchgang | 1,0 GB |
+
+LTX-2.5 ist unter 10 Millionen Dollar Umsatz im Jahr kostenlos. Die meisten Dateien liegen hinter einer Anmeldung: Leg dir ein Konto bei Hugging Face an und
+stimme zuerst auf [der Seite von LTX-2.5](https://huggingface.co/Lightricks/LTX-2.5) der Lizenz zu.
+
+<details>
+<summary><b>Dateien für Bilder: Krea 2, Qwen-Image-2512 und FLUX 3</b></summary>
+
+`NVAIImageFast` bringt am meisten mit NVFP4-Dateien auf einer RTX 50. INT8-Dateien von Krea 2 und Qwen-Image gehen auch ab RTX 30. Bei FP8-Dateien ist wenig zu
+holen: Qwen-Image-Edit 2511 brauchte auf der RTX 5060 Ti 1,80 statt 1,92 s je Schritt. ComfyUIs Vorlage für Krea 2 lädt eine FP8-Datei, wähl dort also eine andere.
+
+| Modell | `diffusion_models` | `text_encoders` | `vae` |
+|---|---|---|---|
+| Krea 2 Turbo | [krea2_turbo_nvfp4](https://huggingface.co/Comfy-Org/Krea-2/resolve/main/diffusion_models/krea2_turbo_nvfp4.safetensors) (7,7 GB) oder [krea2_turbo_int8_convrot](https://huggingface.co/Comfy-Org/Krea-2/resolve/main/diffusion_models/krea2_turbo_int8_convrot.safetensors) (13,5 GB) | [qwen3vl_4b_int8_convrot](https://huggingface.co/Comfy-Org/Krea-2/resolve/main/text_encoders/qwen3vl_4b_int8_convrot.safetensors) (4,9 GB) | [qwen_image_vae](https://huggingface.co/Comfy-Org/Krea-2/resolve/main/vae/qwen_image_vae.safetensors) (0,3 GB) |
+| Qwen-Image-2512 | [qwen-image-2512-nvfp4-v2](https://huggingface.co/Hippotes/Qwen-Image-2512-quants/resolve/main/qwen-image-2512-nvfp4-v2.safetensors) (14,9 GB) oder [qwen-image-2512-int8-tensorwise](https://huggingface.co/LAXMAYDAY/Qwen-Image-2512-int8-tensorwise/resolve/main/qwen-image-2512-int8-tensorwise.safetensors) (20,6 GB) | [qwen_2.5_vl_7b_fp8_scaled](https://huggingface.co/Comfy-Org/Qwen-Image_ComfyUI/resolve/main/split_files/text_encoders/qwen_2.5_vl_7b_fp8_scaled.safetensors) (9,4 GB) | [qwen_image_vae](https://huggingface.co/Comfy-Org/Qwen-Image_ComfyUI/resolve/main/split_files/vae/qwen_image_vae.safetensors) (0,3 GB) |
+| FLUX 3 Image Klein | `flux3-image-klein-nvfp4` (5,3 GB) von [seiner Seite](https://huggingface.co/black-forest-labs/flux-3-image-klein-comfy), mit Anmeldung | `qwen3vl_4b_int8_convrot` (4,9 GB), gleiche Seite | `flux2-vae` (0,3 GB), gleiche Seite |
+
+Krea 2 ist unter 1 Million Dollar Umsatz im Jahr kostenlos, FLUX 3 Klein unter 5 Millionen, Qwen-Image steht unter Apache-2.0.
+
+</details>
+
+### Schritt 4: ausprobieren
+
+1. ComfyUI neu starten.
+2. Den Beispiel-Ablauf [ltx25_kernels.json](../workflows/ltx25_kernels.json) genauso herunterladen und die Datei ins Fenster von ComfyUI ziehen. Er macht
+   5 Sekunden mit Ton in 1280 × 704, die Kerne sind die zwei grünen Knoten.
+3. Auf einer RTX 30 oder 40 unter „Load Diffusion Model“ deine Datei wählen. Dann auf **Run** klicken.
+
+[![Der Beispiel-Ablauf in ComfyUI, die zwei Knoten mit den Kernen sind grün](../images/kernels-workflow.jpg)](../images/kernels-workflow.jpg)
+
+Ob die Kerne rechnen, steht im Protokoll von ComfyUI:
+
+| Im Protokoll | Heißt |
+|---|---|
+| `NVAILTXFast: Probe fp4 … 42.1 dB` | die Rechenschritte haben den Vergleich mit ComfyUI bestanden |
+| `NVAILTXDecode: Probe 65.3 dB` | der Decoder hat ihn bestanden |
+| `NVAILTXDecode: 121 Bilder 1280x704, schneller Weg` | diesen Clip rechnen die Kerne des Decoders |
+| `NVAILTXFast: 3520 Punkte, ComfyUI rechnet wie bisher` | normal: Der erste Durchgang eines kleinen Clips bleibt bei ComfyUI, weil er dort genauso schnell ist |
+
+Der allererste Clip dauert etwa 15 Sekunden länger, weil Triton die Kerne übersetzt. Danach liegen sie bereit.
+
+### Schritt 5: in deinen eigenen Ablauf setzen
 
 | Knoten | Wohin | Wofür |
 |---|---|---|
@@ -35,25 +129,46 @@ unter Windows 11 mit den beiden Karten oben, nicht unter Linux. Radeons stehen [
 | `NVAILTXFast` | hinter die LoRAs, als letzter vor dem Guider | LTX-2.5 |
 | `NVAIImageFast` | hinter die LoRAs, als letzter vor dem Sampler oder Guider | Krea 2, Qwen-Image, FLUX 3 |
 
-Zwei Knoten, die ComfyUI 0.50 schon mitbringt, helfen zusätzlich. Beide gehören zwischen den Modell-Lader und die LoRAs:
+Du findest sie mit einem Doppelklick auf eine leere Stelle, dann den Namen tippen. Die Liste zeigt längere Namen, zum Beispiel „LTX blocks with fewer trips to
+memory“.
+
+In ComfyUIs eigener Vorlage „Text to Video (LTX-2.5)“ steckt alles in einem Knoten: Öffne ihn mit einem Doppelklick, führe „Load Diffusion Model“ durch
+`NVAILTXFast` zu **beiden** Guidern und setz `NVAILTXDecode` an die Stelle von „VAE Decode (Tiled)“.
+
+Zwei Knoten, die ComfyUI 0.50 schon mitbringt, helfen zusätzlich. Beide gehören zwischen den Modell-Lader und die LoRAs, im Beispiel sind sie schon drin:
 
 | Knoten | Einstellung | Was er tut |
 |---|---|---|
 | `ModelAttentionBackend` | „comfy kitchen attention“ | Aufmerksamkeit in INT8 |
 | `BlockSparseAttention` | „spark-attn“, 20 % | lässt Aufmerksamkeit weg, die kaum zählt, ab 12.288 Punkten |
 
-So gemessen, ohne den Rest von NVAI-open (RTX 5060 Ti, NVFP4-Dateien, Modell schon geladen):
+So gemessen, ohne den Rest von NVAI-open (RTX 5060 Ti, DDR4-3600, NVFP4-Dateien, Modell schon geladen):
 
 | | ohne | mit den Kernen | dazu beide Aufmerksamkeits-Knoten |
 |---|---|---|---|
 | LTX-2.5, 1280 × 704, 5 s mit Ton, zwei Durchgänge | 65,9 s | 50,3 s | **36,6 s** |
 | Krea 2 Turbo, 1024 × 1024, 8 Schritte | 15,2 s | **9,6 s** | nicht gemessen |
 
-**Rechnen sie?** Das steht im Protokoll von ComfyUI: `NVAILTXDecode: Probe 62.8 dB` ist der Vergleich mit ComfyUI, danach folgt `schneller Weg`. Passt etwas
-nicht (ältere Karte, kein Triton, anderes VAE), rechnet ComfyUI wie gewohnt, und das Protokoll nennt den Grund.
+### Wenn es nicht geht
 
-**Mit und ohne:** ComfyUI mit der Umgebungsvariable `NVAI_LTX_FAST=0` (Decoder), `NVAI_LTX_BLOCKS=0` (Rechenschritte von LTX-2.5) oder
-`NVAI_IMAGE_FAST=0` (Bilder) starten, dann sind die Kerne aus.
+Passt etwas nicht, rechnet ComfyUI wie gewohnt, deinen Clip bekommst du also immer. Den Grund nennt das Protokoll:
+
+| Im Protokoll | Grund | Was hilft |
+|---|---|---|
+| `Triton fehlt` | kein Triton in diesem Python | Schritt 1, mit dem Python deines ComfyUI |
+| `CalledProcessError … tcc.exe` | die Ordner `include` und `libs` fehlen | Schritt 1, der Teil für die portable Fassung |
+| `nur auf NVIDIA ab RTX 30` | die Karte ist zu alt oder nicht von NVIDIA | |
+| `kein LTX-2.x mit Ton` | `NVAILTXFast` bekam ein anderes Modell | hinter den Lader von LTX-2.5 setzen |
+| `Speicher reichte für den schnellen Weg nicht` | zu wenig freier Grafikspeicher. Er versucht es noch einmal in kleineren Stücken, dann übernimmt ComfyUI | andere Programme schließen, die die Karte benutzen |
+| gar nichts mit `NVAI` | die Dateien liegen nicht in `custom_nodes`, oder die Knoten fehlen im Ablauf | Schritte 2 und 5 |
+
+**Langsamer als in der Tabelle?** Viele Intel-Prozessoren der 12. bis 14. Generation haben große und kleine Kerne, und Windows legt ComfyUI manchmal auf die
+kleinen. Mit meinem i7-14700K braucht das Beispiel dann 45 statt etwa 37 s. Öffne den Task-Manager, Reiter **Details**, Rechtsklick auf `python.exe`,
+**Zugehörigkeit festlegen**, und lass nur die großen Kerne angehakt: CPU 0 bis 15 bei 8 großen Kernen, CPU 0 bis 11 bei 6. Das gilt, bis du ComfyUI schließt.
+
+**Mit und ohne:** `NVAILTXFast` oder `NVAIImageFast` auswählen und mit Strg+B überspringen, statt `NVAILTXDecode` wieder „VAE Decode“ nehmen. Oder ComfyUI mit der
+Umgebungsvariable `NVAI_LTX_FAST=0` (Decoder), `NVAI_LTX_BLOCKS=0` (Rechenschritte von LTX-2.5) oder `NVAI_IMAGE_FAST=0` (Bilder) starten. Zum Entfernen die drei
+Dateien löschen.
 
 ## Was der Decoder tut
 
