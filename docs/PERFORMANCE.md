@@ -282,7 +282,19 @@ These were there before, and they switch themselves on:
 | Krea 2, 4,400 points | 16.1 ms, 51.4 dB | **10.9 ms**, 50.8 dB | 6.7 ms, 38.5 dB |
 | SDXL, 4,096 points | 3.0 ms, 50.8 dB | **2.1 ms**, 50.2 dB | 1.5 ms, 38.8 dB |
 
-GeForce cards add up matrix products in FP16 twice as fast as in FP32, and PyTorch always takes FP32 for the sums. So summing in FP16 is 1.35 times as fast and just as exact. INT8 is 2.3 times as fast,
+**Spark or sol-attn?** ComfyUI 0.50 offers both. Measured with MiniMax H3 "Best picture", 5.2 s with a start image, INT8, on an RTX 5060 Ti 16 GB with 64 GB DDR4-3600 and ComfyUI 0.50.0.
+The times are the steps alone, without loading and decoding:
+
+| Pass | Spark, 20 % | sol-attn, tau 1.3 | neither |
+|---|---|---|---|
+| First: 1280 × 704, 20 steps with the step cache | **167 s**, 11 steps computed | 181 s, 13 steps computed | not measured |
+| Second: 1920 × 1056, 2 steps | 107 s | **96 s** | 174 s |
+| Second: distance to the full calculation | **41.0 dB** | 38.1 dB | |
+
+One step is about 10 % faster with sol-attn. The first pass still takes longer, because the step cache can skip fewer steps. Side by side, face, teeth and beard look the same. So Spark stays
+preselected, and sol-attn remains there to choose (`sparse_attention="sol-attn"`).
+
+**Why summing in FP16 pays off.** GeForce cards add up matrix products in FP16 twice as fast as in FP32, and PyTorch always takes FP32 for the sums. So summing in FP16 is 1.35 times as fast and just as exact. INT8 is 2.3 times as fast,
 but the same seed then gives another picture. That is why it is a switch for images and preselected only for videos, where nothing of it is visible.
 
 ### Guide images at full attention
