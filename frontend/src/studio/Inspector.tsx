@@ -4,6 +4,7 @@
 // beim Verlassen des Feldes oder mit Enter; jede Änderung am Projekt ist ein Befehl und lässt sich rückgängig machen.
 
 import { sparkHint } from '../components/sparkHint'
+import { kernelsHint, kernelsLabel, kernelsLong, kernelsOf } from '../components/ownKernels'
 import { Fragment, useEffect, useRef, useState, type DragEvent as RDragEvent } from 'react'
 import {
   api,
@@ -1006,6 +1007,7 @@ function optionsSummary(p: StudioProject, s: StudioScene, model: ModelInfo, mode
   if (q.temporal_upscale) parts.push('48 fps')
   if (q.fast_decode) parts.push(t('schnell dekodiert', 'fast decoding'))
   if (q.sparse_attention === 'off') parts.push(t('ohne Spark', 'without Spark'))
+  if (q.own_kernels === false && model.features?.own_kernels) parts.push(t('ohne Triton', 'without Triton'))
   if (q.img_compression != null) parts.push(t(`Kompression ${q.img_compression}`, `compression ${q.img_compression}`))
   const loras = (q.loras ?? []).length + (s.lane === 'video' ? projectLooks(p, s, model, models).filter((l) => l.on).length : 0)
   if (loras) parts.push(`${loras} LoRA`)
@@ -1882,6 +1884,14 @@ function SceneFine({ p, s, model, models, update }: {
   // Entwurf zuerst (seit 1.10.0), wo das Modell in Stufen rechnet
   const draftFirst = f?.draft_stage && !noDfr
     ? <option value="draft">{t('Entwurf zuerst, dann „⇧ Final“', 'Draft first, then "⇧ Final"')}</option> : null
+  // Eigene Rechenkerne (seit 1.19.0): bei Clips unter Spark, bei Standbildern allein
+  const kernels = picture && f?.own_kernels ? (
+    <label className="st-check" title={kernelsHint(model)}>
+      <input type="checkbox" checked={params.own_kernels !== false}
+        onChange={(e) => set({ own_kernels: e.target.checked ? null : false })} />
+      <span>{kernelsLabel()}</span>
+    </label>
+  ) : null
   return (
     <>
       {mmBest && (
@@ -1942,6 +1952,7 @@ function SceneFine({ p, s, model, models, update }: {
               <span>{t('Schneller rechnen mit Spark', 'Faster with Spark')}</span>
             </label>
           )}
+          {kernels}
           {f?.img_compression != null && (
             <div className="st-field" title={t('Kompression des Startbilds, bevor LTX es animiert (0–100). Höher löst das Video stärker vom Startbild: Mit 33 statt 18 bewegte es sich an drei Fahrzeug-Einstellungen 1,3- bis 2,7-mal so stark, der Hintergrund bis 3,5-mal, ohne neue Verformungen. Hilft vor allem bei vielen bewegten Dingen im Bild. 0 hält sich am engsten an das Startbild.',
               'Compression of the start image before LTX animates it (0–100). Higher detaches the video more from the start image: with 33 instead of 18 it moved 1.3 to 2.7 times as much on three vehicle shots, the background up to 3.5 times, without new deformations. Helps most with many moving things in the picture. 0 stays closest to the start image.')}>
@@ -1964,6 +1975,7 @@ function SceneFine({ p, s, model, models, update }: {
           )}
         </>
       )}
+      {!ltx && kernels}
       {(fitting.length > 0 || loras.length > 0) && (
         <div className="st-field">
           <span>{t('LoRAs dieser Szene', 'LoRAs of this scene')}</span>
@@ -2102,6 +2114,8 @@ function generationRows(m: Record<string, any>): [string, string][] {
   else if (engine) rows.push([t('Rechenweg', 'Engine'), engine])
   if (m.computed_on) rows.push([t('Karte', 'Card'), String(m.computed_on)])  // seit 1.16.0: nur wenn es die zweite war
   if (m.decoded_on) rows.push([t('Dekodiert auf', 'Decoded on'), String(m.decoded_on)])
+  const own = kernelsOf(m)
+  if (own) rows.push([t('Rechenkerne (Triton)', 'Compute kernels (Triton)'), kernelsLong(own)])
   if (m.dit) rows.push([t('Gewichte (DiT)', 'Weights (DiT)'), String(m.dit).toUpperCase()])
   const acc: string[] = []
   if (engine === 'tela') {

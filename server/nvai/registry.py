@@ -402,12 +402,13 @@ SMALL_LTX_1080_GB = 7.5
 SMALL_LTX_SIZE = [1280, 704]
 
 
-def ltx_mp_frames(vram: float | None, model_id: str = "") -> dict[str, int] | None:
-    """Größtes Produkt aus Megapixeln und Bildern je Qualität, mit dem LTX-2.5 nicht in den Arbeitsspeicher ausweicht."""
+def ltx_mp_frames(vram: float | None, model_id: str = "", own: bool = True) -> dict[str, int] | None:
+    """Größtes Produkt aus Megapixeln und Bildern je Qualität, mit dem LTX-2.5 nicht in den Arbeitsspeicher ausweicht.
+    own=False: ohne die eigenen Rechenkerne, sie brauchen weniger Grafikspeicher als ComfyUIs Weg."""
     from . import hardware
     if not vram or vram >= LTX_FREE_GB:
         return None
-    lines = LTX_MP_FRAMES_OWN if vram >= SMALL_LTX_1080_GB and hardware.ltx_way(model_id) else LTX_MP_FRAMES
+    lines = LTX_MP_FRAMES_OWN if own and vram >= SMALL_LTX_1080_GB and hardware.ltx_way(model_id) else LTX_MP_FRAMES
     most = {k: max(0, int((vram - base) * per)) for k, (per, base) in lines.items()}
     return {**most, "dfr48": int(most["dfr"] / LTX_48_LOAD)}
 
@@ -415,6 +416,11 @@ def ltx_mp_frames(vram: float | None, model_id: str = "") -> dict[str, int] | No
 def ltx_limit(quality: Any, temporal: Any) -> str:
     """Welche der Grenzen in features.mp_frames für einen Auftrag gilt."""
     return "standard" if quality != "dfr" else "dfr48" if temporal else "dfr"
+
+
+def ltx_fits(feats: dict[str, Any], p: dict[str, Any]) -> dict[str, int]:
+    """Die Grenzen aus features für einen Auftrag: Wählt er die eigenen Rechenkerne ab (own_kernels), gelten die engeren."""
+    return (p.get("own_kernels") is False and feats.get("mp_frames_plain")) or feats.get("mp_frames") or {}
 
 
 def _small_card_presets(entry: dict[str, Any], feats: dict[str, Any]) -> dict[str, Any]:
@@ -429,6 +435,9 @@ def _small_card_presets(entry: dict[str, Any], feats: dict[str, Any]) -> dict[st
         return feats
     feats = dict(feats)
     feats["mp_frames"] = fits
+    plain = ltx_mp_frames(vram, entry["id"], own=False)
+    if plain != fits:
+        feats["mp_frames_plain"] = plain  # ohne die eigenen Rechenkerne (Auftrag mit own_kernels false)
     w, h = rec.get("size") or (0, 0)
     if rec.get("quality") != "dfr" or w * h / 1e6 * int(feats.get("default_frames") or 121) <= fits["dfr"]:
         return feats
@@ -468,6 +477,7 @@ def _features_for(entry: dict[str, Any]) -> dict[str, Any]:
       sizes               zusaetzliche, fuer dieses Modell empfohlene Formate
       prompt_hint         Kurzanleitung zum Prompt, deutsch
       placeholder         Beispielprompt
+      own_kernels         rechnet auf dieser Karte mit den eigenen Rechenkernen (Triton), je Auftrag abwählbar
     """
     wf = entry.get("workflow")
     if entry.get("kind") != "image" or wf not in workflows.IMAGE_WORKFLOWS:
@@ -523,7 +533,7 @@ def _features_for(entry: dict[str, Any]) -> dict[str, Any]:
         # Entwurf aus der ersten Stufe, „Final“ rechnet dort weiter (seit 1.10.0, drafts.py; MiniMax H3: _minimax_refine)
         if wf == "ltx25":
             feats["draft_stage"] = True
-        return _vulkan_presets(entry, _radeon_presets(entry, _small_card_presets(entry, feats)))
+        return _own_kernels(entry, _vulkan_presets(entry, _radeon_presets(entry, _small_card_presets(entry, feats))))
     d = workflows.defaults_for(wf)
     base: dict[str, Any] = {
         "steps": d["steps"], "cfg": d["cfg"], "negative_prompt": d["cfg"] > 1.0,
@@ -561,7 +571,13 @@ def _features_for(entry: dict[str, Any]) -> dict[str, Any]:
     # Aufbau nach Vorlage (seit 1.11.0): das ControlNet dieser Familie, ob es geladen ist und ob es Haltungen lesen kann
     if cn := controlnet_for(entry):
         merged["controlnet"] = {"model_id": cn["id"], "installed": is_installed(cn), "pose": optional_status(cn).get("pose", False)}
-    return _vulkan_presets(entry, merged)
+    return _own_kernels(entry, _vulkan_presets(entry, merged))
+
+
+def _own_kernels(entry: dict[str, Any], feats: dict[str, Any]) -> dict[str, Any]:
+    """features.own_kernels (seit 1.19.0): Dieses Modell rechnet hier mit eigenen Rechenkernen, der Schalter dafür gehört in die Feineinstellung."""
+    from . import own_kernels
+    return {**feats, "own_kernels": True} if own_kernels.offered(entry) else feats
 
 
 def controlnet_for(entry: dict[str, Any] | None) -> dict[str, Any] | None:

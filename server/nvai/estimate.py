@@ -174,9 +174,14 @@ def _clip_seconds(p: dict[str, Any]) -> float:
     return frames / fps if frames and fps else float(p.get("seconds") or 5.0)
 
 
+def _own(p: dict[str, Any]) -> bool:
+    """Mit den eigenen Rechenkernen? Ohne nur, wenn der Auftrag sie abwählt (own_kernels, seit 1.19.0)."""
+    return p.get("own_kernels") is not False
+
+
 def _spills(p: dict[str, Any], entry: dict[str, Any], prof: dict[str, Any]) -> bool:
     """Weicht dieser LTX-2.5-Clip auf der Karte in den Arbeitsspeicher aus (100 % Last bei einem Viertel der Leistung)?"""
-    fits = registry.ltx_mp_frames(prof.get("vram_gb"), entry["id"]) if entry.get("family") == "ltx25" and not p.get("draft") else None
+    fits = registry.ltx_mp_frames(prof.get("vram_gb"), entry["id"], _own(p)) if entry.get("family") == "ltx25" and not p.get("draft") else None
     way = registry.ltx_limit("dfr" if p.get("quality") == "dfr" or p.get("guide_asset_id") else "", p.get("temporal_upscale"))
     return bool(fits) and _mp(p) * float(p.get("frames") or 0) > fits[way]
 
@@ -192,9 +197,8 @@ def comfy_way(entry: dict[str, Any], p: dict[str, Any]) -> str:
     if entry.get("family") == longcat.FAMILY:  # Spark und Stücke nur so lang wie nötig (longcat.work)
         return "comfyui" + SPARK_RUN if _spark(p, entry) else "comfyui-2"
     way = "comfyui-2" if entry.get("family") == "ltx25" and _guided(p) else "comfyui"
-    if entry.get("family") == "ltx25":
-        way += hardware.ltx_way(entry["id"])  # seit 1.16.0 mit eigenem Dekoder und eigenen Blöcken
-    way += hardware.image_way(entry.get("id") or "", entry.get("family") or "")
+    if _own(p):  # seit 1.16.0 mit eigenem Dekoder und eigenen Blöcken; abgewählt gilt der Weg davor
+        way += hardware.ltx_way(entry["id"]) if entry.get("family") == "ltx25" else hardware.image_way(entry.get("id") or "", entry.get("family") or "")
     if lanes.pair.get():
         way += PAIR_RUN
     return way + SPARK_RUN if _spark(p, entry) else way
@@ -203,10 +207,9 @@ def comfy_way(entry: dict[str, Any], p: dict[str, Any]) -> str:
 def remote_way(entry: dict[str, Any], p: dict[str, Any], card: dict[str, Any] | None = None) -> str | None:
     """Rechenweg auf dem gemieteten Server: seine Karte, Läufe mit Spark für sich."""
     way = remote.way(card)
-    if way and entry.get("family") == "ltx25":
-        way += hardware.ltx_way(entry["id"], (card or remote.card() or {}).get("compute_cap") or 0.0)
-    elif way:
-        way += hardware.image_way(entry["id"], entry.get("family") or "", (card or remote.card() or {}).get("compute_cap") or 0.0)
+    if way and _own(p):
+        cap = (card or remote.card() or {}).get("compute_cap") or 0.0
+        way += hardware.ltx_way(entry["id"], cap) if entry.get("family") == "ltx25" else hardware.image_way(entry["id"], entry.get("family") or "", cap)
     return way + SPARK_RUN if way and _spark(p, entry) else way
 
 
@@ -235,12 +238,16 @@ def _alike(entry: dict[str, Any], p: dict[str, Any], way: str | None) -> dict[st
         out.update({alone: jobs.PAIR_LEFT} if way != alone else {alone + PAIR_RUN: 1 / jobs.PAIR_LEFT})
     if way and (entry.get("family") or "") in hardware.IMAGE_LEFT and way[-2:] in ("-b", "-d"):  # Bilder bis 1.15.0, noch ohne die eigenen Blöcke
         out[way[:-2]] = hardware.image_left(way, entry["family"], True)
+    elif way and (entry.get("family") or "") in hardware.IMAGE_LEFT and not _own(p):  # abgewählt: Läufe mit den eigenen Blöcken zählen, umgerechnet
+        out.update({way + own: 1 / hardware.image_left(way + own, entry["family"], True) for own in ("-b", "-d")})
     if entry.get("family") == "ltx25" and way and way != "tela":
         spark, now = way.endswith(SPARK_RUN), way.removesuffix(SPARK_RUN)
         names = {now: 1.0}
         for own, (left, left_fast) in _LTX_LEFT.items():
-            if now.endswith(own):  # Läufe bis 1.15.0
+            if now.endswith(own):  # Läufe bis 1.15.0 und solche, die die eigenen Kerne abwählen
                 names[now.removesuffix(own)] = left_fast if p.get("fast_decode") else left
+            elif not _own(p):
+                names[now + own] = 1 / (left_fast if p.get("fast_decode") else left)
         for name, left in names.items():
             out[name + SPARK_RUN] = left * (1.0 if spark else 1 / _spark_gain(p))
             out[name] = left * (_spark_gain(p) if spark else 1.0)
@@ -273,7 +280,7 @@ def _video_factor(p: dict[str, Any], entry: dict[str, Any] | None = None) -> tup
         # Kacheln (gemessen 5.12.2026: 0,85 und 0,72, DFR 0,9 und 0,87)
         mp = min(1.0, max(0.0, (_mp(p) - 0.9) / 1.2))  # 0 bei 720p, 1 bei 1080p
         dfr = (p.get("quality") or "standard") == "dfr"
-        if entry is not None and hardware.ltx_way(entry["id"]):
+        if entry is not None and _own(p) and hardware.ltx_way(entry["id"]):
             f *= 0.95  # der eigene Dekoder (seit 1.16.0) braucht kaum länger: 1080p 23 statt 20 s, 720p 10 statt 8 s
         elif (gpu.detect() or {}).get("vendor") == "amd":
             f *= (0.9 - 0.03 * mp) if dfr else (0.85 - 0.13 * mp)
@@ -349,7 +356,8 @@ def _image_work(p: dict[str, Any], entry: dict[str, Any] | None, mp0: float = 1.
     family = (entry or {}).get("family") or ""
     # eigene Blöcke (seit 1.16.0); auf einem gemieteten Server gilt seine Karte
     way = hardware.image_way(entry["id"], family, (remote.card() or {}).get("compute_cap") or 0.0 if remote.active() else None) if entry else ""
-    left = 1.0 if measured else hardware.image_left(way, family)
+    left = hardware.image_left(way, family)
+    left = (1.0 if _own(p) else 1.0 / left) if measured else (left if _own(p) else 1.0)
     if (entry or {}).get("family") == "flux3":
         rounds = 2 if any(p.get("outpaint") or []) else 1
         per = _area_step(mp + len(_refs(p, entry)) * _ref_mp(p, entry)) * rounds * (own or _FLUX3_STEPS) / _FLUX3_STEPS * left
@@ -566,7 +574,8 @@ def _reference(kind: str, entry: dict[str, Any], info: Any, p: dict[str, Any], p
             if not dev or hardware.int8_attention_here():  # sonst steckt der Aufschlag schon in der Messung auf dieser Karte
                 seconds *= hardware.no_int8_factor(entry["id"], entry.get("family") or "", p.get("int8_attention"))
             if entry.get("family") == "ltx25":
-                seconds *= (_spark_gain(p) if _spark(p, entry) else 1.0) * (1.0 if dev else hardware.ltx_slower(entry["id"], _guided(p)))
+                slower = hardware.ltx_slower(entry["id"], _guided(p), _own(p))
+                seconds *= (_spark_gain(p) if _spark(p, entry) else 1.0) * (slower / hardware.ltx_slower(entry["id"], _guided(p)) if dev else slower)
             if _spills(p, entry, prof):
                 seconds, rough = seconds * _SPILL, True
         if rough:

@@ -23,7 +23,7 @@ import websockets
 
 from urllib.parse import urlparse
 
-from . import cleanup, config, gpu, lanes, logtail, remote
+from . import cleanup, config, gpu, lanes, logtail, own_kernels, remote
 from .i18n import t
 
 ProgressCb = Callable[[float, str], None]
@@ -615,6 +615,7 @@ async def run_workflow(
         await radeon_kernels.ready(graph, on_progress)
     await share_ltx_times(graph)
     await quick_images(graph)
+    plain_decode(graph)
     backend = main()
     await quick_save(graph, later=on_rendered is not None and not backend.remote)
     if backend.remote:
@@ -844,6 +845,7 @@ async def _execute(
     loop = asyncio.get_running_loop()
     deadline = _Deadline(timeout, loop.time())
     begun = waits = False  # Remote-GPU: Der eigene Lauf rechnet, oder er wartet noch auf ein anderes NVAI-open
+    kernels: dict[str, bool] = {}  # welcher Teil gerade mit den eigenen Kernen rechnet (seit 1.19.0, own_kernels)
 
     async def watch(ws: Any) -> None:
         nonlocal prompt_id, last_idx, reached, sampled, begun, waits, deadline
@@ -908,7 +910,8 @@ async def _execute(
                     if sampled and node not in sampler_ids and str(
                             (workflow.get(node) or {}).get("class_type", "")) in DECODE_NODES:
                         reached = max(reached, decode_from + (1 - decode_from) * val / mx)
-                        on_progress(reached, t(f"Bilder dekodieren · {stage}", f"Decoding the frames · {stage}"))
+                        on_progress(reached, t(f"Bilder dekodieren · {stage}", f"Decoding the frames · {stage}")
+                                    + (own_kernels.MARK if kernels.get("decode") else ""))
                         continue
                     # Fortschritt anderer Knoten gehört zur laufenden Stufe
                     idx = sampler_ids.index(node) if node in sampler_ids else last_idx
@@ -918,7 +921,7 @@ async def _execute(
                         stage = t(f"Durchgang {idx + 1}/{stages} · {stage}",
                                   f"Pass {idx + 1}/{stages} · {stage}")
                     reached = max(reached, sum(shares[:idx]) + shares[idx] * val / mx)
-                    on_progress(reached, stage)
+                    on_progress(reached, stage + (own_kernels.MARK if kernels.get("steps") and node in sampler_ids else ""))
                 elif mtype == "executing" and on_progress and (
                         doing := QUIET_NODES.get(str((workflow.get(str(data.get("node"))) or {}).get("class_type", "")))):
                     reached = max(reached, decode_from if sampled else 0.0)
@@ -928,6 +931,8 @@ async def _execute(
                     texts.extend(_texts_from_output(data.get("output") or {}))
                 elif mtype == "nvai_attention":
                     _attention_reports.setdefault(str(data.get("tag") or ""), []).append(data)
+                elif mtype == "nvai_kernels":
+                    own_kernels.told(data, kernels)
                 elif mtype == "execution_error":
                     raise RuntimeError(_explain(data.get(
                         "exception_message", t("ComfyUI-Fehler", "ComfyUI error"))))
@@ -1137,7 +1142,7 @@ async def share_ltx_times(graph: dict[str, Any]) -> bool:
     Union-Control, Layout) oder einer Maske belegten sie bei 1920 × 1088 und 121 Bildern 5,8 GB, und auf 16 GB lagerte
     Windows aus. Der Graph kommt aus _fresh_outputs: geänderte Knoten werden ersetzt, nicht verändert, sonst zeigte der
     ursprüngliche (für einen zweiten Versuch) auf einen Knoten, den er nicht hat. NVAI_LTX_TIMES=0 schaltet ab.
-    Dahinter seit 1.16.0 NVAILTXFast (NVAI_LTX_BLOCKS=0 schaltet ihn ab)."""
+    Dahinter seit 1.16.0 NVAILTXFast (NVAI_LTX_BLOCKS=0 schaltet ihn ab, own_kernels=false seit 1.19.0 für einen Auftrag)."""
     if os.getenv("NVAI_LTX_TIMES") == "0" \
             or not any(str(n.get("class_type") or "").startswith(("LTX", "EmptyLTX")) for n in graph.values()):
         return False
@@ -1145,6 +1150,9 @@ async def share_ltx_times(graph: dict[str, Any]) -> bool:
     if not guiders or not await has_node(LTX_TIME_NODE):
         return False
     fast = os.getenv("NVAI_LTX_BLOCKS") != "0" and await has_node(LTX_FAST_NODE)
+    if fast and not own_kernels.wanted():
+        own_kernels.skipped()
+        fast = False
     done: dict[str, str] = {}
     for k in guiders:
         g = graph[k]
@@ -1167,12 +1175,15 @@ _IMAGE_FAST_CLIPS = ("qwen_image", "flux3", "krea2")
 
 async def quick_images(graph: dict[str, Any]) -> bool:
     """Seit 1.16.0, in run_workflow für jeden Graphen: Qwen-Image, FLUX 3 und Krea 2 rechnen ihre Blöcke mit eigenen Kernen. Der Knoten sitzt als
-    letzter vor dem Abtaster, damit er auch die LoRAs sieht. NVAI_IMAGE_FAST=0 schaltet ab."""
+    letzter vor dem Abtaster, damit er auch die LoRAs sieht. NVAI_IMAGE_FAST=0 schaltet ab, own_kernels=false (seit 1.19.0) für einen Auftrag."""
     if os.getenv("NVAI_IMAGE_FAST") == "0" or not any(
             n.get("class_type") == "CLIPLoader" and n["inputs"].get("type") in _IMAGE_FAST_CLIPS for n in graph.values()):
         return False
     users = [k for k, n in graph.items() if n.get("class_type") in ("KSampler", "SamplerCustom", "CFGGuider") and "model" in n["inputs"]]
     if not users or not await has_node(IMAGE_FAST_NODE):
+        return False
+    if not own_kernels.wanted():
+        own_kernels.skipped()
         return False
     done: dict[str, str] = {}
     for k in users:
@@ -1183,6 +1194,16 @@ async def quick_images(graph: dict[str, Any]) -> bool:
             graph[done[key]] = {"class_type": IMAGE_FAST_NODE, "inputs": {"model": src}}
         graph[k] = {**graph[k], "inputs": {**graph[k]["inputs"], "model": [done[key], 0]}}
     return True
+
+
+def plain_decode(graph: dict[str, Any]) -> bool:
+    """Eigene Kerne abgewählt (seit 1.19.0): Der Dekoder von LTX-2.5 rechnet auf ComfyUIs Weg. Ein älterer Knoten kennt die Angabe nicht
+    und übergeht sie."""
+    mine = [] if own_kernels.wanted() else [k for k, n in graph.items() if n.get("class_type") == "NVAILTXDecode"]
+    for k in mine:
+        graph[k] = {**graph[k], "inputs": {**graph[k]["inputs"], "own_kernels": False}}
+        own_kernels.skipped()
+    return bool(mine)
 
 
 SAVE_NODE = "NVAISaveVideo"

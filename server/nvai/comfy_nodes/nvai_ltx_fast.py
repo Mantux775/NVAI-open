@@ -887,6 +887,29 @@ def _kept_side(block, found):
 
 TRIAL = 16384   # so viele Felder rechnet die Probe auf beiden Wegen, genug für die sparsame Attention (ab 12 288)
 CLOSE_DB = 6.0  # so nah muss die Probe an ComfyUIs Ergebnis liegen; üblich sind 15 bis 30 dB, ein falsch übersetzter Kern lag unter 5
+REASONS = (("Punkte", "small"), ("Triton fehlt", "triton"), ("langsamer", "slower"), ("Probe", "check"), ("unendliche Werte", "check"))
+
+
+def tell(part, why=""):
+    """NVAI-open melden, wer diesen Teil rechnet (server/nvai/own_kernels.py): ohne Grund unsere Kerne, sonst ComfyUI. Stört den Lauf nie."""
+    try:
+        from server import PromptServer
+        to = PromptServer.instance
+        to.send_sync("nvai_kernels", {"part": part, "why": why and next((code for text, code in REASONS if text in why), "other")}, to.client_id)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def stand_by(model, why):
+    """Unsere Blöcke rechnen hier nicht, obwohl die Karte sie kann (Triton fehlt, Probe nicht bestanden): bei jedem Lauf melden."""
+    from comfy.patcher_extension import WrappersMP
+
+    def told(executor, *args, **kwargs):
+        tell("steps", why)
+        return executor(*args, **kwargs)
+    m = model.clone()
+    m.add_wrapper_with_key(WrappersMP.OUTER_SAMPLE, "nvai_fast", told)
+    return m
 
 
 class Job:
@@ -895,7 +918,13 @@ class Job:
     unseren Blöcken (fresh): ComfyUI hebt den Knoten zwischen zwei Aufträgen auf."""
 
     def __init__(self, name):
-        self.name, self.told, self.off = name, set(), ""
+        self.name, self.told, self.off, self.said = name, set(), "", set()
+
+    def say(self, why=""):
+        """Je Lauf einmal melden, wer die Blöcke rechnet; ändert es sich unterwegs, noch einmal"""
+        if why not in self.said:
+            self.said.add(why)
+            tell("steps", why)
 
     def __call__(self, executor, *args, **kwargs):
         out = executor(*args, **kwargs)
@@ -907,7 +936,7 @@ class Job:
         return executor(*args, **kwargs)
 
     def fresh(self, executor, *args, **kwargs):
-        self.off = ""
+        self.off, self.said = "", set()
         return executor(*args, **kwargs)
 
     def around(self, model):
@@ -949,11 +978,13 @@ class Swap:
             why = STATE["off"] or self.job.off or self.fast.unfit(args)
             with self.fast.side:
                 if why:
+                    self.job.say(why)
                     if why not in self.job.told:
                         self.job.told.add(why)
                         LOG.info("NVAILTXFast: %s, ComfyUI rechnet wie bisher", why)
                     return self.theirs(args, extra)
                 if (self.fast.kind, self.fast.side.ranks) in STATE["proven"]:
+                    self.job.say()
                     try:
                         return {"img": self.fast(args)}
                     except mm.InterruptProcessingException:
@@ -1058,6 +1089,7 @@ class Swap:
         del before, out
         with aside():  # auch die Drehtabellen der Probe zurückgeben
             pass
+        self.job.say(STATE["off"])
         if STATE["off"]:
             LOG.warning("NVAILTXFast: rechnet nicht mit (%s), ComfyUI übernimmt", STATE["off"])
             return self.theirs(args, extra)
@@ -1068,10 +1100,6 @@ def unfit(model):
     """Warum der schnelle Weg hier nicht geht, sonst leer"""
     if os.getenv("NVAI_LTX_BLOCKS") == "0":
         return "abgeschaltet"
-    if triton is None:
-        return "Triton fehlt"
-    if STATE["off"]:
-        return STATE["off"]
     if not torch.cuda.is_available():
         return "keine Grafikkarte"
     if on_radeon():
@@ -1086,7 +1114,7 @@ def unfit(model):
             return "kein LTX-2.x mit Ton"
     except Exception as exc:  # noqa: BLE001 — eine ComfyUI-Fassung mit anderem Aufbau
         return f"{type(exc).__name__}: {exc}"
-    return ""
+    return "Triton fehlt" if triton is None else STATE["off"]
 
 
 class NVAILTXFast:
@@ -1103,7 +1131,7 @@ class NVAILTXFast:
         why = unfit(model)
         if why:
             LOG.info("NVAILTXFast: %s, ComfyUI rechnet wie bisher", why)
-            return (model,)
+            return (stand_by(model, why) if why in ("Triton fehlt", STATE["off"]) else model,)
         m, job, taken = model.clone(), Job("NVAILTXFast"), 0
         for i, block in enumerate(m.get_model_object("diffusion_model").transformer_blocks):
             swap = Swap(block, job)

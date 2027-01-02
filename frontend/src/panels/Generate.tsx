@@ -1,5 +1,6 @@
 import { LinkText } from '../components/LinkText'
 import { sparkHint } from '../components/sparkHint'
+import { KernelNote, kernelsHint, kernelsLabel, kernelsOf } from '../components/ownKernels'
 import { Fragment, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react'
 
 /** Bildraster mit eigenem Scrollbereich: Ist es am Ende, scrollt das Mausrad die Seite weiter. Sonst hält Chrome die
@@ -242,6 +243,8 @@ interface Kept {
   seconds?: number
   vidSize?: ModelSize; ltxSeconds?: number; ltxFps?: number; fps?: number; frames?: number
   sparse?: SparseAttention | ''; int8?: boolean; stepCache?: boolean
+  /** eigene Rechenkerne (Triton), nur wenn abgewählt */
+  kernels?: boolean
   /** Das Format wurde selbst gewählt (nicht von der Vorwahl des Modells) */
   chosen?: boolean
 }
@@ -568,6 +571,8 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   const [mmFormat, setMmFormat] = useState(true)
   const [int8, setInt8] = useState(false)
   const [stepCache, setStepCache] = useState(false)
+  // Eigene Rechenkerne (Triton, seit 1.19.0): Vorgabe an, je Modell abwählbar
+  const [kernels, setKernels] = useState<{ image: boolean; video: boolean }>({ image: true, video: true })
   // "Prompt ausbauen": vorheriger Prompt zum Zurücknehmen, Laufzeit der letzten Runde
   const [expanding, setExpanding] = useState(false)
   const [promptBefore, setPromptBefore] = useState<string | null>(null)
@@ -1228,15 +1233,16 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     if (last === next.id) return
     if (last) {
       keptFor.current[`${m}:${last}`] = m === 'image'
-        ? { imgSize, batch, cfg, sampler, scheduler, chosen: sizeChosen.current.image }
+        ? { imgSize, batch, cfg, sampler, scheduler, kernels: kernels.image, chosen: sizeChosen.current.image }
         : m === 'audio' ? { seconds }
-          : { vidSize, ltxSeconds, ltxFps, fps, frames, sparse, int8, stepCache, chosen: sizeChosen.current.video }
+          : { vidSize, ltxSeconds, ltxFps, fps, frames, sparse, int8, stepCache, kernels: kernels.video, chosen: sizeChosen.current.video }
     }
     presetFor.current[m] = next.id
     const own = keptFor.current[`${m}:${next.id}`]
     const f = next.features
     const rec = f?.recommended
     const [w, h] = rec?.size ?? [0, 0]
+    if (m !== 'audio') setKernels((k) => ({ ...k, [m]: own?.kernels ?? true }))
     if (m === 'image') {
       const list = imageSizesFor(next)
       const preset = list.find((s) => s.w === w && s.h === h)
@@ -2579,6 +2585,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
           reference_asset_ids: noRefs ? [] : refs,
           reference_megapixels: refMp,
           upsample_prompt: feat?.upsampler ? upsample : null,
+          ...(feat?.own_kernels && !kernels.image ? { own_kernels: false } : {}),
           // Beim Erweitern gehen Figuren nicht mit, auch nicht ihre LoRAs
           loras: [...activeLoras, ...(extending ? [] : castRefs?.loras ?? []).filter((l) => !activeLoras.some((a) => a.model_id === l.model_id))],
         },
@@ -2654,6 +2661,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
           sparse_attention: sparse && vfeat?.sparse_attention?.includes(sparse) ? sparse : null,
           int8_attention: vfeat?.int8_attention ? int8 : null,
           step_cache: vfeat?.step_cache ? stepCache : null,
+          ...(vfeat?.own_kernels && !kernels.video ? { own_kernels: false } : {}),
           // MiniMax-Format (seit 1.9.14): nur ausdrücklich aus schicken, sonst wandelt der Server um
           minimax_format: mmFl2va && !mmFormat ? false : null,
           ...(vfeat?.refine ? { quality: effRefine ? 'refine' as const : 'standard' as const } : {}),
@@ -4355,9 +4363,11 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
   // ein Hinweis unter den Chips, mit Knopf zurück aufs sichere Format
   const sizeCaution = () => {
     // Zu lang für den Grafikspeicher dieser Karte (features.mp_frames, seit 1.10.0)
-    const fits = isLtx25 && way !== 'extend' && !effAudio && !effAuto ? vfeat?.mp_frames : undefined
+    const fits = isLtx25 && way !== 'extend' && !effAudio && !effAuto
+      ? (!kernels.video && vfeat?.mp_frames_plain) || vfeat?.mp_frames : undefined
     const mp = (vidSize.w * vidSize.h) / 1e6
-    const room = (effQuality !== 'dfr' ? fits?.standard : effTemporal ? fits?.dfr48 ?? fits?.dfr : fits?.dfr) ?? 0
+    const roomOf = (f?: typeof fits) => (effQuality !== 'dfr' ? f?.standard : effTemporal ? f?.dfr48 ?? f?.dfr : f?.dfr) ?? 0
+    const room = roomOf(fits)
     if (mode === 'video' && fits && mp * ltxFrames > room) {
       const secs = Math.floor(room / mp / ltxFps)
       return (
@@ -4368,6 +4378,11 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
             + 'beyond that it takes many times longer.')}{' '}
           {secs >= 1 && (
             <button className="link-btn" onClick={() => setLtxSeconds(secs)}>{t(`Auf ${secs} s kürzen`, `Shorten to ${secs} s`)}</button>
+          )}
+          {!kernels.video && mp * ltxFrames <= roomOf(vfeat?.mp_frames) && (
+            <>{secs >= 1 ? ' · ' : ''}<button className="link-btn" title={kernelsHint(selected)} onClick={() => setKernels((k) => ({ ...k, video: true }))}>
+              {t('Mit Triton rechnen (braucht weniger)', 'Compute with Triton (needs less)')}
+            </button></>
           )}
           {effQuality === 'dfr' && mp * ltxFrames <= fits.standard && (
             <>{secs >= 1 ? ' · ' : ''}<button className="link-btn" onClick={() => {
@@ -4639,6 +4654,8 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
     mode === 'image' && cfg && !isFixed('cfg') ? `CFG ${cfg}` : '',
     mode === 'image' && sampler && !isFixed('sampler') ? sampler : '',
     mode === 'image' && scheduler && !isFixed('scheduler') ? scheduler : '',
+    (mode === 'image' && feat?.own_kernels && !kernels.image) || (mode === 'video' && vfeat?.own_kernels && !kernels.video)
+      ? t('ohne Triton', 'without Triton') : '',
     mode === 'video' && isLtx25 && ltxFps !== 24 ? `${ltxFps} fps` : '',
     mode === 'video' && vfeat?.img_compression != null && imgComp != null && imgComp !== vfeat.img_compression
       ? t(`Kompression ${imgComp}`, `compression ${imgComp}`) : '',
@@ -4680,6 +4697,12 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
           )}
         </div>
         {mode === 'image' && imageFine()}
+        {mode === 'image' && feat?.own_kernels && (
+          <label className="check" title={kernelsHint(selected)}>
+            <input type="checkbox" checked={kernels.image} onChange={(e) => setKernels((k) => ({ ...k, image: e.target.checked }))} />
+            {kernelsLabel()}
+          </label>
+        )}
         {mode === 'image' && maxRefs > 0 && (
           <div className="row"><label title={t('Jedes Referenzbild verlängert die Rechnung; mit drei Referenzen in 1920 × 1088 dauerte es mit 1 MP je Bild 86 s, mit 0,5 MP 49 s bei praktisch gleichem Bild. Automatisch nimmt 0,5 MP für neue Bilder aus Referenzen und 1 MP beim Bearbeiten, Füllen und Erweitern, wo das Ausgangsbild selbst die erste Referenz ist.',
             'Each reference image lengthens the computation; with three references at 1920 × 1088 it took 86 s at 1 MP each and 49 s at 0.5 MP for practically the same picture. Automatic uses 0.5 MP for new images made from references and 1 MP when editing, filling or extending, where the source image itself is the first reference.')}>
@@ -4700,7 +4723,7 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
               onChange={(e) => setImgComp(e.target.value === '' ? null : Math.max(0, Math.min(100, Math.round(Number(e.target.value)))))} />
           </label></div>
         )}
-        {mode === 'video' && ((vfeat?.sparse_attention?.length ?? 0) > 0 || vfeat?.int8_attention || vfeat?.step_cache) && (
+        {mode === 'video' && ((vfeat?.sparse_attention?.length ?? 0) > 0 || vfeat?.int8_attention || vfeat?.step_cache || vfeat?.own_kernels) && (
           <div className="accel-row">
             <span className="muted small">{t('Beschleuniger', 'Speed-up')}</span>
             {(vfeat?.sparse_attention?.length ?? 0) > 0 && (
@@ -4723,6 +4746,12 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
                 'Predicts about every second step from the previous ones instead of computing it. Measured for 5.2 s of video: 4:19 instead of 7:05 min, with an equivalent picture. Works from 10 steps on and not with turbo LoRAs.')}>
                 <input type="checkbox" checked={stepCache} onChange={(e) => setStepCache(e.target.checked)} />
                 {t('Schritt-Cache', 'Step cache')}
+              </label>
+            )}
+            {vfeat?.own_kernels && (
+              <label className="check" title={kernelsHint(selected)}>
+                <input type="checkbox" checked={kernels.video} onChange={(e) => setKernels((k) => ({ ...k, video: e.target.checked }))} />
+                {kernelsLabel()}
               </label>
             )}
           </div>
@@ -5706,6 +5735,8 @@ export function GeneratePanel({ health, event, downloads, modelsVersion = 0, onS
                       <OutputBadge model={models.find((m) => m.id === a.model_id && m.output_badge)
                         ?? models.find((m) => m.id === a.meta?.badge_model)} />{' '}
                       {resultSeeds.length > 1 && a.meta.seed != null && <><SeedCopy seed={a.meta.seed} />{' · '}</>}
+                      {/* bei Videos steht es in der Zeile unter dem Abspieler (AssetView) */}
+                      {a.kind === 'image' && kernelsOf(a.meta) && <><KernelNote kernels={kernelsOf(a.meta)} />{' · '}</>}
                       <a href={a.url} download>{t('Download', 'Download')}</a>
                       {/* Mehrere Bilder: Mit welchem es weitergeht, wählt man hier (Vorgabe das erste) */}
                       {typeof a.meta.rank === 'number' && (

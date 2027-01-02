@@ -2,6 +2,7 @@ import type { Asset } from '../api'
 import { stagedDraft } from '../flow/generate/plan'
 import { t } from '../i18n'
 import { MeshView } from './MeshView'
+import { KernelNote, kernelsOf } from './ownKernels'
 import { useRef } from 'react'
 import { useVideoStill } from './VideoStill'
 
@@ -52,7 +53,7 @@ export function AssetView({ asset, compact = false }: { asset: Asset; compact?: 
         {!compact && (
           <div className="muted small">
             {stagedDraft(asset) ? `${t('Entwurf', 'Draft')} · ` : ''}{asset.meta.width}×{asset.meta.height} · {asset.meta.frames} Frames ·{' '}
-            {asset.meta.fps} fps · {asset.meta.duration_s} s
+            {asset.meta.fps} fps · {asset.meta.duration_s} s{kernelsOf(asset.meta) && ' · '}<KernelNote kernels={kernelsOf(asset.meta)} />
           </div>
         )}
       </div>

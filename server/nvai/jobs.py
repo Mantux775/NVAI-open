@@ -28,7 +28,7 @@ import httpx
 from . import nodepacks  # noqa: E402  (Layout-To-Render: Knoten bei Bedarf von GitHub)
 from . import (attention, awake, cleanup, clip_info, comfy, config, db, drafts, failure, flux3_prompt, gpu, i18n, imagesize, kandinsky6, lanes, logtail, longcat, magi2,
                loras, mesh_workers,
-               minimax, preselect, prompt_targets, registry, remote, resume, sdcpp, vram_guard, workflows)
+               minimax, own_kernels, preselect, prompt_targets, registry, remote, resume, sdcpp, vram_guard, workflows)
 
 # Modellname in der Sprache der Anfrage (catalog_en.py), fuer Meldungen und Asset-Meta.
 _name = registry.display_name
@@ -65,7 +65,7 @@ _release: dict[str, asyncio.Event] = {}  # Auftrag der Hauptspur → „der näc
 _main_card: asyncio.Lock | None = None  # wer auf der Hauptkarte rechnet; ein zurückkommender Auftrag stellt sich an
 _returning: set[str] = set()  # Dekodieren drüben gescheitert: wartet wieder auf die Hauptkarte
 _parked: str | None = None  # Latent gesichert, wartet auf die zweite Karte (höchstens eins, _second_turn)
-_decode_rate: dict[tuple[bool, bool], float] = {}  # gemessen: (zweite Karte, schnelles Dekodieren) -> Sekunden je Million Bildpunkte
+_decode_rate: dict[tuple[bool, bool | str], float] = {}  # gemessen: (zweite Karte, womit: _decoder) -> Sekunden je Million Bildpunkte
 _decode_until: tuple[str, float, float] | None = None  # Auftrag, Beginn und erwartetes Ende (monotonic) des Dekodierens dort
 # Sprachmodell auf der zweiten Karte (seit 1.16.0): der Auftrag, dessen Prompt dort gerade gelesen wird, und die wartenden Bilder, deren
 # Prompt schon vorab gelesen wird
@@ -461,6 +461,7 @@ async def _run_one(job_id: str) -> None:
     _keep_seed(job)
     _mark_card(job)
     cleanup.begin()
+    own_kernels.begin(job.params)
     try:
         # Der Rechner steht für den ganzen Auftrag fest (seit 1.12.0). Ein Download läuft dort, wo er bestellt wurde.
         where = None if remote.runs_here(job.kind) else job.params.get("server_id") if job.kind == "download" else remote.active_id()
@@ -710,15 +711,21 @@ DECODE_S_MPX, PLAIN_DECODE_S_MPX, SMALL_TILES, SECOND_START_S = 0.1, 0.3, 1.45, 
 FAST_DECODE_S_MPX = 0.08  # „Schnell dekodieren“ kommt ohne Kacheln aus, auch in 8 GB: 121 Bilder rund 19 s
 
 
+def _decoder(p: dict[str, Any]) -> bool | str:
+    """Womit ein Clip dekodiert wird: True das Faltungs-VAE („schnell“), False der genaue Dekoder mit den eigenen Kernen, "plain" derselbe ohne
+    sie (abgewählt, seit 1.19.0). Jeder Weg hat seine eigene gemessene Zeit."""
+    return True if p.get("fast_decode") else "plain" if p.get("own_kernels") is False else False
+
+
 def _decode_s(p: dict[str, Any], second: bool) -> float:
     """Wie lange eine Karte diesen Clip dekodiert: nach dem vorigen Clip, sonst nach ihrer Stärke."""
-    rate = _decode_rate.get((second, bool(p.get("fast_decode"))))
+    rate = _decode_rate.get((second, _decoder(p)))
     if rate is None:
         from . import hardware
         with lanes.on_second() if second else contextlib.nullcontext():
             prof, cap = hardware.profile(), gpu.compute_cap() or 0.0
         speed = max(0.1, hardware.speed_for(prof, "ltx25"))
-        if not p.get("fast_decode") and cap >= 8.0:
+        if _decoder(p) is False and cap >= 8.0:
             rate = DECODE_S_MPX / speed  # die RTX 4060 schafft 0,53 der RTX 5060 Ti (44 und 23 s, 31.12.2026)
         else:
             rate = FAST_DECODE_S_MPX if p.get("fast_decode") else PLAIN_DECODE_S_MPX * (SMALL_TILES if (prof.get("vram_gb") or 16) < 12 else 1)
@@ -876,7 +883,7 @@ async def _run_split(job: Job, ctx: JobContext, entry: dict[str, Any], parts: tu
                 comfy.set_loaded_model(f"{_name(entry)} · VAE")
                 started = time.monotonic()
                 paths = await comfy.run_workflow(rest, on_progress=on_progress, timeout=timeout, masters=masters)
-                _decode_rate[True, bool(p.get("fast_decode"))] = (time.monotonic() - started) / _clip_mpx(p)
+                _decode_rate[True, _decoder(p)] = (time.monotonic() - started) / _clip_mpx(p)
             return paths, {**meta, "decoded_on": gpu.detect().get("name")}, spent + time.monotonic() - begun
         except asyncio.CancelledError:
             raise
@@ -899,7 +906,7 @@ async def _run_split(job: Job, ctx: JobContext, entry: dict[str, Any], parts: tu
         on_rendered()
     paths = await comfy.run_workflow(rest, on_progress=on_progress, timeout=timeout, masters=masters, on_rendered=rendered)
     took = took or time.monotonic() - begun
-    _decode_rate[False, bool(p.get("fast_decode"))] = took / _clip_mpx(p)
+    _decode_rate[False, _decoder(p)] = took / _clip_mpx(p)
     return paths, meta, spent + took
 
 
@@ -2354,6 +2361,7 @@ def _store_assets(job: Job, entry: dict[str, Any], paths: list[Path], seed: int,
             "negative_prompt": p.get("negative_prompt", ""),
             **({"ignored": ignored} if ignored else {}),
             "model_name": _name(entry),
+            **own_kernels.meta(entry),  # wer gerechnet hat: eigene Kerne oder ComfyUI (seit 1.19.0)
             **extra_meta,
             **badge,
         }

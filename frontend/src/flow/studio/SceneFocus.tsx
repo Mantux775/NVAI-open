@@ -10,6 +10,7 @@ import { ErrorText } from '../../components/ErrorText'
 import { locale, t } from '../../i18n'
 import { CompareStage, comparableMedia, type CompareItem } from '../../components/CompareStage'
 import { VideoStill } from '../../components/VideoStill'
+import { KernelBadge, KernelNote, kernelsOf, kernelsTitle } from '../../components/ownKernels'
 import { RemoteTag } from '../../components/RemoteGpu'
 import { currentPhase, decoding, isActive, remainingSeconds, useJob, useNow } from '../jobs'
 import { ModelNeed } from '../ModelNeed'
@@ -106,7 +107,7 @@ function RunNote({ jobId, fallback, expected, what }: { jobId?: string; fallback
   return (
     <div className="flow-note small sf-run" aria-live="polite">
       <div className="sf-run-line">
-        <span>{what ? `${what}: ` : ''}{label}</span>
+        <span>{what ? `${what}: ` : ''}{label}{phase === 'run' && <KernelBadge stage={job?.stage} />}</span>
         <span className="sf-run-left">{fmtLeft(left)}</span>
       </div>
       <div className="flow-bar"><i style={{ width: `${!job || phase === 'run' ? pct : phase === 'save' ? 100 : 0}%` }} /></div>
@@ -603,6 +604,7 @@ function TakeViewer({ p, s, index, onIndex, onPick, onClose }: {
           {t('Take', 'Take')} {takeLetter(index)}
           <span className="muted"> · {index + 1}/{s.takes.length}</span>
           {sel && !open && <span className="flow-chip ok st-tv-chip">{t('gewählt', 'chosen')}</span>}
+          <KernelNote chip kernels={kernelsOf(a?.made)} />
         </p>
         {lines.length > 0 && (
           <ul className="st-take-lines small">
@@ -683,6 +685,8 @@ export function SceneTakes({ p, s, attention, onPick, onCheck, onExtend }: {
             ⤢ {t('Erweitern', 'Extend picture')}
           </button>
         )}
+        {/* Womit der gewählte Take gerechnet ist (seit 1.19.0) */}
+        {s.take && <KernelNote chip kernels={kernelsOf(p.assets[s.take]?.made)} />}
       </div>
       {s.takes.length === 0 && (
         <p className="muted small">{t('Noch keine. Erzeugen oder ein Asset aus der Medienleiste auf die Szene ziehen.', 'None yet. Generate, or drag an asset from the media bin onto the scene.')}</p>
@@ -698,7 +702,7 @@ export function SceneTakes({ p, s, attention, onPick, onCheck, onExtend }: {
             return (
               <button key={id} type="button" className={`st-take${sel ? ' st-sel' : ''}`}
                 onClick={(e) => { if (e.detail < 2) pickSoon(id) }} onDoubleClick={() => viewNow(i)}
-                title={[head, ...lines.map((l) => `${l.warn ? '⚠' : 'ⓘ'} ${l.text}`)].filter(Boolean).join('\n')}>
+                title={[head, kernelsOf(a?.made) && kernelsTitle(kernelsOf(a?.made)!), ...lines.map((l) => `${l.warn ? '⚠' : 'ⓘ'} ${l.text}`)].filter(Boolean).join('\n')}>
                 {!a ? <span className="warn-text small">{t('Datei fehlt', 'file missing')}</span>
                   : comparableMedia(a) === 'image' ? <img src={a.url} alt="" /> : comparableMedia(a) === 'video' ? <VideoStill url={a.preview ?? a.url} /> : <span>♪</span>}
                 <span className="small">{takeLetter(i)}{sel ? ` · ${t('gewählt', 'chosen')}` : ''}</span>

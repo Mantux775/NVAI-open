@@ -5,6 +5,7 @@ import { jobKindLabel, textTaskLabel, usesGpuQueue } from './jobKinds'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, type StudioChangedEvent, type StudioProject } from '../api'
 import { errorParts } from '../components/ErrorText'
+import { withKernels } from '../components/ownKernels'
 import { t } from '../i18n'
 import { estimateApi, type Estimate } from './estimate'
 import { cardView, sceneRef } from './studio/logic'
@@ -211,7 +212,7 @@ export function JobDock({ open, pinned = false, onClose, onShow, tab, studioEven
     const ph = currentPhase(j)
     rows.push({
       key: j.id, state: 'run', label: l.label, title: l.title, job: j, cancel: true,
-      sub: [ph === 'run' && pct > 2 ? `${pct} %` : phaseText(j), fmtLeft(left), second && t('zweite Karte', 'second card'), !!j.params?.both_cards && t('beide Karten', 'both cards')].filter(Boolean).join(' · '),
+      sub: [ph === 'run' && pct > 2 ? `${pct} %` : phaseText(j), fmtLeft(left), ph === 'run' && withKernels(j.stage) && 'Triton', second && t('zweite Karte', 'second card'), !!j.params?.both_cards && t('beide Karten', 'both cards')].filter(Boolean).join(' · '),
     })
   }
   for (const j of queued) {

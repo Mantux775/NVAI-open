@@ -1,5 +1,5 @@
 {
- "id": "81a50c8f-225b-4732-b124-832fd19dcc88",
+ "id": "3a8d1ff5-7cee-4fc0-9796-07befc15fb6a",
  "revision": 0,
  "last_node_id": 72,
  "last_link_id": 36,
@@ -1391,7 +1391,7 @@
    ],
    "size": [
     360,
-    140
+    150
    ],
    "flags": {},
    "order": 26,
@@ -1438,6 +1438,16 @@
       "name": "temporal_size"
      },
      "link": null
+    },
+    {
+     "localized_name": "own_kernels",
+     "name": "own_kernels",
+     "shape": 7,
+     "type": "BOOLEAN",
+     "widget": {
+      "name": "own_kernels"
+     },
+     "link": null
     }
    ],
    "outputs": [
@@ -1454,12 +1464,14 @@
    "widgets_values": [
     768,
     128,
-    0
+    0,
+    true
    ],
    "widgets_values_named": {
     "tile_size": 768,
     "overlap": 128,
-    "temporal_size": 0
+    "temporal_size": 0,
+    "own_kernels": true
    },
    "color": "#1f5c3a",
    "bgcolor": "#2b7a4e"
@@ -1469,7 +1481,7 @@
    "type": "LTXVAudioVAEDecode",
    "pos": [
     2190,
-    362
+    372
    ],
    "size": [
     360,
@@ -1511,7 +1523,7 @@
    "type": "CreateVideo",
    "pos": [
     2190,
-    488
+    498
    ],
    "size": [
     360,
@@ -1617,7 +1629,7 @@
    "type": "SaveVideo",
    "pos": [
     2190,
-    718
+    728
    ],
    "size": [
     360,
@@ -1774,10 +1786,10 @@
    "outputs": [],
    "title": "Read me",
    "widgets_values": [
-    "**LTX-2.5 with compute kernels** (text to video with sound, 1280 x 704, 5 seconds, two passes)\n\nThe two green nodes are the kernels. Everything else is part of ComfyUI 0.50.\n\n- **NVAILTXFast** sits behind the LoRAs, as the last node before the guider. To compare, select it and press Ctrl+B (bypass).\n- **NVAILTXDecode** replaces \"VAE Decode\". Leave its settings as they are.\n- RTX 50: the nvfp4 file. RTX 30 and 40: pick the int8 or w4a8 file under \"Load Diffusion Model\".\n- Other size: width and height of pass 1 are half of the finished clip, in steps of 32. Length: 8n+1 frames, the same number in both \"Empty\" nodes.\n\nGuide: https://github.com/Mantux775/NVAI-open/blob/main/docs/KERNELS.md"
+    "**LTX-2.5 with compute kernels** (text to video with sound, 1280 x 704, 5 seconds, two passes)\n\nThe two green nodes are the kernels. Everything else is part of ComfyUI 0.50.\n\n- **NVAILTXFast** sits behind the LoRAs, as the last node before the guider. To compare, select it and press Ctrl+B (bypass).\n- **NVAILTXDecode** replaces \"VAE Decode\". To compare, switch **own_kernels** off there. Leave its other settings as they are.\n- RTX 50: the nvfp4 file. RTX 30 and 40: pick the int8 or w4a8 file under \"Load Diffusion Model\".\n- Other size: width and height of pass 1 are half of the finished clip, in steps of 32. Length: 8n+1 frames, the same number in both \"Empty\" nodes.\n\nGuide: https://github.com/Mantux775/NVAI-open/blob/main/docs/KERNELS.md"
    ],
    "widgets_values_named": {
-    "text": "**LTX-2.5 with compute kernels** (text to video with sound, 1280 x 704, 5 seconds, two passes)\n\nThe two green nodes are the kernels. Everything else is part of ComfyUI 0.50.\n\n- **NVAILTXFast** sits behind the LoRAs, as the last node before the guider. To compare, select it and press Ctrl+B (bypass).\n- **NVAILTXDecode** replaces \"VAE Decode\". Leave its settings as they are.\n- RTX 50: the nvfp4 file. RTX 30 and 40: pick the int8 or w4a8 file under \"Load Diffusion Model\".\n- Other size: width and height of pass 1 are half of the finished clip, in steps of 32. Length: 8n+1 frames, the same number in both \"Empty\" nodes.\n\nGuide: https://github.com/Mantux775/NVAI-open/blob/main/docs/KERNELS.md"
+    "text": "**LTX-2.5 with compute kernels** (text to video with sound, 1280 x 704, 5 seconds, two passes)\n\nThe two green nodes are the kernels. Everything else is part of ComfyUI 0.50.\n\n- **NVAILTXFast** sits behind the LoRAs, as the last node before the guider. To compare, select it and press Ctrl+B (bypass).\n- **NVAILTXDecode** replaces \"VAE Decode\". To compare, switch **own_kernels** off there. Leave its other settings as they are.\n- RTX 50: the nvfp4 file. RTX 30 and 40: pick the int8 or w4a8 file under \"Load Diffusion Model\".\n- Other size: width and height of pass 1 are half of the finished clip, in steps of 32. Length: 8n+1 frames, the same number in both \"Empty\" nodes.\n\nGuide: https://github.com/Mantux775/NVAI-open/blob/main/docs/KERNELS.md"
    },
    "color": "#432",
    "bgcolor": "#653"
@@ -2141,7 +2153,7 @@
     2170,
     -60,
     400,
-    1128
+    1138
    ],
    "color": "#3f4a5a",
    "flags": {}

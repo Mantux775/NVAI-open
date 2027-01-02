@@ -166,9 +166,9 @@ Passt etwas nicht, rechnet ComfyUI wie gewohnt, deinen Clip bekommst du also imm
 kleinen. Mit meinem i7-14700K braucht das Beispiel dann 45 statt etwa 37 s. Öffne den Task-Manager, Reiter **Details**, Rechtsklick auf `python.exe`,
 **Zugehörigkeit festlegen**, und lass nur die großen Kerne angehakt: CPU 0 bis 15 bei 8 großen Kernen, CPU 0 bis 11 bei 6. Das gilt, bis du ComfyUI schließt.
 
-**Mit und ohne:** `NVAILTXFast` oder `NVAIImageFast` auswählen und mit Strg+B überspringen, statt `NVAILTXDecode` wieder „VAE Decode“ nehmen. Oder ComfyUI mit der
+**Mit und ohne:** `NVAILTXFast` oder `NVAIImageFast` auswählen und mit Strg+B überspringen, in `NVAILTXDecode` den Schalter `own_kernels` ausmachen. Oder ComfyUI mit der
 Umgebungsvariable `NVAI_LTX_FAST=0` (Decoder), `NVAI_LTX_BLOCKS=0` (Rechenschritte von LTX-2.5) oder `NVAI_IMAGE_FAST=0` (Bilder) starten. Zum Entfernen die drei
-Dateien löschen.
+Dateien löschen. In NVAI-open ist es ein Haken in der Feineinstellung: „Eigene Rechenkerne (Triton)“.
 
 ## Was der Decoder tut
 

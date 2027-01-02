@@ -247,6 +247,7 @@ English page (since 1.7.0).
 | LTX-2.5 on a Radeon | leave size and quality empty (1280 × 704 standard); `features.size_caution.max` names the largest size that ran safely; with an end image or a loop NVAI-open splits the masked attention (since 1.9.8, result meta `masked_attention_chunks`) | a 1080p run ended in a Windows crash on an RX 9060 XT (the PC was overclocked then and has run stably since without it; 1080p not retested); a loop there stopped with "CUDA error: invalid argument" in the masked attention (9.7 billion mask elements per call, over 2³¹); split into pieces under 2³⁰ it is the same result (checked against the unsplit call: bf16 rounding only), not yet measured on a Radeon |
 | Faster video in 1080p | leave `int8_attention` empty: preselected for LTX-2.5 on NVIDIA cards from the RTX 20 series | 1080p 5 s in 168 instead of 209 s, a loop 78 instead of 94 s; same faces, framing, sharpness and motion |
 | Faster still with LTX-2.5 (RTX 30 and newer) | leave `sparse_attention` empty: Spark is preselected since 1.14.0, `"off"` computes without it; since 1.16.0 also with an end image, a loop and 48 fps | 1080p on an RTX 5060 Ti, DFR: 5 s in 107 instead of 140 s, more on longer clips. On an RTX 4080 SUPER with 32 GB 10 s with DFR in 246 instead of 331 s, 15 s in one piece in 367 s. The picture was equivalent in six comparisons |
+| Own compute kernels (Triton) for LTX-2.5, Qwen-Image, FLUX 3 and Krea 2 | nothing to set: on wherever `features.own_kernels` is true. The result says what ran (`own_kernels`: `steps`, `decode`, `why`). `own_kernels=False` computes without them, only for a comparison (since 1.19.0) | 5 s at 1080p in 107 instead of 188 s, a Krea 2 picture in 10.5 instead of 15.3 s, as accurate as ComfyUI's way; without them the same seed gives the same scene with other details, for images another picture of it |
 | Video memory during a long render | keep browser tabs that play or show many videos closed (since 1.9.2 the Studio and History show still pictures instead of video previews) | the same 1080p DFR clip took 164 s with the card free and 328 s while a browser held 3–5 GB; one video preview held about 32 MB, 60 of them 2.4 GB |
 | Long video render | `generate_video(wait=False)`, then `job_status(job_id, wait_s=600)` | 1080p DFR: 5 s about 5–7 min on 16 GB; a blocking call returns `pending`, never resubmit |
 | Fixed framing | "Static camera, a locked-off medium shot; the framing stays exactly as in the first frame."; if it must hold, an end image too | "stays still" pushed in to an extreme close-up; the prompt alone pushed in 3 of 3 times |
@@ -481,6 +482,7 @@ instead of four calls.
 |---|---|
 | Qwen's native sizes | final assets with Qwen; more detail at twice the time |
 | `hires=True` | hands, faces, fine technical detail (not FLUX 3); about 50 % more time |
+| `own_kernels=False` | only for a comparison (since 1.19.0): Qwen-Image, FLUX 3 and Krea 2 then compute without NVAI-open's own kernels (Triton), as accurate, in 1.3 to 1.5 times the time; the result's `own_kernels` says what ran |
 | `reference_asset_ids` | FLUX 3: change an almost-right image in a targeted way |
 | `image_asset_id` + `denoise` | other models: refine an almost-right image (0.3 gentle, 0.5 clear). Leave the seed free: the seed of the source image puts the same noise on it twice and gave a grainy sky and frayed edges, so since 1.10.0 NVAI-open then counts on by 1000 (`meta.seed` tells which was used) |
 | `mask_asset_id` + `denoise=1.0` | regenerate one area (white = new). Qwen replaced lettering cleanly; FLUX 3 fills through a greyed reference (`features.mask == "reference"`): good for removing and adding, to change something already there edit with a reference instead |
@@ -723,6 +725,8 @@ LTX-2.x Community License, free below US$10 million annual revenue; label publis
 quality and say what it costs: 1920 × 1088 takes about twice as long as 1280 × 704, `quality="dfr"` about one and a half
 times that. In one piece a 1080p clip with DFR may be up to 20 s long on 16 GB and 10 s on 8 GB (NVIDIA from RTX 30; on other 16 GB
 cards about 8.5 s); `features.mp_frames` has the limit for every size, and longer scenes are built from parts.
+Steps and decoding run on NVAI-open's own compute kernels (Triton) where `features.own_kernels` is true; the result's `own_kernels` says whether they did.
+`own_kernels=False` switches them off for one clip: same accuracy, about 1.7 times the time, and less length fits (`features.mp_frames_plain`).
 
 **Writing the prompt** (Lightricks' order): one paragraph in the present tense, 4–8 sentences: shot → setting and
 light → the action with verbs → people by physical cues instead of emotion words → camera → sound. Spoken lines in

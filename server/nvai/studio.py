@@ -2228,6 +2228,7 @@ def _scene_paste(p: dict[str, Any], a: dict[str, Any]) -> dict[str, Any]:
          "(wird zusammengeführt, z. B. image_asset_id, reference_asset_ids, end_image_asset_id, loop, guide_asset_id "
          "[Layout-Video, LTX-2.5], audio_prompt [Kandinsky 6], quality [standard|dfr], temporal_upscale [48 fps, nur dfr], "
          "fast_decode [LTX-2.5: Faltungs-VAE, schneller, etwas kontrastreicher], "
+         "own_kernels [false: ohne die eigenen Rechenkerne (Triton), gleich genau, langsamer], "
          "motion_speed [Zeitlupe], loras [{model_id, strength}], loras_off [LoRAs des Projekts oder einer Figur, die hier "
          "nicht gelten; eine Figur mit LoRA und Bildern kommt dann aus ihren Bildern], "
          "seed, characters [Figuren-IDs im Bild], audio_from "
@@ -5338,7 +5339,7 @@ def _lead_frames(p: dict[str, Any], s: dict[str, Any], params: dict[str, Any], m
         return usual
     entry = registry.get_entry(model_id) if model_id else None
     feats = registry.features_for(entry or {})
-    fits = (feats.get("mp_frames") or {}).get(registry.ltx_limit(_video_quality(p, params, entry or {}, feats), params.get("temporal_upscale")))
+    fits = registry.ltx_fits(feats, params).get(registry.ltx_limit(_video_quality(p, params, entry or {}, feats), params.get("temporal_upscale")))
     size = _video_size(model_id, p, params)
     if frames + longer > workflows.LTX25_MAX_FRAMES or fits and (frames + longer) * size["width"] * size["height"] / 1e6 > fits:
         return usual
@@ -5394,7 +5395,7 @@ def _job_request(p: dict[str, Any], s: dict[str, Any], dry: bool = False) -> tup
                                    **{k: v for k, v in params.items() if k in ("seed", "steps", "cfg",
                                                                                "negative_prompt",
                                                                                "reference_asset_ids",
-                                                                               "reference_megapixels")
+                                                                               "reference_megapixels", "own_kernels")
                                       and v is not None and not (k == "reference_asset_ids" and refs)},
                                    **({"reference_asset_ids": refs} if refs else {}), **shape)
         return "txt2img", {**req.model_dump(), "studio_project": p["id"]}
@@ -5414,7 +5415,7 @@ def _job_request(p: dict[str, Any], s: dict[str, Any], dry: bool = False) -> tup
                                                       "audio_asset_id", "lip_delay_ms", "loop", "temporal_upscale", "crf",
                                                       "img_compression",
                                                       "reference_asset_ids", "sparse_attention", "int8_attention", "step_cache",
-                                                      "recommended", "fast_decode", "minimax_format")
+                                                      "own_kernels", "recommended", "fast_decode", "minimax_format")
              and v is not None}  # zurückgesetzte Felder der Szene (null): die Vorgabe des Modells
     if _ltx25(model_id):
         # „Bestes Bild“ stammt von einer Szene, die vorher MiniMax H3 rechnete: hier gilt die Vorgabe des Projekts. DFR
@@ -5728,7 +5729,8 @@ def _scene_request(p: dict[str, Any], s: dict[str, Any], final: dict[str, Any] |
     if drafts.is_draft(take):
         if not dry and (why := drafts.problem(take)):
             raise StudioError(why)
-        kind, params = "txt2video", {**drafts.request(take), "studio_project": p["id"]}
+        # Die Rechenkerne gehören nicht zum Bild, das der Entwurf festlegt: Es gilt, was die Szene jetzt sagt
+        kind, params = "txt2video", {**drafts.request(take), "studio_project": p["id"], "own_kernels": (s.get("params") or {}).get("own_kernels")}
         if not dry:
             # Begann der Entwurf mit dem letzten Bild eines anderen Entwurfs, nimmt der fertige Clip das des fertigen
             start = db.get_asset(params.get("image_asset_id") or "")
@@ -7323,13 +7325,17 @@ def _hints(p: dict[str, Any], s: dict[str, Any], vram: float | None) -> list[str
     dfr = _video_quality(plan_p, plan, registry.get_entry(model_id) or {}, feats) == "dfr" if model_id else False
     # Zu lang für den Grafikspeicher dieser Karte (features.mp_frames, seit 1.16.0: 16 GB halten 20 s in 1080p mit DFR, 8 GB 10 s)
     area = size["width"] * size["height"] / 1e6 * float(feats.get("fps") or 24)
-    fits = feats.get("mp_frames") or {}
+    fits = registry.ltx_fits(feats, plan)
     most = fits.get(registry.ltx_limit("dfr" if dfr else "", plan.get("temporal_upscale")), 0) / area
     if most and rendered > most + 0.05:
         part = (t(f" (die Szene plus {lead:.1f} s Vorlauf, die der Schnitt überspringt)",
                   f" (the scene plus a lead-in of {lead:.1f} s that the edit skips)") if lead else
                 t(" (die Szene plus 1 s aus dem Clip davor)", " (the scene plus 1 s of the clip before)") if carry else "")
-        other = (t(" Oder die Qualität dieser Szene auf Standard stellen.", " Or set the quality of this scene to Standard.")
+        usual = (feats.get("mp_frames") or {}).get(registry.ltx_limit("dfr" if dfr else "", plan.get("temporal_upscale")), 0) / area
+        other = (t(" Oder die eigenen Rechenkerne (Triton) wieder einschalten: Sie brauchen weniger davon.",
+                   " Or switch the own compute kernels (Triton) back on: they need less of it.")
+                 if most < rendered <= usual + 0.05 else
+                 t(" Oder die Qualität dieser Szene auf Standard stellen.", " Or set the quality of this scene to Standard.")
                  if dfr and rendered <= fits["standard"] / area else
                  t(" Oder das Projekt auf 1280 × 720 stellen.", " Or set the project to 1280 × 720.")
                  if max(size["width"], size["height"]) >= 1900 else "")
@@ -8266,10 +8272,10 @@ def estimate_scenes(pid: str, scene_ids: list[str] | None, comfy_up: bool, final
 
 # Einstellungen, die zu einem bestimmten Modell gehören: Fällt das Modell weg, fallen sie mit (das Format folgt dann dem
 # Projekt)
-VIDEO_TUNING = ("steps", "cfg", "sampler", "scheduler", "shift", "int8_attention", "sparse_attention", "step_cache", "turbo",
+VIDEO_TUNING = ("steps", "cfg", "sampler", "scheduler", "shift", "int8_attention", "sparse_attention", "step_cache", "own_kernels", "turbo",
                 "fast_decode", "quality", "width", "height", "fps", "frames")
 IMAGE_TUNING = ("steps", "cfg", "sampler", "scheduler", "shift", "int8_attention", "width", "height", "hires",
-                "upsample_prompt")
+                "upsample_prompt", "own_kernels")
 AUDIO_TUNING = ("steps", "cfg")
 # Modelle von NVAI-open für Mac, für lesbare Meldungen (die IDs gibt es hier nicht)
 _MAC_NAMES = (("ltxv-2b", "LTX-Video 2B"), ("ltxv-13b", "LTX-Video 13B"), ("ltx-2.5-distilled-q8", "LTX-2.5 (MLX)"),

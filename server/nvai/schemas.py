@@ -106,6 +106,10 @@ class GenerateImageRequest(BaseModel):
         None, description="Nur FLUX 3: den Prompt vorher vom mitgelieferten Upsampler zur vollen "
                           "Bildbeschreibung ausbauen lassen. None = Modellstandard (an)"
     )
+    own_kernels: bool | None = Field(
+        None, description="Seit 1.19.0, nur Modelle mit features.own_kernels: False = diesen Auftrag ohne die eigenen Rechenkerne "
+                          "(Triton) rechnen, Schritte und Dekodieren macht dann ComfyUI auf seinem Weg: gleich genau, langsamer, "
+                          "mehr Grafikspeicher. None = an. Wer gerechnet hat, steht danach in meta.own_kernels")
     reference_megapixels: float | None = Field(
         None, gt=0.05, le=4.0, description="FLUX 3: Groesse je Referenzbild in Megapixeln (seit 1.9.2). Leer = Vorwahl "
                                             "des Modells: 0.5 fuer neue Bilder aus Referenzen (1920 x 1088 mit drei "
@@ -275,6 +279,10 @@ class GenerateVideoRequest(BaseModel):
         None, description="Nur Modelle mit features.step_cache: Schritt-Cache (ComfyUIs „Forecast Cache“, in tela LiteCa) sagt "
                           "Schritte aus den letzten voraus, statt sie zu rechnen; ab 10 Schritten, ohne Turbo-LoRA. "
                           "None = laut Empfehlung")
+    own_kernels: bool | None = Field(
+        None, description="Seit 1.19.0, nur Modelle mit features.own_kernels: False = diesen Auftrag ohne die eigenen Rechenkerne "
+                          "(Triton) rechnen, Schritte und Dekodieren macht dann ComfyUI auf seinem Weg: gleich genau, langsamer, "
+                          "mehr Grafikspeicher. None = an. Wer gerechnet hat, steht danach in meta.own_kernels")
     minimax_format: bool | None = Field(
         None, description="Seit 1.9.14, nur MiniMax H3 FL2VA: Prompt vor dem Rechnen ins Format von MiniMax bringen (drei "
                           "Felder, Sprecher (S1), Gesprochenes in <d>[Sprache] ...</d>; gemessen schärfere Gesichter, keine "

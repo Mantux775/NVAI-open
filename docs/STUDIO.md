@@ -186,6 +186,7 @@ right-click menu).
    style template, Wan VACE), an **end image** or a loop and a **layout video** with LTX-2.5 or (since 1.8.5) MiniMax H3
    Reference, where it is `<Video 1>` in the prompt, a sound description with
    Kandinsky 6. Since 0.5.41 also the quality, 48 fps and slow motion of an LTX-2.5 scene, its LoRAs and its seed.
+   Since 1.19.0 you can switch NVAI-open's own compute kernels (Triton) off there for a comparison; the chosen take says what computed it.
    Drag them from the media list or pick them from the project folder; a click removes one. On the Mac
    (since 0.5.15) still images offer reference images with FLUX.2 Klein. With MiniMax H3 Reference (since 1.8.5)
    the **character sheets** sit right below the path, as `<Picture 1>`, `<Picture 2>` … in the prompt; "＋ Create

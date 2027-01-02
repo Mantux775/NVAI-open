@@ -395,6 +395,21 @@ def radeon_kernels(device) -> dict | None:
         return None
 
 
+def tell(why: str = "") -> None:
+    """NVAI-open melden, wer dekodiert (server/nvai/own_kernels.py): ohne Grund unsere Kerne, sonst ComfyUI. Stört den Lauf nie."""
+    try:
+        from server import PromptServer
+        to = PromptServer.instance
+        to.send_sync("nvai_kernels", {"part": "decode", "why": why}, to.client_id)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def off_code() -> str:
+    """Kürzel dafür, warum der schnelle Weg in dieser Sitzung ruht"""
+    return "triton" if triton is None else "slower" if "langsamer" in FAST["off"] else "check" if "Probe" in FAST["off"] else "other" if FAST["off"] else ""
+
+
 def fast_ok(vae, dec) -> bool:
     """Läuft der schnelle Weg hier? NVIDIA ab RTX 30 (gemessen) oder eine Radeon, auf der die Kerne die Prüfung bestanden haben; dazu bf16 und
     der Decoder mit einem Schritt."""
@@ -570,13 +585,15 @@ class NVAILTXDecode:
             "overlap": ("INT", {"default": 128, "min": 0, "max": 1024, "step": 32}),
             "temporal_size": ("INT", {"default": 0, "min": 0, "max": 4096, "step": 8,
                                       "tooltip": "Bilder je Zeitblock; 0 = am Stück, solange es in den Speicher passt"}),
+        }, "optional": {
+            "own_kernels": ("BOOLEAN", {"default": True, "tooltip": "Aus: Auch der Dekoder von LTX-2.5 rechnet auf ComfyUIs Weg"}),
         }}
 
     RETURN_TYPES = ("IMAGE",)
     FUNCTION = "decode"
     CATEGORY = "video/NVAI-open"
 
-    def decode(self, samples, vae, tile_size=768, overlap=128, temporal_size=0):
+    def decode(self, samples, vae, tile_size=768, overlap=128, temporal_size=0, own_kernels=True):
         latent = samples["samples"]
         if getattr(latent, "is_nested", False):
             latent = latent.unbind()[0]
@@ -598,10 +615,13 @@ class NVAILTXDecode:
                 return out
             return nodes.VAEDecodeTiled().decode(vae, samples, tile_size, overlap,
                                                  temporal_size or 64, 24)
-        if latent.shape[0] == 1 and temporal_size == 0 and fast_ok(vae, vae.first_stage_model.decoder):
-            images = self._fast(latent, vae, overlap)
-            if images is not None:
-                return (images,)
+        if own_kernels and latent.shape[0] == 1 and temporal_size == 0:
+            if fast_ok(vae, vae.first_stage_model.decoder):
+                images = self._fast(latent, vae, overlap)
+                if images is not None:
+                    return (images,)
+            elif off_code():
+                tell(off_code())
         return (self._decode(latent, vae, tile_size, overlap, temporal_size),)
 
     def _fast(self, latent: torch.Tensor, vae, overlap: int) -> torch.Tensor | None:
@@ -639,6 +659,7 @@ class NVAILTXDecode:
                     started = time.monotonic()
                     LOG.info("NVAILTXDecode: %d Bilder %dx%d, schneller Weg, %d Zeitblöcke, Kacheln %dx%d (%d x %d Latent), Schätzung %.1f GB",
                              n_frames, width, height, len(ts), len(xs), len(ys), size(xs), size(ys), cost(size(ts), size(ys), size(xs)) / 1e9)
+                    tell()
                     out = self._fast_tiles(latent, vae, dec, ts, ys, xs, n_frames, height, width, kernels)
                     LOG.info("NVAILTXDecode: fertig in %.1f s, Spitze %.1f GB", time.monotonic() - started, torch.cuda.max_memory_reserved(device) / 1e9)
                 images = vae.process_output(out).to(dtype=vae.vae_output_dtype())
@@ -650,13 +671,16 @@ class NVAILTXDecode:
                 raise
             except ArithmeticError as e:  # in 16 Bit ist bei 65504 Schluss: nur dieser Clip, der nächste läuft wieder schnell
                 LOG.warning("NVAILTXDecode: %s, diesen Clip rechnet ComfyUIs Weg", e)
+                tell("check")
                 mm.soft_empty_cache()
                 return None
             except Exception as e:  # Triton lässt sich hier nicht übersetzen, anderer Decoder: für diese Sitzung der bisherige Weg
                 FAST["off"] = f"{type(e).__name__}: {e}"[:300]
                 LOG.warning("NVAILTXDecode: schneller Weg geht hier nicht, es rechnet ComfyUIs Weg: %s", FAST["off"])
+                tell(off_code())
                 mm.soft_empty_cache()
                 return None
+        tell("memory")
         return None
 
     def _probe(self, latent: torch.Tensor, vae, dec, kernels: Kernels) -> float:

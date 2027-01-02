@@ -164,9 +164,9 @@ If something doesn't fit, ComfyUI computes as usual, so you always get your clip
 ones. With my i7-14700K the example then takes 45 instead of about 37 s. Open the Task Manager, tab **Details**, right-click `python.exe`, **Set affinity**,
 and leave only the big cores ticked: CPU 0 to 15 with 8 big cores, CPU 0 to 11 with 6. It lasts until you close ComfyUI.
 
-**With and without:** select `NVAILTXFast` or `NVAIImageFast` and press Ctrl+B to skip it, and put "VAE Decode" back in place of `NVAILTXDecode`. Or start
+**With and without:** select `NVAILTXFast` or `NVAIImageFast` and press Ctrl+B to skip it, and switch `own_kernels` off in `NVAILTXDecode`. Or start
 ComfyUI with the environment variable `NVAI_LTX_FAST=0` (decoder), `NVAI_LTX_BLOCKS=0` (steps of LTX-2.5) or `NVAI_IMAGE_FAST=0` (pictures). To remove the
-kernels, delete the three files.
+kernels, delete the three files. In NVAI-open it is one tick in the advanced settings: "Own compute kernels (Triton)".
 
 ## What the decoder does
 

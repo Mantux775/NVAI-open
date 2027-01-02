@@ -212,9 +212,9 @@ def ltx_way(model_id: str, cap: float | None = None) -> str:
     return "-b" if (cap or 0.0) >= 12.0 and "nvfp4" in model_id else "-d"
 
 
-def ltx_slower(model_id: str, guided: bool = False) -> float:
-    """Aufschlag auf die Referenzzeit von LTX-2.5 für das, was diese Karte von den eigenen Kernen nicht nutzt."""
-    return {"-b": 1.0, "-d": 1.06 if guided else 1.08, "": 1.65}[ltx_way(model_id)]
+def ltx_slower(model_id: str, guided: bool = False, own: bool = True) -> float:
+    """Aufschlag auf die Referenzzeit von LTX-2.5 für das, was diese Karte von den eigenen Kernen nicht nutzt; own=False: Der Auftrag wählt sie ab."""
+    return {"-b": 1.0, "-d": 1.06 if guided else 1.08, "": 1.65}[ltx_way(model_id) if own else ""]
 
 
 # Qwen-Image, FLUX 3 und Krea 2 rechnen in NVFP4 seit 1.16.0 mit eigenen Blöcken (comfy_nodes/nvai_image_fast.py). Die Referenzen sind ohne sie

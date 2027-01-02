@@ -21,6 +21,10 @@
 }
 button.flow-chip { cursor: pointer; font: inherit; font-size: 12px; }
 .flow-chip.ok { border-color: var(--accent-dim); color: #b6e35f; }
+/* Womit gerechnet wird bzw. wurde (ownKernels.tsx, seit 1.19.0): klein, erklärt sich im Tooltip */
+.own-kernels { display: inline-block; margin-left: 6px; padding: 0 6px; border: 1px solid var(--accent-dim); border-radius: 999px; color: #b6e35f;
+  font-size: 11px; line-height: 16px; white-space: nowrap; cursor: help; }
+.own-kernels.none { border-color: var(--line); color: var(--muted); }
 .flow-chip.warn { border-color: #6b5320; color: #e3a72f; }
 .flow-chip.info { border-color: #284a70; color: #5aa9ff; }
 .flow-chip.err { border-color: #7a2a2a; color: var(--danger); }

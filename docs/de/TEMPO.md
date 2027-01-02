@@ -42,7 +42,8 @@ Woher es kommt:
 | [Schritt-Cache für MiniMax H3](#attention) | mit Spark zusammen rund die halbe Zeit | in der Voreinstellung nichts Sichtbares | ab RTX 30 |
 | [Zweite Karte](#zwei-grafikkarten) | vier LTX-2.5-Clips in 1080p: 7:31 → **6:18 min** | nichts | zwei NVIDIA-Karten |
 
-Alles davon schaltet sich dort, wo es geht, von selbst ein.
+Alles davon schaltet sich dort, wo es geht, von selbst ein. Ob die eigenen Rechenkerne rechnen, ist seit 1.19.0 zu sehen: „Triton“ steht neben dem
+laufenden Schritt, und am fertigen Clip oder Bild steht, womit es gerechnet ist.
 
 ## Der Aufwand dahinter
 
@@ -416,7 +417,12 @@ MiniMax H3 auf jeder Karte ein tela laufen: beide zugleich das 1,57-Fache der er
 
 ## Selbst nachprüfen
 
-Jeder neue Weg lässt sich mit einer Umgebungsvariablen abschalten, bevor NVAI-open startet. So sind auch die Vergleiche auf dieser Seite entstanden.
+Für einen einzelnen Clip oder ein Bild: in der Feineinstellung, unter „Generieren“ oder in der Szene, den Haken bei „Eigene Rechenkerne (Triton)“
+wegnehmen (seit 1.19.0; REST und MCP: `own_kernels: false`). Dann rechnet ComfyUI Schritte und Dekodieren auf seinem Weg.
+
+![Links der laufende Schritt mit „Triton“ daneben, rechts der Haken in der Feineinstellung einer Szene](../images/own-kernels-de.jpg)
+
+Für alles auf einmal gibt es Umgebungsvariablen, gesetzt, bevor NVAI-open startet. So sind auch die Vergleiche auf dieser Seite entstanden.
 
 | Variable | Wirkung |
 |---|---|

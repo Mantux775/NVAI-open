@@ -43,7 +43,8 @@ Where it comes from:
 | [Step cache for MiniMax H3](#attention) | together with Spark about half the time | nothing visible with the preset | from RTX 30 |
 | [Second card](#two-graphics-cards) | four LTX-2.5 clips in 1080p: 7:31 → **6:18 min** | nothing | two NVIDIA cards |
 
-All of it switches itself on where it works.
+All of it switches itself on where it works. Whether the own kernels compute is visible since 1.19.0: "Triton" stands next to the running step, and the
+finished clip or picture says what computed it.
 
 ## The work behind it
 
@@ -415,7 +416,12 @@ NVAI-open runs one tela on each card: both at the same time 1.57 times the first
 
 ## Check it yourself
 
-Every new way can be switched off with an environment variable before NVAI-open starts. That is also how the comparisons on this page were made.
+For one clip or picture, untick "Own compute kernels (Triton)" in the advanced settings, under Generate or in the scene (since 1.19.0; REST and MCP:
+`own_kernels: false`). ComfyUI then computes the steps and the decoding its own way.
+
+![Left the running step with "Triton" next to it, right the tick box in the advanced settings of a scene](images/own-kernels.jpg)
+
+For everything at once there are environment variables, set before NVAI-open starts. That is how the comparisons on this page were made.
 
 | Variable | Effect |
 |---|---|

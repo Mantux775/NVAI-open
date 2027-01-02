@@ -832,6 +832,10 @@ export interface ModelFeatures {
   /** LTX-2.5 (seit 1.10.0): Megapixel mal Bilder, die je Qualität in den Grafikspeicher dieser Karte passen; darüber
    *  weicht Windows in den Arbeitsspeicher aus, und der Clip dauert ein Vielfaches */
   mp_frames?: { dfr: number; standard: number; dfr48?: number }
+  /** dasselbe ohne die eigenen Rechenkerne (seit 1.19.0): ComfyUIs Weg braucht mehr Speicher; fehlt, wo es gleich ist */
+  mp_frames_plain?: { dfr: number; standard: number; dfr48?: number }
+  /** Auf dieser Karte rechnet das Modell mit eigenen Rechenkernen (Triton, seit 1.19.0); je Auftrag abwählbar */
+  own_kernels?: boolean
   /** Turbo-LoRAs (MiniMax H3): Schritte, Shift, Sampler; immer nur eine aktiv */
   turbo: { steps: number; shift?: number[]; sampler?: string; scheduler?: string; ref_image_size?: string }
   /** MiniMax H3 (seit 1.9.15): „Bestes Bild“, zwei Durchgänge mit NVIDIAs Refiner (quality "refine"); fehlen
@@ -1072,6 +1076,8 @@ export interface ImageParams {
   reference_asset_ids?: string[]
   /** Nur FLUX 3: Upsampler an (null = Modellstandard) */
   upsample_prompt?: boolean | null
+  /** features.own_kernels (seit 1.19.0): false = ohne die eigenen Rechenkerne (Triton), ComfyUI rechnet auf seinem Weg */
+  own_kernels?: boolean | null
   /** Zweiter Sampling-Durchgang auf vergroessertem Latent */
   hires?: boolean
   hires_scale?: number
@@ -1313,6 +1319,8 @@ export interface VideoParams {
   sparse_attention?: SparseAttention | 'off' | null
   int8_attention?: boolean | null
   step_cache?: boolean | null
+  /** features.own_kernels (seit 1.19.0): false = ohne die eigenen Rechenkerne (Triton), ComfyUI rechnet auf seinem Weg */
+  own_kernels?: boolean | null
   /** MiniMax H3 FL2VA (seit 1.9.14): false = Prompt nicht ins MiniMax-Format bringen; null = an */
   minimax_format?: boolean | null
   recommended?: boolean
@@ -3002,6 +3010,15 @@ export interface StudioProject {
 
 /** Womit ein Clip gerechnet ist (seit 1.10.1, server/nvai/clip_info.py): nur Bekanntes. Der Seed ist Text, weil JavaScript
  *  große Zahlen rundet. */
+/** Womit Schritte und Dekodieren gerechnet sind (meta.own_kernels, seit 1.19.0): eigene Rechenkerne (Triton) oder ComfyUI, und warum */
+export interface OwnKernels {
+  /** für diesen Auftrag abgewählt */
+  off?: boolean
+  steps?: 'own' | 'part' | 'comfyui'
+  decode?: 'own' | 'comfyui'
+  why?: 'small' | 'triton' | 'check' | 'slower' | 'memory' | 'other'
+}
+
 export interface ClipMade {
   model?: string
   model_full?: string
@@ -3016,6 +3033,7 @@ export interface ClipMade {
   seed?: string
   loras?: { name: string; strength?: number }[]
   engine?: string
+  own_kernels?: OwnKernels
   /** Name der Remote-GPU, auf der er gerechnet wurde, und ihre Karte (seit 1.12.0) */
   remote?: string
   remote_gpu?: string

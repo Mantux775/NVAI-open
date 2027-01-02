@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, type Asset, type AssetFolder, type Job, type ModelInfo, type ServerEvent } from '../api'
 import { AssetView } from '../components/AssetView'
+import { KernelNote, kernelsOf } from '../components/ownKernels'
 import { CompareButton, CompareStage, comparableMedia, compareItems } from '../components/CompareStage'
 import { FolderIcon } from '../components/FolderIcon'
 import { OutputBadge, badgeOf, useOutputBadges } from '../components/LicenseBadge'
@@ -465,6 +466,7 @@ export function HistoryPanel({ event }: Props) {
                           <OutputBadge model={badgeOf(badges, a)} />{' '}
                           {a.model_id}
                           {a.meta.seed != null && ` · seed ${a.meta.seed}`} ·{' '}
+                          {kernelsOf(a.meta) && <><KernelNote kernels={kernelsOf(a.meta)} /> ·{' '}</>}
                           <a href={a.url} download>
                             {t('Download', 'Download')}
                           </a>
@@ -562,7 +564,7 @@ export function HistoryPanel({ event }: Props) {
             <div className="lightbox-text" tabIndex={0}>{selected.prompt}</div>
             <p className="muted small">
               <OutputBadge model={badgeOf(badges, selected)} />{' '}
-              {selected.model_id} · seed {String(selected.meta.seed ?? '?')} · {selected.filename}
+              {selected.model_id} · seed {String(selected.meta.seed ?? '?')} · {kernelsOf(selected.meta) && <><KernelNote kernels={kernelsOf(selected.meta)} /> · </>}{selected.filename}
             </p>
             <div className="lightbox-actions">
               <a className="btn small" href={selected.url} download>

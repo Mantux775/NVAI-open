@@ -854,6 +854,8 @@ async def _job_output(job: dict[str, Any]) -> dict[str, Any]:
     # INT8-Attention mit Beleg (seit 1.8.3): ran, int8_calls (Aufrufe des Kerns), pytorch_calls, errors, error
     if meta.get("int8_attention_check"):
         out["int8_attention"] = meta["int8_attention_check"]
+    if meta.get("own_kernels"):  # seit 1.19.0: rechneten die eigenen Rechenkerne (Triton)? steps, decode, why oder off
+        out["own_kernels"] = meta["own_kernels"]
     # Bewertete Takes (Chatterbox, seit 1.9.8): der beste zuerst, mit Stimmähnlichkeit und Wortprüfung
     if meta.get("rank") is not None:
         paths = out["files"]
@@ -1558,6 +1560,7 @@ async def generate_image(
     reference_asset_ids: list[str] | None = None,
     reference_megapixels: float | None = None,
     upsample_prompt: bool | None = None,
+    own_kernels: bool | None = None,
     loras: list[dict[str, Any]] | None = None,
     project_id: str | None = None,
 ) -> dict[str, Any]:
@@ -1653,6 +1656,7 @@ async def generate_image(
             three references 49 instead of 86 s for practically the same picture), 1.0 when editing,
             filling or extending, where the source image itself is the first reference (since 1.9.2).
         upsample_prompt: FLUX 3 only. None/True = upsampler on (BFL's recommendation).
+        own_kernels: False = without this app's own compute kernels (features.own_kernels): as accurate, slower. Empty = on.
             False only if the prompt already is a full image description of 100-350 words.
             Bounding boxes: append a table to the end of the prompt, e.g. [{"id": "crate_1",
             "bbox": [top, left, bottom, right] on 0-1000, "desc": "..."}]. Do NOT cite the
@@ -1685,7 +1689,7 @@ async def generate_image(
         **({} if controlnet_strength is None else {"controlnet_strength": controlnet_strength}),
         "reference_asset_ids": reference_asset_ids or [],
         "reference_megapixels": reference_megapixels,
-        "upsample_prompt": upsample_prompt,
+        "upsample_prompt": upsample_prompt, "own_kernels": own_kernels,
         "loras": loras or [],
         "project_id": project_id,
     }
@@ -2704,6 +2708,7 @@ async def generate_video(
     sparse_attention: str | None = None,
     int8_attention: bool | None = None,
     step_cache: bool | None = None,
+    own_kernels: bool | None = None,
     minimax_format: bool | None = None,
     recommended: bool = True,
     end_image_asset_id: str | None = None,
@@ -2862,6 +2867,7 @@ async def generate_video(
             features.sparse_attention; empty = the model's recommendation, 'off' = none.
         int8_attention: INT8 attention for models with features.int8_attention; empty = the recommendation.
         step_cache: Predict steps instead of computing them (features.step_cache); empty = the recommendation.
+        own_kernels: False = without this app's own compute kernels (features.own_kernels): as accurate, slower. Empty = on.
         minimax_format: MiniMax H3 FL2VA only (since 1.9.14): bring a plain prompt into MiniMax's own format before
             rendering (three fields, speaker (S1), spoken words in <d>[English] ...</d>; measured sharper faces at no
             extra time). Empty = on; False = send the prompt exactly as written. A prompt that already contains
@@ -2980,7 +2986,7 @@ async def generate_video(
         "width": width, "height": height, "frames": frames, "fps": fps,  # None: der Server füllt es (preselect.py)
         "model_id": model_id, "seed": seed, "image_asset_id": image_asset_id,
         "reference_asset_ids": reference_asset_ids or [], "sparse_attention": sparse_attention,
-        "int8_attention": int8_attention, "step_cache": step_cache, "minimax_format": minimax_format, "recommended": recommended,
+        "int8_attention": int8_attention, "step_cache": step_cache, "own_kernels": own_kernels, "minimax_format": minimax_format, "recommended": recommended,
         "loras": loras or [], "end_image_asset_id": end_image_asset_id, "loop": loop,
         "quality": quality, "temporal_upscale": temporal_upscale, "fast_decode": fast_decode,
         "auto_duration": auto_duration, "audio_asset_id": audio_asset_id,
@@ -3687,7 +3693,7 @@ async def estimate(kind: str, params: dict[str, Any] | None = None) -> dict[str,
         "source": item.get("source"), "source_note": _SOURCE_NOTE.get(item.get("source") or "unknown", ""),
         "runs": item.get("runs", 0),
         "settings": {k: p[k] for k in ("width", "height", "frames", "fps", "quality", "steps", "batch_size",
-                                       "seconds", "int8_attention", "sparse_attention", "step_cache") if p.get(k) is not None},
+                                       "seconds", "int8_attention", "sparse_attention", "step_cache", "own_kernels") if p.get(k) is not None},
         "hardware": _hardware_brief(dev),
     }
     if model is not None and not model.get("installed"):
@@ -3700,6 +3706,8 @@ async def estimate(kind: str, params: dict[str, Any] | None = None) -> dict[str,
     if rec:
         quality["recommended"] = rec
     deviations: list[str] = []
+    if p.get("own_kernels") is False and feats.get("own_kernels"):
+        deviations.append("own_kernels off: the same accuracy, but slower" + (" and more graphics memory" if kind == "video" else ""))
     if kind == "video":
         w, h = int(p.get("width") or 0), int(p.get("height") or 0)
         if rec.get("size") and w and w * h < rec["size"][0] * rec["size"][1] * 0.9:  # 0,9: ein anderes Seitenverhältnis
@@ -3719,7 +3727,7 @@ async def estimate(kind: str, params: dict[str, Any] | None = None) -> dict[str,
                                  if feats["draft_final"].get("final_beyond") == "unmeasured" else
                                  "on cards with up to 16 GB the picture can jump midway; split it into several clips or "
                                  "compute it at 768p"))
-        fits = (feats.get("mp_frames") or {}).get("standard" if p.get("quality") != "dfr" else "dfr48" if p.get("temporal_upscale") else "dfr")
+        fits = (p.get("own_kernels") is False and feats.get("mp_frames_plain") or feats.get("mp_frames") or {}).get("standard" if p.get("quality") != "dfr" else "dfr48" if p.get("temporal_upscale") else "dfr")
         if fits and w and w * h / 1e6 * frames > fits:
             deviations.append(f"too long for this card's graphics memory at {w}x{h}: up to {fits / (w * h / 1e6) / fps:.1f} s fit, "
                               "beyond that it takes many times longer; compute shorter clips, then extend_asset_id or "

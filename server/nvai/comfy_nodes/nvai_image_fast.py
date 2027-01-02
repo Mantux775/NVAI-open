@@ -544,11 +544,13 @@ class Swap:
         off = STATE["off"].get(self.kind) or self.job.off
         with self.fast.side:
             if off or why:
+                self.job.say(off or why)
                 if (off or why) not in self.job.told:
                     self.job.told.add(off or why)
                     LOG.info("NVAIImageFast: %s, ComfyUI rechnet wie bisher", off or why)
                 return theirs()
             if (self.kind, self.fast.side.ranks, bool(self.fast.int8)) in STATE["proven"]:
+                self.job.say()
                 try:
                     return ours()
                 except mm.InterruptProcessingException:
@@ -585,6 +587,7 @@ class Swap:
         if off:
             STATE["off"][self.kind] = off
             LOG.warning("NVAIImageFast: rechnet nicht mit (%s), ComfyUI übernimmt", off)
+        self.job.say(off)
         return result
 
 
@@ -604,13 +607,11 @@ def unfit(model):
     """Warum der schnelle Weg hier nicht geht, sonst leer"""
     if os.getenv("NVAI_IMAGE_FAST") == "0":
         return "abgeschaltet"
-    if triton is None:
-        return "Triton fehlt"
     if not torch.cuda.is_available() or torch.version.hip or torch.cuda.get_device_capability(mm.get_torch_device())[0] < 8:
         return "nur auf NVIDIA ab RTX 30"
     if not _blocks(model.get_model_object("diffusion_model")):
         return "kein Qwen-Image, FLUX 3 oder Krea 2"
-    return ""
+    return "Triton fehlt" if triton is None else ""
 
 
 class NVAIImageFast:
@@ -628,11 +629,11 @@ class NVAIImageFast:
             why = unfit(model)
             if why:
                 LOG.info("NVAIImageFast: %s, ComfyUI rechnet wie bisher", why)
-                return (model,)
+                return (F.stand_by(model, why) if why == "Triton fehlt" else model,)
             m, job, taken, count = model.clone(), F.Job("NVAIImageFast"), 0, 0
             for kind, name, blocks in _blocks(m.get_model_object("diffusion_model")):
                 if kind.__name__ in STATE["off"]:
-                    return (model,)
+                    return (F.stand_by(model, STATE["off"][kind.__name__]),)
                 for i, block in enumerate(blocks):
                     fast = kind(block).prepare(mm.get_torch_device())
                     swap, found = Swap(fast, job), {}

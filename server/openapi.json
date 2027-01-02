@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "NVAI-open",
-  "version": "1.18.0",
+  "version": "1.19.0",
   "x-api-version": 1
  },
  "paths": {
@@ -13076,6 +13076,18 @@
       "title": "Upsample Prompt",
       "description": "Nur FLUX 3: den Prompt vorher vom mitgelieferten Upsampler zur vollen Bildbeschreibung ausbauen lassen. None = Modellstandard (an)"
      },
+     "own_kernels": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Own Kernels",
+      "description": "Seit 1.19.0, nur Modelle mit features.own_kernels: False = diesen Auftrag ohne die eigenen Rechenkerne (Triton) rechnen, Schritte und Dekodieren macht dann ComfyUI auf seinem Weg: gleich genau, langsamer, mehr Grafikspeicher. None = an. Wer gerechnet hat, steht danach in meta.own_kernels"
+     },
      "reference_megapixels": {
       "anyOf": [
        {
@@ -13621,6 +13633,18 @@
       ],
       "title": "Step Cache",
       "description": "Nur Modelle mit features.step_cache: Schritt-Cache (ComfyUIs „Forecast Cache“, in tela LiteCa) sagt Schritte aus den letzten voraus, statt sie zu rechnen; ab 10 Schritten, ohne Turbo-LoRA. None = laut Empfehlung"
+     },
+     "own_kernels": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Own Kernels",
+      "description": "Seit 1.19.0, nur Modelle mit features.own_kernels: False = diesen Auftrag ohne die eigenen Rechenkerne (Triton) rechnen, Schritte und Dekodieren macht dann ComfyUI auf seinem Weg: gleich genau, langsamer, mehr Grafikspeicher. None = an. Wer gerechnet hat, steht danach in meta.own_kernels"
      },
      "minimax_format": {
       "anyOf": [

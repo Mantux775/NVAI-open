@@ -1282,13 +1282,13 @@ LORA_BASES[WORKFLOW_IMAGE] = (LORA_IMAGE,)
 LORA_LABELS[LORA_IMAGE] = "MiniMax H3-Image"
 
 IMAGE_WARNING = ("Ohne eigene Lizenz von MiniMax in der EU, in Großbritannien, Südkorea und den USA nicht erlaubt, auch "
-                 "privat und für alles damit Erzeugte: nichts davon veröffentlichen. Lizenz bei MiniMax anfragen "
-                 "(Hinweis auf der Modellseite Comfy-Org/MiniMax-H3-Image bei Hugging Face). Mit Genehmigung unter "
-                 "„Modelle“ den Haken setzen.")
+                 "privat und für alles damit Erzeugte: nichts davon veröffentlichen. Lizenz anfragen, mit dem Formular "
+                 "fürs Bildmodell (Konto bei MiniMax nötig): https://platform.minimax.io/console/license. Mit "
+                 "Genehmigung unter „Modelle“ den Haken setzen.")
 IMAGE_WARNING_EN = ("Not allowed in the EU, the UK, South Korea or the USA without a license of your own from MiniMax, "
-                    "private use and everything made with it included: publish nothing from it. Request a license from "
-                    "MiniMax (see the model page Comfy-Org/MiniMax-H3-Image on Hugging Face). With a permission, tick "
-                    "the box under “Models”.")
+                    "private use and everything made with it included: publish nothing from it. Request a license with "
+                    "the form for the image model (MiniMax account required): https://platform.minimax.io/console/license. "
+                    "With a permission, tick the box under “Models”.")
 IMAGE_SIZES = [
     {"label": "2048 × 2048 — 1:1, 4 MP, untere Grenze des Arbeitsbereichs", "w": 2048, "h": 2048},
     {"label": "2880 × 1632 — 1,5 × Videoformat, 4,7 MP, Startbild fürs Video", "w": 2880, "h": 1632},
